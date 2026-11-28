@@ -1,15 +1,17 @@
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
 import { get, post } from '../../core/api.js';
+import { Icon } from '../../ui/icons.js';
 import { copyText } from '../../ui/clipboard.js';
 import { toast } from '../../ui/dialog.js';
 import { useOrchestrationLive } from '../agents/orchestration.js';
 import { matchRenderer } from './renderers.js';
 import { appPath, fileQuery } from './navigation.js';
 
-const identity = item => JSON.stringify([item.kind, item.target, item.port || 0, item.path]);
+const identity = item => JSON.stringify([item.kind, item.target || '', item.port || 0, item.path || '']);
 const file = (path, target) => ({ kind: 'file', path, target });
 const title = item => item.label || (item.kind === 'port' ? ':' + item.port : item.path.split('/').pop());
+
 function RenderItem(props) {
   const [loaded, setView] = useState(null), [error, setError] = useState('');
   useEffect(() => {
@@ -18,7 +20,7 @@ function RenderItem(props) {
     return () => { active = false; };
   }, [props.renderer]);
   const View = loaded;
-  return View ? html`<${View} ...${props} />` : html`<p role="status">${error || t('connections.mcp.loading')}</p>`;
+  return View ? html`<${View} ...${props} />` : html`<p class="up-status" role="status">${error || t('connections.mcp.loading')}</p>`;
 }
 
 function WebLauncher({ suggestion, onOpen, cancel }) {
@@ -87,39 +89,108 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
   const pushed = useSuggestions(session.id);
   const [picked, setPicked] = useState(null), [recent, setRecent] = useState([]), [grant, setGrant] = useState(null);
   const [launcher, setLauncher] = useState(null), [full, setFull] = useState(false), [revision, refresh] = useState(0);
-  const [target, setTarget] = useState(session.agent ? '' : (session.target || 'local'));
-  const dialog = useRef(), expand = useRef(), runningApps = useRef(new Map());
+  const [target, setTarget] = useState(session.agent ? null : (session.target || 'local'));
+  const [livePorts, setLivePorts] = useState([]);
+  const [openingPort, setOpeningPort] = useState(0);
+  const [pillScroll, setPillScroll] = useState({ left: false, right: false });
+  const dialog = useRef(), expand = useRef(), pillsRef = useRef(), runningApps = useRef(new Map());
+
   useEffect(() => {
     let active = true;
-    if (session.agent) get('/api/machines/roles').then(r => { if (active) setTarget(r.roles?.codeman || ''); }).catch(() => {});
+    if (session.agent) {
+      get('/api/machines/roles')
+        .then(r => { if (active) setTarget(typeof r.roles?.codeman === 'string' ? r.roles.codeman : ''); })
+        .catch(() => { if (active) setTarget(''); });
+    }
     return () => { active = false; };
   }, [session.agent]);
+
+  const resolvedTarget = target || '';
+  const portTarget = resolvedTarget || 'local';
+
+  useEffect(() => {
+    let active = true;
+    get('/api/previews/ports?target=' + encodeURIComponent(portTarget))
+      .then(r => { if (active) setLivePorts(Array.isArray(r.ports) ? r.ports : []); })
+      .catch(() => { if (active) setLivePorts([]); });
+    return () => { active = false; };
+  }, [portTarget, revision]);
+
   // openPreview also replaces the recent list when the user reopens the
   // same path from a terminal link while a different viewer is showing.
   const fileSelection = session.agent ? preview.recent : preview.active;
   useEffect(() => {
     if (preview.active) { setPicked(null); setLauncher(null); setGrant(null); }
   }, [preview.active, fileSelection]);
+
   useLayoutEffect(() => {
     const el = dialog.current;
+    if (!el) return;
     if (full) { el.close(); el.showModal(); }
     else if (!el.open) el.show();
     return () => el.close();
   }, [full]);
+
   function reduce() { setFull(false); requestAnimationFrame(() => expand.current?.focus()); }
+
+  const normalizeItem = item => {
+    if (!item) return null;
+    if (item.explicitTarget) return item;
+    if (item.kind === 'port') return { ...item, target: item.target || portTarget };
+    return { ...item, target: item.target || resolvedTarget };
+  };
+
   const preferred = preview.active || preview.detected[0] || preview.recent[0];
-  const active = picked || (preferred && file(preferred, target));
+  const active = normalizeItem(picked || (preferred && file(preferred, resolvedTarget)));
+
   const items = new Map();
-  for (const item of [
-    ...pushed.map(p => ({ ...p, explicitTarget: true })), ...recent,
-    ...[...preview.recent, ...preview.detected].map(p => file(p, target)),
+  for (const raw of [
+    ...pushed.map(p => ({ ...p, explicitTarget: true })),
+    ...recent,
+    ...[...preview.recent, ...preview.detected].map(p => file(p, resolvedTarget)),
     ...(preview.urls || []).map(u => {
-      const url = new URL(u); return { kind: 'port', target, port: Number(url.port), path: url.pathname + url.search + url.hash };
+      const url = new URL(u);
+      return { kind: 'port', target: portTarget, port: Number(url.port), path: url.pathname + url.search + url.hash };
     }),
+    ...(launcher ? [] : livePorts.map(port => ({ kind: 'port', target: portTarget, port, path: '/' }))),
   ]) {
-    if (!items.has(identity(item))) items.set(identity(item), item);
+    const item = normalizeItem(raw);
+    const key = identity(item);
+    if (!items.has(key)) items.set(key, item);
   }
-  function select(item, opened) {
+
+  useLayoutEffect(() => {
+    const nav = pillsRef.current;
+    if (!nav) return;
+    const sync = () => {
+      const left = nav.scrollLeft > 4;
+      const right = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4;
+      setPillScroll(prev => (prev.left === left && prev.right === right ? prev : { left, right }));
+    };
+    sync();
+    const cur = nav.querySelector('.cm-preview-pill.on');
+    if (cur && typeof cur.scrollIntoView === 'function') cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    nav.addEventListener('scroll', sync, { passive: true });
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
+    ro?.observe(nav);
+    return () => { nav.removeEventListener('scroll', sync); ro?.disconnect(); };
+  }, [items.size, active ? identity(active) : '', full]);
+
+  const onPillsWheel = e => {
+    const nav = pillsRef.current;
+    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      nav.scrollLeft += e.deltaY;
+    }
+  };
+  const nudgePills = dir => {
+    const nav = pillsRef.current;
+    if (nav) nav.scrollBy({ left: dir * 180, behavior: 'smooth' });
+  };
+
+  async function select(rawItem, opened) {
+    const item = normalizeItem(rawItem);
     if (item.kind === 'port') {
       const key = JSON.stringify([item.target, item.port]);
       if (opened) {
@@ -131,8 +202,20 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
         }
       } else {
         const info = runningApps.current.get(key);
-        if (!info || info.expires * 1000 <= Date.now()) { setLauncher(item); return; }
-        opened = { preview: info, url: info.origin + (appPath(item.path || '/') || '/') };
+        if (!info || info.expires * 1000 <= Date.now()) {
+          const cleanPath = appPath(item.path || '/') || '/';
+          setOpeningPort(item.port);
+          const r = await post('/api/previews', { action: 'open', target: item.target, port: item.port, path: cleanPath, consent: true });
+          setOpeningPort(0);
+          if (!r.ok) { setLauncher(item); toast(r.error, 'err'); return; }
+          runningApps.current.set(key, r.preview);
+          if (session.id) {
+            post('/api/previews/session', { ...item, path: cleanPath, session_id: session.id }).catch(() => {});
+          }
+          opened = r;
+        } else {
+          opened = { preview: info, url: info.origin + (appPath(item.path || '/') || '/') };
+        }
       }
     }
     setLauncher(null); setGrant(opened || null);
@@ -140,6 +223,7 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
     if (item.kind === 'file' && !item.explicitTarget) onFile?.(item.path);
     setPicked(item);
   }
+
   async function close() {
     if (grant && active?.kind === 'port') {
       const result = await post('/api/previews', { action: 'close', id: grant.preview.id });
@@ -148,28 +232,59 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
     }
     setGrant(null); setPicked(null); setFull(false); onClose();
   }
+
   const renderer = active && matchRenderer(active);
   const fileURL = path => '/api/files/raw?' + fileQuery(active, session, path);
+  const waitingTarget = session.agent && target === null && active?.kind === 'file' && !active.explicitTarget && (!renderer?.readsText || active.path.startsWith('/'));
   // Codeman may run outside any paired machine. Relative text still uses its
   // official file-content endpoint. Never substitute the local binary file.
-  const missingMachine = active?.kind === 'file' && !active.target &&
+  const missingMachine = !waitingTarget && active?.kind === 'file' && !active.target &&
     (!renderer?.readsText || active.path.startsWith('/'));
+
   return html`<dialog ref=${dialog} aria-label=${t('agents.insp.preview')} class=${'cm-preview up-tab' + (full ? ' up-full' : '')}
     onCancel=${e => { e.preventDefault(); reduce(); }} onKeyDown=${e => { if (full && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reduce(); } }}>
-    <div class="cm-preview-head"><button class="btn sm" onClick=${() => setLauncher({ target: target || 'local' })}>${t('preview.add_web')}</button>
-      <button ref=${expand} class="btn sm" aria-pressed=${full} onClick=${() => full ? reduce() : setFull(true)}>${t(full ? 'preview.reduce' : 'preview.expand')}</button>
-      <button class="btn sm" onClick=${close}>${t('agents.preview.close')}</button></div>
-    ${items.size > 0 && html`<div class="cm-preview-pills">${[...items].map(([key, item]) => html`<button key=${key} class=${'cm-preview-pill' + (active && key === identity(active) ? ' on' : '')} title=${[item.target, item.path].filter(Boolean).join(' · ')}
-      onClick=${() => select(item)}><span aria-hidden="true">${matchRenderer(item)?.icon}</span><span class="trunc">${title(item)}</span></button>`)}</div>`}
+    <div class="cm-preview-head">
+      <button type="button" class="btn sm" onClick=${() => setLauncher({ target: portTarget })}>
+        <${Icon} n="globe" /><span>${t('preview.add_web')}</span>
+      </button>
+      <span class="grow"></span>
+      <button type="button" ref=${expand} class="btn sm" aria-pressed=${full} onClick=${() => full ? reduce() : setFull(true)}>
+        <${Icon} n=${full ? 'shrink' : 'expand'} /><span>${t(full ? 'preview.reduce' : 'preview.expand')}</span>
+      </button>
+      <button type="button" class="icon-btn" aria-label=${t('agents.preview.close')} title=${t('agents.preview.close')} onClick=${close}>
+        <${Icon} n="close" />
+      </button>
+    </div>
+    ${items.size > 0 && html`<div class="cm-preview-pills-wrap">
+      ${pillScroll.left && html`<button type="button" class="cm-ptab-scroll left" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(-1)}><${Icon} n="left" /></button>`}
+      <div class="cm-preview-pills" ref=${pillsRef} onWheel=${onPillsWheel}>${[...items].map(([key, item]) => html`<button type="button" key=${key}
+        class=${'cm-preview-pill' + (active && key === identity(active) ? ' on' : '')}
+        title=${[item.target, item.kind === 'port' ? ':' + item.port + (item.path || '/') : item.path].filter(Boolean).join(' · ')}
+        disabled=${openingPort > 0 && item.kind === 'port' && openingPort === item.port}
+        onClick=${() => select(item)}><${Icon} n=${matchRenderer(item)?.icon || 'file'} /><span class="trunc">${title(item)}</span></button>`)}</div>
+      ${pillScroll.right && html`<button type="button" class="cm-ptab-scroll right" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(1)}><${Icon} n="right" /></button>`}
+    </div>`}
     <div class="cm-preview-body">
     ${launcher ? html`<${WebLauncher} key=${identity(launcher)} suggestion=${launcher} onOpen=${select} cancel=${() => setLauncher(null)} />`
-    : !active ? html`<p class="muted">${t('preview.empty')}</p>`
-    : html`<div class="up-location"><b class="mono">${active.kind === 'file' ? active.path : active.target + ' · :' + active.port}</b>
+    : !active ? html`<div class="up-empty">
+        <p class="muted">${t('preview.empty')}</p>
+        ${livePorts.length > 0 && html`<div class="up-empty-ports">
+          <small class="muted">${t('preview.ports')}</small>
+          <div class="up-toolbar">${livePorts.map(port => html`<button type="button" class="btn sm" key=${port}
+            disabled=${openingPort === port}
+            onClick=${() => select({ kind: 'port', target: portTarget, port, path: '/' })}>
+            <${Icon} n="globe" /><span>:${port}</span></button>`)}</div>
+        </div>`}
+      </div>`
+    : html`<div class="up-location">
+      <b class="mono trunc" title=${active.kind === 'file' ? active.path : active.target + ' · :' + active.port}>${active.kind === 'file' ? active.path : active.target + ' · :' + active.port}</b>
       ${active.kind === 'file' && html`<div class="up-toolbar">
-        <button class="btn sm" onClick=${() => copyText(active.path).then(() => toast(t('agents.copied')))}>${t('agents.files.copy_path')}</button>
-        <button class="btn sm" onClick=${() => refresh(n => n + 1)}>${t('common.refresh')}</button>
-        ${active.target && !renderer.readsText && html`<a class="btn sm" href=${fileURL(active.path)} target="_blank" rel="noopener noreferrer">${t('preview.external')}</a>`}</div>`}</div>
-      ${missingMachine ? html`<p role="status">${t('preview.unknown_machine')}</p>` : html`<${RenderItem} key=${identity(active) + revision} renderer=${renderer} grant=${grant}
+        <button type="button" class="icon-btn" aria-label=${t('agents.files.copy_path')} title=${t('agents.files.copy_path')} onClick=${() => copyText(active.path).then(() => toast(t('agents.copied')))}><${Icon} n="copy" /></button>
+        <button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')} onClick=${() => refresh(n => n + 1)}><${Icon} n="refresh" /></button>
+        ${active.target && !renderer.readsText && html`<a class="icon-btn" aria-label=${t('preview.external')} title=${t('preview.external')} href=${fileURL(active.path)} target="_blank" rel="noopener noreferrer"><${Icon} n="link" /></a>`}</div>`}</div>
+      ${waitingTarget ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
+      : missingMachine ? html`<p class="up-status" role="status">${t('preview.unknown_machine')}</p>`
+      : html`<${RenderItem} key=${identity(active) + revision} renderer=${renderer} grant=${grant}
         item=${active} session=${session} select=${select} fileURL=${fileURL} />`}`}
     </div></dialog>`;
 }

@@ -828,7 +828,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
     ${!narrowView && html`<header class="cm-panel-h">
       <b>${t('agents.insp.info')}</b>
       <span class="grow"></span>
-      ${preview.detected.length > 0 && activeTab !== 'preview' && html`<button type="button" class="btn sm cm-panel-peek" title=${preview.detected[0]} onClick=${() => openPreview(s.id, preview.active || preview.detected[0], { openPanel: false })}>
+      ${activeTab !== 'preview' && html`<button type="button" class="btn sm cm-panel-peek" title=${preview.detected[0] || t('agents.insp.preview')} onClick=${() => preview.detected[0] ? openPreview(s.id, preview.active || preview.detected[0], { openPanel: false }) : setPanelTab('preview')}>
         <${Icon} n="eye" /><span>${t('agents.insp.preview')}</span></button>`}
       <${SessionMenu} s=${s} />
       ${onClose && html`<button type="button" class="icon-btn" aria-label=${t('agents.insp.close')} onClick=${onClose}><${Icon} n="close" /></button>`}

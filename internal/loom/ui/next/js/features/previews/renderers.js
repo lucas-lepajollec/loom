@@ -22,16 +22,16 @@ function file(id, icon, extensions, load, readsText = false) {
     matches: (item) => item.kind === 'file' && (!extensions || extensions.test(item.path)),
   });
 }
-file('code', '📄', null, files('TextView'), true);
-file('markdown', '📄', /\.(?:md|markdown|mdx)$/i, files('TextView'), true);
-file('html', '🌐', /\.html?$/i, files('TextView'), true);
-file('pdf', '📄', /\.pdf$/i, files('PDFView'));
-file('media', '▶', /\.(?:mp4|m4v|webm|mov|mp3|wav|ogg|flac|m4a)$/i, files('MediaView'));
-file('image', '🖼', /\.(?:png|jpe?g|webp|gif|svg|avif|bmp|ico)$/i, files('ImageView'));
-file('model3d', '🧊', /\.(?:obj|stl|ply|gltf|glb)$/i, () => import('./viewer3d.js').then((m) => m.ModelViewer));
+file('code', 'file', null, files('TextView'), true);
+file('markdown', 'file', /\.(?:md|markdown|mdx)$/i, files('TextView'), true);
+file('html', 'globe', /\.html?$/i, files('TextView'), true);
+file('pdf', 'file', /\.pdf$/i, files('PDFView'));
+file('media', 'play', /\.(?:mp4|m4v|webm|mov|mp3|wav|ogg|flac|m4a)$/i, files('MediaView'));
+file('image', 'eye', /\.(?:png|jpe?g|webp|gif|svg|avif|bmp|ico)$/i, files('ImageView'));
+file('model3d', 'box', /\.(?:obj|stl|ply|gltf|glb)$/i, () => import('./viewer3d.js').then((m) => m.ModelViewer));
 registerPreviewRenderer({
   id: 'web',
-  icon: '🌐',
+  icon: 'globe',
   matches: (item) => item.kind === 'port',
   load: () => import('./web-view.js').then((m) => m.WebView),
 });
