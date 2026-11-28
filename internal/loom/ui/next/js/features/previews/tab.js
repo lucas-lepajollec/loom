@@ -175,7 +175,9 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
   ]);
   const pickedKey = picked ? previewKey(picked.raw || picked) : '';
   const { open: openEntries, history } = arrange(mentions, prefs, pickedKey);
-  const fallback = preview.active ? file(preview.active) : openEntries[0]?.item;
+  // Une application ne s'affiche qu'une fois ouverte (ticket d'accès) : sans
+  // choix explicite, on montre le fichier le plus récent.
+  const fallback = preview.active ? file(preview.active) : openEntries.find(e => e.item.kind === 'file')?.item;
   const activeRaw = picked ? (picked.raw || picked) : fallback;
   const active = normalizeItem(activeRaw);
   const activeKey = activeRaw ? previewKey(activeRaw) : '';
@@ -256,10 +258,9 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
         post('/api/previews', { action: 'close', id: grant.preview.id }).catch(() => {});
         runningApps.current.delete(JSON.stringify([active.target, active.port]));
       }
-      const next = openEntries.find(e => e.key !== key);
+      const next = openEntries.find(e => e.key !== key && e.item.kind === 'file');
       setGrant(null);
       setPicked(next ? { ...normalizeItem(next.item), raw: next.item } : null);
-      if (next && next.item.kind === 'port') select(next.item);
     }
     updatePrefs(p => closePref(p, key));
   }
@@ -336,6 +337,7 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
       </div>`
     : waitingTarget ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
     : missingMachine ? html`<p class="up-status" role="status">${t('preview.unknown_machine')}</p>`
+    : active.kind === 'port' && !grant ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
     : html`<${RenderItem} key=${identity(active) + revision + ':' + activeAt} renderer=${renderer} grant=${grant}
       item=${active} session=${session} select=${select} fileURL=${fileURL} />`}
     </div></dialog>`;
