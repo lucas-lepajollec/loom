@@ -559,7 +559,9 @@
 
 @media(max-width:760px){
   .up-tab .cm-preview-pill,.up-tab button,.up-tab .btn,.up-tab select,.up-tab input,.up-discussion-tabs button{min-height:44px;min-width:44px}
-  .up-tab .cm-preview-head{flex-wrap:wrap;padding:8px;gap:6px}
+  .up-tab .cm-preview-bar{flex-wrap:wrap;padding:6px 8px;gap:6px}
+  .up-tab .cm-preview-bar-acts{margin-left:auto;flex-wrap:wrap}
+  .up-tab .cm-preview-pills-wrap{flex:1 1 100%}
   .up-tab .cm-preview-pills-wrap .cm-ptab-scroll{display:none}
   .up-tab .cm-preview-body{padding:10px}
   .up-tab .up-path{width:100%}

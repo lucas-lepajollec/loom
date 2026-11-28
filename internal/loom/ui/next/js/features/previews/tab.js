@@ -143,6 +143,8 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
   const preferred = preview.active || preview.detected[0] || preview.recent[0];
   const active = normalizeItem(picked || (preferred && file(preferred, resolvedTarget)));
 
+  // Keep the pill strip strictly focused on real session artifacts (files,
+  // pushed previews, opened apps, and URLs explicitly seen in chat/terminal).
   const items = new Map();
   for (const raw of [
     ...pushed.map(p => ({ ...p, explicitTarget: true })),
@@ -152,7 +154,6 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
       const url = new URL(u);
       return { kind: 'port', target: portTarget, port: Number(url.port), path: url.pathname + url.search + url.hash };
     }),
-    ...(launcher ? [] : livePorts.map(port => ({ kind: 'port', target: portTarget, port, path: '/' }))),
   ]) {
     const item = normalizeItem(raw);
     const key = identity(item);
@@ -243,27 +244,32 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
 
   return html`<dialog ref=${dialog} aria-label=${t('agents.insp.preview')} class=${'cm-preview up-tab' + (full ? ' up-full' : '')}
     onCancel=${e => { e.preventDefault(); reduce(); }} onKeyDown=${e => { if (full && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reduce(); } }}>
-    <div class="cm-preview-head">
-      <button type="button" class="btn sm" onClick=${() => setLauncher({ target: portTarget })}>
-        <${Icon} n="globe" /><span>${t('preview.add_web')}</span>
-      </button>
-      <span class="grow"></span>
-      <button type="button" ref=${expand} class="btn sm" aria-pressed=${full} onClick=${() => full ? reduce() : setFull(true)}>
-        <${Icon} n=${full ? 'shrink' : 'expand'} /><span>${t(full ? 'preview.reduce' : 'preview.expand')}</span>
-      </button>
-      <button type="button" class="icon-btn" aria-label=${t('agents.preview.close')} title=${t('agents.preview.close')} onClick=${close}>
-        <${Icon} n="close" />
-      </button>
+    <div class="cm-preview-bar">
+      ${items.size > 0 ? html`<div class="cm-preview-pills-wrap">
+        ${pillScroll.left && html`<button type="button" class="cm-ptab-scroll left" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(-1)}><${Icon} n="left" /></button>`}
+        <div class="cm-preview-pills" ref=${pillsRef} onWheel=${onPillsWheel}>${[...items].map(([key, item]) => html`<button type="button" key=${key}
+          class=${'cm-preview-pill' + (!launcher && active && key === identity(active) ? ' on' : '')}
+          title=${[item.target, item.kind === 'port' ? ':' + item.port + (item.path || '/') : item.path].filter(Boolean).join(' · ')}
+          disabled=${openingPort > 0 && item.kind === 'port' && openingPort === item.port}
+          onClick=${() => select(item)}><${Icon} n=${matchRenderer(item)?.icon || 'file'} /><span class="trunc">${title(item)}</span></button>`)}</div>
+        ${pillScroll.right && html`<button type="button" class="cm-ptab-scroll right" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(1)}><${Icon} n="right" /></button>`}
+      </div>` : html`<span class="grow"></span>`}
+      <div class="cm-preview-bar-acts">
+        ${!launcher && active?.kind === 'file' && html`
+          <button type="button" class="icon-btn" aria-label=${t('agents.files.copy_path')} title=${active.path} onClick=${() => copyText(active.path).then(() => toast(t('agents.copied')))}><${Icon} n="copy" /></button>
+          <button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')} onClick=${() => refresh(n => n + 1)}><${Icon} n="refresh" /></button>
+          ${active.target && !renderer?.readsText && html`<a class="icon-btn" aria-label=${t('preview.external')} title=${t('preview.external')} href=${fileURL(active.path)} target="_blank" rel="noopener noreferrer"><${Icon} n="link" /></a>`}`}
+        <button type="button" class="icon-btn" aria-label=${t('preview.add_web')} title=${t('preview.add_web')} aria-pressed=${!!launcher} onClick=${() => setLauncher(l => l ? null : { target: portTarget })}>
+          <${Icon} n="globe" />
+        </button>
+        <button type="button" ref=${expand} class="icon-btn" aria-label=${t(full ? 'preview.reduce' : 'preview.expand')} title=${t(full ? 'preview.reduce' : 'preview.expand')} aria-pressed=${full} onClick=${() => full ? reduce() : setFull(true)}>
+          <${Icon} n=${full ? 'shrink' : 'expand'} />
+        </button>
+        <button type="button" class="icon-btn" aria-label=${t('agents.preview.close')} title=${t('agents.preview.close')} onClick=${close}>
+          <${Icon} n="close" />
+        </button>
+      </div>
     </div>
-    ${items.size > 0 && html`<div class="cm-preview-pills-wrap">
-      ${pillScroll.left && html`<button type="button" class="cm-ptab-scroll left" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(-1)}><${Icon} n="left" /></button>`}
-      <div class="cm-preview-pills" ref=${pillsRef} onWheel=${onPillsWheel}>${[...items].map(([key, item]) => html`<button type="button" key=${key}
-        class=${'cm-preview-pill' + (active && key === identity(active) ? ' on' : '')}
-        title=${[item.target, item.kind === 'port' ? ':' + item.port + (item.path || '/') : item.path].filter(Boolean).join(' · ')}
-        disabled=${openingPort > 0 && item.kind === 'port' && openingPort === item.port}
-        onClick=${() => select(item)}><${Icon} n=${matchRenderer(item)?.icon || 'file'} /><span class="trunc">${title(item)}</span></button>`)}</div>
-      ${pillScroll.right && html`<button type="button" class="cm-ptab-scroll right" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(1)}><${Icon} n="right" /></button>`}
-    </div>`}
     <div class="cm-preview-body">
     ${launcher ? html`<${WebLauncher} key=${identity(launcher)} suggestion=${launcher} onOpen=${select} cancel=${() => setLauncher(null)} />`
     : !active ? html`<div class="up-empty">
@@ -276,15 +282,9 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
             <${Icon} n="globe" /><span>:${port}</span></button>`)}</div>
         </div>`}
       </div>`
-    : html`<div class="up-location">
-      <b class="mono trunc" title=${active.kind === 'file' ? active.path : active.target + ' · :' + active.port}>${active.kind === 'file' ? active.path : active.target + ' · :' + active.port}</b>
-      ${active.kind === 'file' && html`<div class="up-toolbar">
-        <button type="button" class="icon-btn" aria-label=${t('agents.files.copy_path')} title=${t('agents.files.copy_path')} onClick=${() => copyText(active.path).then(() => toast(t('agents.copied')))}><${Icon} n="copy" /></button>
-        <button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')} onClick=${() => refresh(n => n + 1)}><${Icon} n="refresh" /></button>
-        ${active.target && !renderer.readsText && html`<a class="icon-btn" aria-label=${t('preview.external')} title=${t('preview.external')} href=${fileURL(active.path)} target="_blank" rel="noopener noreferrer"><${Icon} n="link" /></a>`}</div>`}</div>
-      ${waitingTarget ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
-      : missingMachine ? html`<p class="up-status" role="status">${t('preview.unknown_machine')}</p>`
-      : html`<${RenderItem} key=${identity(active) + revision} renderer=${renderer} grant=${grant}
-        item=${active} session=${session} select=${select} fileURL=${fileURL} />`}`}
+    : waitingTarget ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
+    : missingMachine ? html`<p class="up-status" role="status">${t('preview.unknown_machine')}</p>`
+    : html`<${RenderItem} key=${identity(active) + revision} renderer=${renderer} grant=${grant}
+      item=${active} session=${session} select=${select} fileURL=${fileURL} />`}
     </div></dialog>`;
 }

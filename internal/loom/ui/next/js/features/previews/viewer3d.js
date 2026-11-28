@@ -249,7 +249,7 @@ function Stage({ mesh, wire, bounds, reset }) {
     };
     canvas.onwheel = (e) => {
       e.preventDefault();
-      zoom(Math.exp(-e.deltaY * 0.002));
+      zoom(Math.exp(e.deltaY * 0.002));
       schedule();
     };
     const distance = () => {
