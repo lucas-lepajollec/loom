@@ -29,7 +29,7 @@ type nodeTerminalProcess struct {
 
 func startNodeTerminal(m RemoteMachine, dir, command string) (termProcess, error) {
 	command = strings.TrimSpace(command)
-	if strings.ContainsAny(command, "\x00") || len(command) > 2000 {
+	if strings.ContainsAny(command, "\x00") || len(command) > maxTerminalCommand {
 		return nil, errors.New("invalid command")
 	}
 	access, err := nodeMachineModuleAccess(m, "terminal")

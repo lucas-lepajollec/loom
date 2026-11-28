@@ -26,6 +26,7 @@ type runtimeRun struct {
 	providerKey string
 	toolPending bool
 	detail      string // policy confirmation shown to the person, memory only
+	agent       string // Codeman session whose agent asked, for its conversation
 }
 type runtimeSessions struct {
 	policyConsents policyConsents

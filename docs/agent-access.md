@@ -128,12 +128,19 @@ proposal. A deny rule can block management altogether.
 they show and can be edited in Settings › Permissions. Reading, searching and
 following an agent's own sessions stay free.
 
-A waiting call appears in Loom's activity menu (the bell) and in the phone's
-inbox, with Allow and Deny. It names the machine and command, or the call's
-arguments; that detail is kept in memory only, never stored, audited or sent
-in a notification. A push notification, when enabled, offers the same answers.
-A denied call returns an error to the agent. `GET /api/policy/pending` lists
-the waiting confirmations; the answer is
+A call from an agent running in a Codeman session waits in that session's
+conversation, above the composer, with Allow and Deny; the session shows
+"Approval" in the session list and the inbox opens its conversation. Writing to
+the agent instead denies the call first. The bridge names the session with
+`X-Loom-Session-Id` (from `CODEMAN_SESSION_ID`). A call from another client
+appears in the activity menu (the bell) and in the inbox with Allow and Deny.
+Either way it names the machine and command, or the call's arguments; that
+detail is kept in memory only, never stored, audited or sent in a
+notification. A push notification, when enabled, offers the same answers and
+opens the agent's conversation. A denied call returns an error to the agent.
+`loom_machine_run` refuses a command over 2000 bytes before asking.
+`GET /api/policy/pending` lists the waiting confirmations, with
+`agent_session` when known; the answer is
 `POST /api/workspace/sessions/<session_id>/requests/<request_id>` with
 `{"decision":"allow_once"}` or `{"decision":"deny"}`.
 

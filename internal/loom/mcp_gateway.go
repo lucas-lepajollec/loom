@@ -169,11 +169,11 @@ func cachedListSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 				}
 				clone.InputSchema = json.RawMessage(input)
 				if t.OutputSchema != nil {
-					output, err := json.Marshal(t.OutputSchema)
+					output, err := openOutputSchema(t.OutputSchema)
 					if err != nil {
 						return nil, err
 					}
-					clone.OutputSchema = json.RawMessage(output)
+					clone.OutputSchema = output
 				}
 				wire = &clone
 				definitions[t] = wire
@@ -187,6 +187,39 @@ func cachedListSchemas(next mcp.MethodHandler) mcp.MethodHandler {
 // gatewayUsageMiddleware remembers which agent client last used the gateway.
 // The client names itself in the handshake (older protocol) or in each
 // request (2026-07-28 protocol); both reach the session's InitializeParams.
+// openOutputSchema publishes a tool's result schema without
+// "additionalProperties": false. Clients keep the schema they listed for the
+// whole connection and reject any field Loom adds later, so a session opened
+// before an update would see every call to that tool fail.
+func openOutputSchema(schema any) (json.RawMessage, error) {
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		return nil, err
+	}
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	var open func(any)
+	open = func(v any) {
+		switch n := v.(type) {
+		case map[string]any:
+			if closed, ok := n["additionalProperties"].(bool); ok && !closed {
+				delete(n, "additionalProperties")
+			}
+			for _, child := range n {
+				open(child)
+			}
+		case []any:
+			for _, child := range n {
+				open(child)
+			}
+		}
+	}
+	open(doc)
+	return json.Marshal(doc)
+}
+
 func gatewayUsageMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		var info *mcp.Implementation

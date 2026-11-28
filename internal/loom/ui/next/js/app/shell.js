@@ -47,7 +47,7 @@ export function useShortcuts(phone) {
 
 export function Sidebar() {
   const { route, serverInfo, mode } = useStore(app, s => ({ route: s.route, serverInfo: s.serverInfo, mode: s.workspaceMode }));
-  const waiting = useStore(agents, s => s.approvals.filter(a => a.kind !== 'idle').length);
+  const waiting = useStore(agents, s => s.approvals.filter(a => a.kind !== 'idle').length + s.policy.length);
   const dev = /-dev|edge/.test((serverInfo && serverInfo.version) || '');
   const navItems = NAV_ITEMS.filter(r => r.mode === 'both' || r.mode === mode);
   const switchMode = next => {

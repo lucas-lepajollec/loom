@@ -137,6 +137,11 @@ func (m *runtimeSessions) confirmPolicy(ctx context.Context, in policy.Input, op
 			return err
 		}
 		run = &runtimeRun{session: s, cancel: cancel, detail: in.Detail}
+		// An agent reaching the gateway from a Codeman session gets its
+		// confirmation shown in that conversation instead of the bell.
+		if scope, ok := sessionScopeFromContext(ctx); ok {
+			run.agent = scope.SessionID
+		}
 		m.runs[id] = run
 		m.taskEventLocked(s, events.TaskStarted, nil)
 	}
@@ -585,7 +590,9 @@ type pendingPolicyRequest struct {
 	RequestID string `json:"request_id"`
 	Subject   string `json:"subject"`
 	Detail    string `json:"detail,omitempty"`
-	CreatedAt int64  `json:"created_at"`
+	// AgentSession is the Codeman session whose agent made the call, if known.
+	AgentSession string `json:"agent_session,omitempty"`
+	CreatedAt    int64  `json:"created_at"`
 }
 
 // pendingPolicyRequests lists the confirmations waiting outside a discussion
@@ -600,11 +607,26 @@ func (m *runtimeSessions) pendingPolicyRequests() []pendingPolicyRequest {
 			continue
 		}
 		for _, r := range run.session.PendingRequests {
-			out = append(out, pendingPolicyRequest{SessionID: id, RequestID: r.ID, Subject: r.Message, Detail: run.detail, CreatedAt: run.session.CreatedAt})
+			out = append(out, pendingPolicyRequest{SessionID: id, RequestID: r.ID, Subject: r.Message, Detail: run.detail, AgentSession: run.agent, CreatedAt: run.session.CreatedAt})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
 	return out
+}
+
+// policyAgent tells whether id is a running policy confirmation and, if so,
+// which Codeman session's agent asked for it (empty when unknown).
+func (m *runtimeSessions) policyAgent(id string) (string, bool) {
+	if m == nil || id == "" {
+		return "", false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	run := m.runs[id]
+	if run == nil || run.session.RuntimeID != "policy" {
+		return "", false
+	}
+	return run.agent, true
 }
 
 func handlePolicyPending(w http.ResponseWriter, r *http.Request) {

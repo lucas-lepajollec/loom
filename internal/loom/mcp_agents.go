@@ -3,6 +3,7 @@ package loom
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,10 @@ func cleanTerminalOutput(b []byte) (string, bool) {
 	return strings.TrimSpace(s), trimmed
 }
 
+func commandTooLong(n int) error {
+	return fmt.Errorf("command too long (%d bytes, at most %d): send a shorter one, for example a command that fetches or writes a script and runs it", n, maxTerminalCommand)
+}
+
 // resolveAgentMachine accepts what an agent naturally writes: the machine id,
 // its name or hostname (any case), or nothing for the machine serving Loom.
 func resolveAgentMachine(v string) (string, error) {
@@ -209,6 +214,9 @@ func runMachineCommand(ctx context.Context, a machineRunArgs) (machineRunResult,
 	command := strings.TrimSpace(a.Command)
 	if command == "" {
 		return machineRunResult{}, errors.New("command is required")
+	}
+	if len(command) > maxTerminalCommand {
+		return machineRunResult{}, commandTooLong(len(command))
 	}
 	timeout := time.Duration(a.TimeoutSeconds) * time.Second
 	if timeout <= 0 {
@@ -269,7 +277,7 @@ func registerLoomAgentTools(server *mcp.Server) {
 				Machines []agentMachine `json:"machines"`
 			}{agentMachines()}, nil
 		})
-	mcp.AddTool(server, &mcp.Tool{Name: "loom_machine_run", Description: "Run one shell command on a machine (id or name from loom_machines; default: the machine serving Loom) and return its exit code and output (plain text, last 64 KiB). Non-interactive: the command must not wait for input. Stopped after timeout_seconds (default 60, at most 600).", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(true)}},
+	mcp.AddTool(server, &mcp.Tool{Name: "loom_machine_run", Description: "Run one shell command on a machine (id or name from loom_machines; default: the machine serving Loom) and return its exit code and output (plain text, last 64 KiB). Non-interactive: the command must not wait for input; at most 2000 bytes. Stopped after timeout_seconds (default 60, at most 600).", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), OpenWorldHint: ptr(true)}},
 		func(ctx context.Context, req *mcp.CallToolRequest, args machineRunArgs) (*mcp.CallToolResult, machineRunResult, error) {
 			res, err := runMachineCommand(ctx, args)
 			return nil, res, err
