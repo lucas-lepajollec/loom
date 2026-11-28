@@ -178,6 +178,9 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	api("/api/capabilities/folder", handleCapabilitiesFolder) // dossier des capacités (skills + tâches)
 	api("/api/capabilities/link", handleCapabilitiesLink)     // lie ses skills aux dossiers des CLI
 	api("/api/capabilities/skill", handleCapabilitySkill)
+	api("/api/capabilities/skill/edit", handleSkillEdit) // créer, modifier, supprimer un skill
+	api("/api/connections/history", handleConnHistory)   // modifications restaurables une semaine
+	api("/api/connections/logo", handleConnLogo)         // logos des connexions
 	api("/api/machines", handleRemoteMachines)
 	api("/api/machines/pair", handleMachinesPair)
 	api("/api/machines/discover", handleMachinesDiscover)

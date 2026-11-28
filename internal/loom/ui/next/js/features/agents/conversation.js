@@ -1,5 +1,4 @@
-import { extractUrlsFromText } from './panel-helpers.js';
-import { mergePreviewUrls } from './panel-state.js';
+import { extractMentionedFiles } from './panel-helpers.js';
 // Conversation d'une session : les blocs que Codeman reconstitue pour chaque
 // CLI (prompt, réponses, statuts, outils), rangés en tours avec le kit commun
 // (features/conversation). Pour Claude ils viennent de sa transcription JSONL,
@@ -21,7 +20,7 @@ import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import { buildTurns, changedFiles, screenChoices, duration } from '../conversation/turns.js';
 import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom, Tray } from '../conversation/kit.js';
 import { Minimap } from '../conversation/minimap.js';
-import { openPreview, openPanelTab, mergeDetectedDocs, extractMentionedFiles, normalizeSessionPath } from './panel-state.js';
+import { openPreview, openPanelTab, notePreviewMentions, collectTurnMentions, normalizeSessionPath } from './panel-state.js';
 
 // Cache LRU par session (stale-while-revalidate) : revenir sur une conversation
 // déjà ouverte l'affiche immédiatement sans squelettes, puis la rafraîchit en
@@ -406,12 +405,9 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
   }, [blocks, edits, approval?.id, state, tools.length]);
 
   const turns = useMemo(() => buildTurns(blocks, edits, live), [blocks, edits, live]);
-  useEffect(() => {
-    const text = turns.slice(-6).flatMap(turn => [turn.answer, turn.prompt, ...(turn.items || []).map(item => item.text), ...(turn.work || []).map(item => item.text)]).filter(Boolean).join('\n');
-    mergePreviewUrls(id, extractUrlsFromText(text));
-  }, [id, turns]);
-  const detectedDocs = useMemo(() => extractMentionedFiles(turns, session.workingDir), [turns, session.workingDir]);
-  useEffect(() => { if (detectedDocs.length) mergeDetectedDocs(id, detectedDocs); }, [id, detectedDocs]);
+  // Tout ce que la session a cité, tour par tour : les aperçus suivent chaque
+  // nouveau message, les plus anciens passent dans l'historique.
+  useEffect(() => { notePreviewMentions(id, collectTurnMentions(turns, session.workingDir)); }, [id, turns, session.workingDir]);
   const onPreview = useCallback(path => openPreview(id, path), [id]);
   const onReview = useCallback(() => openPanelTab('changes'), []);
   const onThreadClick = useCallback(e => {

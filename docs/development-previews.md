@@ -15,9 +15,15 @@ ports and existing preview listeners are rejected.
 
 ## Inside a session
 
-The Preview tab lists files and loopback URLs mentioned in recent messages or
-agent terminal output. Select a pill to inspect a file or confirm opening an
-app. The launcher also offers local Linux listening ports and accepts a manual
+The Preview tab follows the whole session. Files cited in answers, files the
+agent edited, loopback URLs and agent suggestions are ranked by their latest
+mention. The bar keeps the ten most recent, and the rest go to the history
+(clock button), which is searchable and reopens any entry. Close a pill with
+its × button: it moves to the history and comes back only when it is cited
+again or reopened. **Close all** and **Clear history** live in the history
+menu. A file shown in the panel reloads when it is cited or edited again.
+Closed previews and explicit opens are remembered per session in this browser.
+Select a pill to inspect a file or confirm opening an app. The launcher also offers local Linux listening ports and accepts a manual
 machine and port on every platform. A listening port may belong to a service
 that does not speak HTTP.
 

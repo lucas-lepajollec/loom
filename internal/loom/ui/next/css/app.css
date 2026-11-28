@@ -221,6 +221,9 @@ code,pre,kbd,.mono{font-family:var(--mono)}
 .toasts{position:fixed;z-index:300;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
 .toast{display:flex;align-items:center;gap:9px;padding:9px 15px;border-radius:999px;background:var(--ink);color:var(--on-ink);font-size:13px;font-weight:500;box-shadow:0 12px 32px -10px rgba(0,0,0,.5);animation:in-pop var(--slow) var(--spring)}
 .toast.err{background:var(--red);color:#fff}
+.toast.has-action{pointer-events:auto}
+.toast-act{margin:-4px -8px -4px 2px;padding:4px 10px;border-radius:999px;font:inherit;font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px}
+.toast-act:hover{background:rgba(127,127,127,.18)}
 
 /* ---------- structure ---------- */
 .app{display:flex;height:100dvh;overflow:hidden}

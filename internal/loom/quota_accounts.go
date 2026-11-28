@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -72,58 +71,8 @@ type quotaAccount struct {
 	Resets    *quotaResetInfo `json:"resets,omitempty"`
 	Credits   *float64        `json:"credits,omitempty"` // crédits IA d'Antigravity
 	CheckedAt int64           `json:"checked_at"`
-}
-
-var quotaAccountsCache struct {
-	sync.Mutex
-	list []quotaAccount
-	at   time.Time
-}
-var quotaAccountsRefresh sync.Mutex
-
-func invalidateQuotaAccounts() {
-	quotaAccountsCache.Lock()
-	quotaAccountsCache.at = time.Time{}
-	quotaAccountsCache.Unlock()
-}
-
-// readQuotaAccounts renvoie les comptes lus il y a moins de maxAge, ou les
-// relit (une seule relecture à la fois).
-func readQuotaAccounts(ctx context.Context, maxAge time.Duration) []quotaAccount {
-	fresh := func() ([]quotaAccount, bool) {
-		quotaAccountsCache.Lock()
-		defer quotaAccountsCache.Unlock()
-		return quotaAccountsCache.list, !quotaAccountsCache.at.IsZero() && time.Since(quotaAccountsCache.at) < maxAge
-	}
-	if list, ok := fresh(); ok {
-		return list
-	}
-	quotaAccountsRefresh.Lock()
-	defer quotaAccountsRefresh.Unlock()
-	if list, ok := fresh(); ok {
-		return list
-	}
-	var (
-		wg      sync.WaitGroup
-		readers = []func(context.Context) *quotaAccount{readClaudeAccount, readCodexAccount, readAntigravityAccount}
-		found   = make([]*quotaAccount, len(readers))
-	)
-	for i, read := range readers {
-		wg.Add(1)
-		go func() { defer wg.Done(); found[i] = read(ctx) }()
-	}
-	wg.Wait()
-	list := []quotaAccount{}
-	for _, a := range found {
-		if a != nil {
-			list = append(list, *a)
-		}
-	}
-	list = mergeCodemanAccounts(list)
-	quotaAccountsCache.Lock()
-	quotaAccountsCache.list, quotaAccountsCache.at = list, time.Now()
-	quotaAccountsCache.Unlock()
-	return list
+	// Stale : dernière valeur connue, la relecture a échoué ou tarde.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // Comptes relevés par Codeman mais absents d'ici (CLI sur une autre machine).

@@ -11,7 +11,7 @@ func resetCodemanQuotas() {
 	codemanQuotas.Lock()
 	codemanQuotas.loaded, codemanQuotas.samples, codemanQuotas.latest, codemanQuotas.probed = false, nil, quotaSample{}, time.Time{}
 	codemanQuotas.Unlock()
-	invalidateQuotaAccounts()
+	resetQuotaStore()
 }
 
 func TestCodemanQuotasAreSampledAndKeptAsPercentagesOnly(t *testing.T) {

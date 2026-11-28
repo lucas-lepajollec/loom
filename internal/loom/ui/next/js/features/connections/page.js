@@ -16,6 +16,7 @@ import { md } from '../chat/md.js';
 import { AgentAccess } from '../settings/agent-access.js';
 import { skillCards, matches } from './cards.js';
 import { MCPBudget, MCPServerDialog, MCPServerDrawer, exposureBadge, serverStatus, transportBadge, useMCPServers } from './mcp-servers.js';
+import { ConnTile, LogoField, RecentChanges, SkillEditor, NewSkillDialog, deleteSkill } from './manage.js';
 
 const homePath = p => String(p || '').replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~');
 
@@ -56,25 +57,34 @@ function linkState(clients) {
 
 const Tile = ({ icon }) => html`<span class="cx-tile" aria-hidden="true"><${Icon} n=${icon} /></span>`;
 
-function Card({ icon, name, description, meta, status, onOpen }) {
+function Card({ icon, logoKey, name, description, meta, status, onOpen }) {
   return html`<button type="button" class="cx-card" onClick=${onOpen}>
-    <span class="cx-card-top"><${Tile} icon=${icon} /><span class="cx-name">${name}</span>${status && html`<span class="cx-status">${status}</span>`}<${Icon} n="right" class="cx-card-arrow" /></span>
+    <span class="cx-card-top"><${ConnTile} icon=${icon} logoKey=${logoKey} /><span class="cx-name">${name}</span>${status && html`<span class="cx-status">${status}</span>`}<${Icon} n="right" class="cx-card-arrow" /></span>
     <span class="cx-desc">${description}</span>
     ${meta && html`<span class="cx-meta">${meta}</span>`}
   </button>`;
 }
 
-function SkillDetail({ name, onBack }) {
+function SkillDetail({ name, onBack, onChanged, onClose }) {
   const [d, setD] = useState(null);
-  useEffect(() => { get('/api/capabilities/skill?name=' + encodeURIComponent(name)).then(setD).catch(e => setD({ ok: false, error: e.message })); }, [name]);
+  const [editing, setEditing] = useState(false);
+  const [rev, setRev] = useState(0);
+  useEffect(() => { get('/api/capabilities/skill?name=' + encodeURIComponent(name)).then(setD).catch(e => setD({ ok: false, error: e.message })); }, [name, rev]);
   if (!d) return html`<div class="cx-detail"><div class="skeleton" style="height:56px"></div><div class="skeleton" style="height:120px"></div></div>`;
   if (d.ok === false) return html`<div class="cx-detail"><p role="alert" class="cx-note msg-err">${d.error}</p></div>`;
   return html`<div class="cx-detail">
     ${onBack && html`<button type="button" class="btn sm cx-back" onClick=${onBack}><${Icon} n="left" /><span>${onBack.label}</span></button>`}
     <div class="cx-detail-hero">
-      <div class="cx-detail-head"><${Tile} icon="tool" /><div class="cx-detail-title"><h2>${d.skill.name}</h2><span class="tag">${t('connections.kind.skill')}</span></div></div>
+      <div class="cx-detail-head"><${ConnTile} icon="tool" logoKey=${'skill:' + d.skill.name} /><div class="cx-detail-title"><h2>${d.skill.name}</h2><span class="tag">${t('connections.kind.skill')}</span></div></div>
       ${d.skill.description && html`<p class="cx-lead">${d.skill.description}</p>`}
     </div>
+    <div class="cx-mcp-actions">
+      <button type="button" class="btn" onClick=${() => setEditing(true)}><${Icon} n="edit" />${t('connections.manage.edit')}</button>
+      <button type="button" class="btn danger" onClick=${() => deleteSkill(d.skill.name, { onDeleted: r => { onChanged?.(r); onClose?.(); }, reload: () => onChanged?.() })}><${Icon} n="trash" />${t('connections.manage.delete')}</button>
+    </div>
+    <${LogoField} logoKey=${'skill:' + d.skill.name} name=${d.skill.name} />
+    ${editing && html`<${SkillEditor} name=${d.skill.name} raw=${d.raw || ''} onClose=${() => setEditing(false)}
+      onSaved=${r => { setEditing(false); setRev(n => n + 1); onChanged?.(r); }} />`}
     <dl class="cx-facts">
       <div class="cx-fact"><dt>${t('connections.detail.path')}</dt><dd class="mono">${d.path}</dd></div>
       ${d.skill.title && html`<div class="cx-fact"><dt>${t('connections.detail.name')}</dt><dd class="mono">${d.skill.title}</dd></div>`}
@@ -97,7 +107,7 @@ function FamilyDetail({ card, onOpen }) {
   </div>`;
 }
 
-function Detail({ open, onClose, onMCPModeChanged }) {
+function Detail({ open, onClose, onMCPModeChanged, onChanged }) {
   const [inner, setInner] = useState('');
   useEffect(() => setInner(''), [open]);
   const title = open.kind === 'mcp' ? 'Loom MCP' : t('connections.kind.skill');
@@ -107,7 +117,7 @@ function Detail({ open, onClose, onMCPModeChanged }) {
         <div class="set-body cx-access"><${AgentAccess} onMCPModeChanged=${onMCPModeChanged} /></div>
       </div>`
       : open.kind === 'family' && !inner ? html`<${FamilyDetail} card=${open} onOpen=${setInner} />`
-      : html`<${SkillDetail} name=${inner || open.id} onBack=${inner ? Object.assign(() => setInner(''), { label: open.name }) : null} />`}
+      : html`<${SkillDetail} name=${inner || open.id} onChanged=${onChanged} onClose=${onClose} onBack=${inner ? Object.assign(() => setInner(''), { label: open.name }) : null} />`}
   </${Drawer}>`;
 }
 
@@ -121,6 +131,9 @@ export function ConnectionsPage() {
   const [open, setOpen] = useState(null);
   const [external, setExternal] = useState('');
   const [mcpDialog, setMCPDialog] = useState(null);
+  const [newSkill, setNewSkill] = useState(false);
+  const [changes, setChanges] = useState(0);
+  const reloadSkills = r => { if (r && r.dir !== undefined) setState(r); else loadCapabilities().then(setState); setChanges(n => n + 1); };
   const { data: mcpData, error: mcpError, reload: reloadMCP, publish: setMCP } = useMCPServers();
   useEffect(() => { loadCapabilities().then(setState); }, []);
   const link = async () => {
@@ -182,7 +195,7 @@ export function ConnectionsPage() {
       ${mcpError && html`<p class="cx-note msg-err" role="status">${mcpError}</p>`}
       <div class="cx-grid">
         ${matches(mcp, needle) && html`<${Card} icon="plug" name=${mcp.name} description=${mcp.description} meta=${t('connections.loom_meta')} onOpen=${() => setOpen(mcp)} />`}
-        ${visibleServers.map(server => html`<${Card} key=${server.name} icon="plug" name=${server.name} description=${server.description || serverStatus(server)}
+        ${visibleServers.map(server => html`<${Card} key=${server.name} icon="plug" logoKey=${'mcp:' + server.name} name=${server.name} description=${server.description || serverStatus(server)}
           meta=${html`<span class="cx-mcp-tags"><span class="tag">${transportBadge(server)}</span><span class="tag">${exposureBadge(server, mode)}</span>
             ${server.description && html`<span>${serverStatus(server)}</span>`}</span>`}
           onOpen=${() => setExternal(server.name)} />`)}
@@ -191,20 +204,25 @@ export function ConnectionsPage() {
     </section>`}
 
     ${filter !== 'mcp' && html`<section class="cx-group">
-      <h2 class="cx-group-h">${t('connections.kind.skills')}</h2>
+      <div class="cx-mcp-heading">
+        <h2 class="cx-group-h">${t('connections.kind.skills')}</h2>
+        ${dir && !state?.error && html`<button type="button" class="btn sm cx-mcp-add" aria-haspopup="dialog" onClick=${() => setNewSkill(true)}><${Icon} n="plus" />${t('connections.manage.new')}</button>`}
+      </div>
       ${!dir ? html`<${Empty} icon="folder" title=${t('connections.empty_title')} text=${t('agents.links.layout')} />`
         : shownSkills.length ? html`<div class="cx-grid">${shownSkills.map(c => html`<${Card} key=${c.id}
-            icon=${c.kind === 'family' ? 'grid' : 'tool'} name=${c.name} description=${c.description}
+            icon=${c.kind === 'family' ? 'grid' : 'tool'} logoKey=${c.kind === 'family' ? '' : 'skill:' + c.name} name=${c.name} description=${c.description}
             meta=${c.kind === 'family' ? t('agents.links.skills', { n: c.members.length }) : c.skill.scripts ? t('agents.links.scripts', { n: c.skill.scripts }) : ''}
             onOpen=${() => setOpen(c)} />`)}</div>`
         : html`<p class="cx-note">${needle ? t('connections.no_match') : t('agents.links.no_skills_text')}</p>`}
     </section>`}
+    <${RecentChanges} version=${changes + ':' + (mcpData ? servers.length : 0)} onRestored=${() => { reloadSkills(); reloadMCP(); }} />
     <p class="cx-note">${t('connections.footnote', { clients: links.names || 'Claude Code' })}</p>
 
-    ${open && html`<${Detail} open=${open} onClose=${() => setOpen(null)} onMCPModeChanged=${reloadMCP} />`}
+    ${open && html`<${Detail} open=${open} onClose=${() => setOpen(null)} onMCPModeChanged=${reloadMCP} onChanged=${reloadSkills} />`}
+    ${newSkill && html`<${NewSkillDialog} onClose=${() => setNewSkill(false)} onCreated=${r => { setNewSkill(false); reloadSkills(r); }} />`}
     ${externalServer && !mcpDialog && html`<${MCPServerDrawer} server=${externalServer} mode=${mode} onClose=${() => setExternal('')}
       onChange=${setMCP} onEdit=${() => setMCPDialog({ server: externalServer })}
-      onDelete=${() => { setExternal(''); reloadMCP(); }} />`}
+      onDelete=${() => { setExternal(''); reloadMCP(); setChanges(n => n + 1); }} />`}
     ${mcpDialog && html`<${MCPServerDialog} server=${mcpDialog.server} mode=${mode} onClose=${() => setMCPDialog(null)}
       onSaved=${result => { setMCP(result); setMCPDialog(null); }}
       onAdopt=${() => { reloadMCP(); setMCPDialog(null); }} />`}

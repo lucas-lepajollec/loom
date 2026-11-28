@@ -40,6 +40,8 @@ const TITLES = () => ({
   'mcp.tool:loom/loom_machine_run': t('approvals.run'),
   'mcp.tool:agents/start_session': t('approvals.session'),
   'mcp.manage': t('approvals.mcp_register'),
+  'skills.manage': t('approvals.skill_edit'),
+  'connections.manage': t('approvals.connection_change'),
 });
 
 export function LoomApproval({ item, class: c = '' }) {

@@ -122,7 +122,8 @@ func saveMCPConfigLocked(servers map[string]MCPServerConfig) error {
 	before := mcpFileCache.info
 	path := mcpFilePath()
 	checkRevision := mcpFileCache.path == path && before != nil
-	if _, err := loadMCPConfigForWriteLocked(); err != nil {
+	previous, err := loadMCPConfigForWriteLocked()
+	if err != nil {
 		return err
 	}
 	if checkRevision && !sameMCPFile(before, mcpFileCache.info) {
@@ -135,6 +136,8 @@ func saveMCPConfigLocked(servers map[string]MCPServerConfig) error {
 	if err = memWriteFileAtomic(mcpFilePath(), append(data, '\n'), 0600); err != nil {
 		return err
 	}
+	// Chaque serveur supprimé ou modifié reste restaurable une semaine.
+	recordMCPChanges(previous, servers, mcpChangeBy)
 	// Keep the successfully written configuration as the latest good snapshot,
 	// even if an editor immediately replaces it with invalid JSON.
 	top, entries, saved, _ := parseMCPFile(data)

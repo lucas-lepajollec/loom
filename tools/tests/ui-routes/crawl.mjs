@@ -107,10 +107,10 @@ try {
   async function checkSessionPreview(page, errors, label) {
     const tab = page.locator('.up-tab');
     await page.getByRole('tab', { name: dictionary['agents.insp.preview'], exact: true }).click();
-    await tab.getByRole('button', { name: 'fixture.obj' }).click();
+    await tab.getByRole('button', { name: 'fixture.obj', exact: true }).click();
     await tab.locator('canvas[tabindex]').waitFor();
     await tab.getByRole('button', { name: dictionary['preview.wire'] }).click();
-    await tab.getByRole('button', { name: 'fixture.html' }).click();
+    await tab.getByRole('button', { name: 'fixture.html', exact: true }).click();
     await tab.frameLocator('iframe').getByRole('heading', { name: 'Preview fixture' }).waitFor();
     if (await tab.locator('iframe').getAttribute('sandbox') !== 'allow-scripts') throw new Error('HTML sandbox missing');
     await tab.getByRole('button', { name: dictionary['agents.preview.raw'] }).click();

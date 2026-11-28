@@ -218,6 +218,24 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
 .cm-preview-pill:hover{background:var(--hover);color:var(--text)}
 .cm-preview-pill.on{background:var(--surface-2);border-color:var(--line-strong);color:var(--text);font-weight:500}
 .cm-preview-pill .ico{width:12px;height:12px;flex:none;color:var(--text-3)}
+.cm-preview-pill{padding:0 3px 0 0;gap:0}
+.cm-preview-pill-open{display:inline-flex;align-items:center;gap:5px;min-width:0;height:100%;padding:0 4px 0 9px;color:inherit;font:inherit}
+.cm-preview-pill-x{flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:999px;color:var(--text-3);opacity:.55;transition:opacity var(--fast),background-color var(--fast)}
+.cm-preview-pill-x .ico{width:10px;height:10px}
+.cm-preview-pill:hover .cm-preview-pill-x,.cm-preview-pill.on .cm-preview-pill-x,.cm-preview-pill-x:focus-visible{opacity:1}
+.cm-preview-pill-x:hover{background:var(--hover);color:var(--text)}
+.cm-preview-hist{position:relative}
+.cm-preview-hist .cm-ptab-n{position:absolute;top:0;right:-2px;padding:1px 4px;font-size:9.5px}
+.up-history{display:flex;flex-direction:column;gap:8px;padding:8px;max-height:min(420px,70vh);min-height:0}
+.up-history-search{flex:none}
+.up-history-list{list-style:none;margin:0;padding:0;overflow:auto;min-height:0;display:flex;flex-direction:column;gap:1px}
+.up-history-row{width:100%;display:grid;grid-template-columns:14px minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px;align-items:center;padding:6px 8px;border-radius:var(--r-sm);text-align:left;color:var(--text)}
+.up-history-row:hover,.up-history-row:focus-visible{background:var(--hover)}
+.up-history-row .ico{width:13px;height:13px;color:var(--text-3);grid-row:1 / span 2}
+.up-history-row span{font-size:12.5px}
+.up-history-row small{font-size:11px}
+.up-history-empty{margin:4px 6px;font-size:12px}
+.up-history-foot{flex:none;display:flex;justify-content:flex-end;gap:6px}
 .cm-preview-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line-soft);background:var(--bg-2)}
 .cm-preview-title{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .cm-preview-title b{font-size:13px;font-weight:600;color:var(--text)}

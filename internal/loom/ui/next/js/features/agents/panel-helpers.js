@@ -174,3 +174,54 @@ export function extractUrlsFromText(text) {
 }
 
 export const extractPreviewPortsFromText = text => [...new Set(extractUrlsFromText(text).map(s => Number(new URL(s).port)))];
+
+// Fichiers d'un texte, dans l'ordre où ils apparaissent (liens Markdown, code
+// en ligne, chemins nus), sans doublon.
+function filesInText(text, workingDir, out) {
+  const push = raw => {
+    const p = normalizeSessionPath(raw, workingDir);
+    if (p && !out.includes(p)) out.push(p);
+  };
+  for (const m of text.matchAll(MD_LINK_RE)) push(m[1]);
+  for (const m of text.matchAll(CODE_PATH_RE)) {
+    if (m[1].includes('/') || DOC_EXT.test(m[1])) push(m[1]);
+  }
+  for (const link of findFileLinksInLine(text, workingDir)) {
+    if (!link.path.includes('/') && out.some(p => p.endsWith('/' + link.path))) continue;
+    push(link.path);
+  }
+}
+
+const turnCache = new Map();
+
+// Tout ce qu'une session a cité, tour par tour : fichiers des réponses,
+// fichiers modifiés et applications locales (URL localhost). Chaque mention
+// porte l'heure de son tour, pour ranger les aperçus du plus récent au plus
+// ancien. Un tour déjà lu n'est pas relu.
+export function collectTurnMentions(turns, workingDir = '') {
+  const out = [];
+  (turns || []).forEach((turn, i) => {
+    if (!turn) return;
+    const at = turn.end || turn.start || i + 1;
+    const sig = [workingDir, turn.key, turn.start, turn.end, turn.answer?.length || 0, (turn.items || []).length, (turn.edits || []).length, turn.prompt?.length || 0].join('|');
+    let found = turnCache.get(sig);
+    if (!found) {
+      const files = [], says = [turn.answer, ...(turn.items || []).filter(x => x && x.k === 'say').map(x => x.text)].filter(Boolean);
+      for (const text of says) filesInText(text, workingDir, files);
+      for (const e of turn.edits || []) {
+        const p = normalizeSessionPath(e.relPath || e.path || '', workingDir);
+        if (p && !files.includes(p)) files.push(p);
+      }
+      const urls = extractUrlsFromText([turn.prompt, ...says, ...(turn.items || []).map(x => x?.full || '')].filter(Boolean).join('\n'));
+      found = { files, urls };
+      if (turnCache.size > 2000) turnCache.clear();
+      turnCache.set(sig, found);
+    }
+    for (const path of found.files) out.push({ item: { kind: 'file', path }, at });
+    for (const href of found.urls) {
+      const u = new URL(href);
+      out.push({ item: { kind: 'port', port: Number(u.port), path: u.pathname + u.search + u.hash }, at });
+    }
+  });
+  return out;
+}

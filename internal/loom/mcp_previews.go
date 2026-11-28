@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -22,6 +23,7 @@ type previewItem struct {
 	Port      int    `json:"port,omitempty" jsonschema:"Loopback HTTP port, 1024 through 65535 (port previews only)"`
 	Path      string `json:"path,omitempty" jsonschema:"File path or application URL path beginning with /"`
 	Label     string `json:"label,omitempty" jsonschema:"Optional short display name"`
+	At        int64  `json:"at,omitempty" jsonschema:"Set by Loom when the suggestion is made; ignored on input"`
 }
 
 type previewRegistry struct {
@@ -64,6 +66,8 @@ func (s *previewRegistry) update(item previewItem, remove bool) (previewItem, er
 	default:
 		return item, errors.New("expected a port or file")
 	}
+	// A repeated suggestion moves the preview back to the front of the bar.
+	item.At = time.Now().UnixMilli()
 	s.Lock()
 	defer s.Unlock()
 	items := s.items[item.SessionID]

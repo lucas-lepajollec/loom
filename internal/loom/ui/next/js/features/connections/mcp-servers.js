@@ -4,6 +4,7 @@ import { locale, t } from '../../core/i18n.js';
 import { Drawer } from '../../ui/drawer.js';
 import { Modal, confirm, toast } from '../../ui/dialog.js';
 import { Seg, Switch } from '../../ui/controls.js';
+import { LogoField, offerUndo } from './manage.js';
 
 const msg = (key, values) => t(`connections.mcp.${key}`, values);
 const onDemand = 'on_demand';
@@ -75,7 +76,10 @@ export function MCPServerDrawer({ server, mode, onClose, onEdit, onChange, onDel
   };
   const remove = async () => {
     if (await confirm(msg('delete_title'), msg('delete_text', { name: server.name }), { ok: msg('delete'), danger: true })) {
-      await action('delete', {}, () => onDelete(server.name));
+      await action('delete', {}, () => {
+        onDelete(server.name);
+        offerUndo('mcp', server.name, t('connections.manage.deleted', { name: server.name }), () => onDelete(server.name));
+      });
     }
   };
   const check = () => action('test', {}, result => {
@@ -106,6 +110,7 @@ export function MCPServerDrawer({ server, mode, onClose, onEdit, onChange, onDel
         <button type="button" class="btn danger" disabled=${busy} onClick=${remove}>${msg('delete')}</button>
       </div>
       ${error && html`<p role="alert" class="cx-note msg-err">${error}</p>`}
+      <${LogoField} logoKey=${'mcp:' + server.name} name=${server.name} />
       ${test && html`<p role="status" class="cx-note">${msg(test.connected ? 'test_ok' : 'test_failed', { ms: test.latency ?? 0, n: test.count })}</p>`}
       <h3 class="cx-section">${msg('tools')}</h3>
       ${toolNames.length > 0 ? html`<ul class="cx-rows cx-mcp-tool-list">${toolNames.map(tool => html`

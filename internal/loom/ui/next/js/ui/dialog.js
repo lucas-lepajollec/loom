@@ -18,10 +18,13 @@ export function ask(spec) {
 export const confirm = (title, message, opts = {}) => ask({ title, message, ok: opts.ok || t("ui.dialog.continuer"), danger: opts.danger }).then(v => v === true);
 export const prompt = (title, opts = {}) => ask({ title, message: opts.message, input: { placeholder: opts.placeholder, value: opts.value }, ok: opts.ok || t("ui.dialog.enregistrer") });
 
-export function toast(text, kind) {
+// action : { label, run } ajoute un bouton (ex. « Annuler ») et laisse le
+// toast plus longtemps à l'écran.
+export function toast(text, kind, action) {
   const id = ++seq;
-  layers.set(s => ({ toasts: [...s.toasts.slice(-2), { id, text, kind }] }));
-  setTimeout(() => layers.set(s => ({ toasts: s.toasts.filter(localT => localT.id !== id) })), kind === 'err' ? 4200 : 2200);
+  const drop = () => layers.set(s => ({ toasts: s.toasts.filter(localT => localT.id !== id) }));
+  layers.set(s => ({ toasts: [...s.toasts.slice(-2), { id, text, kind, action: action && { label: action.label, run: () => { drop(); action.run(); } } }] }));
+  setTimeout(drop, action ? 8000 : kind === 'err' ? 4200 : 2200);
 }
 
 // Rendu directement dans <body> : un dialogue ouvert depuis une section animée
@@ -130,5 +133,5 @@ function AskDialog({ d }) {
 export function Layers() {
   const { dialogs, toasts } = useStore(layers);
   return html`${dialogs.map(d => html`<${AskDialog} key=${d.id} d=${d} />`)}
-    <div class="toasts" aria-live="polite">${toasts.map(localT => html`<div key=${localT.id} class=${cls('toast', localT.kind === 'err' && 'err')}>${localT.text}</div>`)}</div>`;
+    <div class="toasts" aria-live="polite">${toasts.map(localT => html`<div key=${localT.id} class=${cls('toast', localT.kind === 'err' && 'err', localT.action && 'has-action')}>${localT.text}${localT.action && html`<button type="button" class="toast-act" onClick=${localT.action.run}>${localT.action.label}</button>`}</div>`)}</div>`;
 }

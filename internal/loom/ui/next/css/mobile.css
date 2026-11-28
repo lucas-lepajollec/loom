@@ -562,6 +562,8 @@
   .up-tab .cm-preview-bar{flex-wrap:wrap;padding:6px 8px;gap:6px}
   .up-tab .cm-preview-bar-acts{margin-left:auto;flex-wrap:wrap}
   .up-tab .cm-preview-pills-wrap{flex:1 1 100%}
+  .up-tab .cm-preview-pill{min-width:0}
+  .up-tab .cm-preview-pill-x{min-width:32px;opacity:1}
   .up-tab .cm-preview-pills-wrap .cm-ptab-scroll{display:none}
   .up-tab .cm-preview-body{padding:10px}
   .up-tab .up-path{width:100%}
