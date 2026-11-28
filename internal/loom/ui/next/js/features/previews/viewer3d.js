@@ -63,8 +63,13 @@ function gpu(gl, mesh) {
     gl.FRAGMENT_SHADER,
     `#version 300 es
     precision highp float; in vec3 point; out vec4 color; uniform bool lines;
-    void main(){ float light=lines?1.:.35+.65*abs(dot(normalize(cross(dFdx(point),dFdy(point))),normalize(vec3(-.4,.7,.6))));
-    color=vec4(vec3(.62,.79,.91)*light,1.); }`
+    void main(){
+      vec3 n = cross(dFdx(point), dFdy(point));
+      float nl = length(n);
+      vec3 nn = nl > 1e-6 ? n / nl : vec3(0.0, 0.0, 1.0);
+      float light = lines ? 1.0 : 0.34 + 0.66 * abs(dot(nn, normalize(vec3(-0.4, 0.7, 0.6))));
+      color = vec4(vec3(0.62, 0.79, 0.91) * light, 1.0);
+    }`
   );
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
@@ -319,53 +324,100 @@ function Stage({ mesh, wire, bounds, reset }) {
   return html`<div ref=${host} class="up-model-stage"></div>`;
 }
 
-export function ModelViewer({ item, fileURL }) {
+async function parseInline(ext, bytes, readSibling) {
+  const [{ parseOBJ, parsePLY, parseSTL }, { parseGLTF }] = await Promise.all([
+    import('./mesh.js'),
+    import('./gltf.js'),
+  ]);
+  const parsers = { obj: parseOBJ, ply: parsePLY, stl: parseSTL };
+  const mesh = Object.hasOwn(parsers, ext) ? parsers[ext](bytes) : await parseGLTF(bytes, readSibling);
+  const center = mesh.min.map((v, i) => (v + mesh.max[i]) / 2);
+  const radius = Math.hypot(...mesh.max.map((v, i) => v - center[i])) || 1;
+  mesh.halfSize = mesh.max.map((v, i) => (v - center[i]) / radius);
+  for (let i = 0; i < mesh.positions.length; i++) mesh.positions[i] = (mesh.positions[i] - center[i % 3]) / radius;
+  return mesh;
+}
+
+export function ModelViewer({ item, session, fileURL }) {
   const [mesh, setMesh] = useState(null),
     [failed, setFailed] = useState(false);
   const [wire, setWire] = useState(false),
     [bounds, setBounds] = useState(false),
     [reset, setReset] = useState(0);
   useEffect(() => {
+    setMesh(null);
+    setFailed(false);
     const controller = new AbortController();
+    const ext = item.path.split('.').pop().toLowerCase();
+    const dir = item.path.slice(0, item.path.lastIndexOf('/') + 1);
     async function read(path, expected) {
       const r = await request(fileURL(path), { signal: controller.signal });
-      if (!r.ok || (expected && Number(r.headers.get('content-length')) !== expected)) throw new Error('mesh');
+      if (!r.ok || (expected && r.headers.has('content-length') && Number(r.headers.get('content-length')) !== expected)) {
+        throw new Error('mesh');
+      }
       return r.arrayBuffer();
     }
-    const worker = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' });
+    let worker = null;
+    let settled = false;
     const fail = () => {
-      worker.terminate();
+      if (settled) return;
+      settled = true;
+      worker?.terminate();
       if (!controller.signal.aborted) setFailed(true);
     };
-    worker.onerror = fail;
-    worker.onmessage = async ({ data }) => {
-      if (data.failed) {
-        fail();
-        return;
-      }
-      if (data.mesh) {
-        worker.terminate();
-        setMesh(data.mesh);
-        return;
-      }
+    const fallbackParse = async (rawBytes) => {
       try {
-        const dir = item.path.slice(0, item.path.lastIndexOf('/') + 1);
-        const bytes = await read(dir + data.path, data.size);
-        worker.postMessage({ bytes }, [bytes]);
+        const parsed = await parseInline(ext, rawBytes, (rel, size) => read(dir + rel, size));
+        if (!settled && !controller.signal.aborted) {
+          settled = true;
+          setMesh(parsed);
+        }
       } catch {
         fail();
       }
     };
     read(item.path)
       .then((bytes) => {
-        worker.postMessage({ ext: item.path.split('.').pop().toLowerCase(), bytes }, [bytes]);
+        if (controller.signal.aborted) return;
+        const copy = bytes.slice(0);
+        try {
+          worker = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' });
+        } catch {
+          fallbackParse(copy);
+          return;
+        }
+        worker.onerror = () => {
+          worker?.terminate();
+          worker = null;
+          if (!settled && !controller.signal.aborted) fallbackParse(copy);
+        };
+        worker.onmessage = async ({ data }) => {
+          if (data.failed) {
+            fail();
+            return;
+          }
+          if (data.mesh) {
+            settled = true;
+            worker?.terminate();
+            setMesh(data.mesh);
+            return;
+          }
+          try {
+            const sibling = await read(dir + data.path, data.size);
+            worker?.postMessage({ bytes: sibling }, [sibling]);
+          } catch {
+            fail();
+          }
+        };
+        worker.postMessage({ ext, bytes }, [bytes]);
       })
       .catch(fail);
     return () => {
-      worker.terminate();
+      settled = true;
+      worker?.terminate();
       controller.abort();
     };
-  }, [item.path]);
+  }, [item.path, item.target, session?.workingDir]);
   if (!mesh) return html`<p role="status">${t(failed ? 'preview.bad_model' : 'connections.mcp.loading')}</p>`;
   const size = mesh.max.map((v, i) => Number((v - mesh.min[i]).toPrecision(4))).join(' × ');
   return html`<div class="up-toolbar">
