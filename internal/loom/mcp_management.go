@@ -36,6 +36,7 @@ type mcpRegistration struct {
 }
 
 func registerMCPManagement(s *mcp.Server) {
+	registerConnectionTools(s)
 	s.AddTool(&mcp.Tool{Name: mcpListTool, Description: "List configured external servers, exposure, available tool counts, latency and credential key names.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		rows, all, err := mcpMgr.StatusWithTools()
 		if err != nil {
@@ -205,7 +206,10 @@ func applyMCPProposal(a mcpRegistration, old MCPServerConfig, exists bool, cfg M
 	} else {
 		config[a.Name] = cfg
 	}
-	if err := saveMCPConfigLocked(config); err != nil {
+	mcpChangeBy = "agent"
+	err = saveMCPConfigLocked(config)
+	mcpChangeBy = ""
+	if err != nil {
 		return err
 	}
 	mcpInvalidate(a.Name)

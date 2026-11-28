@@ -46,6 +46,9 @@ resets that line. Only the token's hash is stored.
 | `loom_mcp_execute` | Run a bounded pipeline against enabled external tools and return selected results. |
 | `loom_mcp_list` | List external servers, tool counts, connection status, discovery latency and credential key names. |
 | `loom_mcp_register` | Propose creating, updating or deleting a server, toggling it or changing its exposure. Every change requires owner approval. |
+| `loom_skill_edit` | Create, rewrite (complete `SKILL.md`) or delete a skill in the capabilities folder. Requires owner approval (`skills.manage`). |
+| `loom_connections_history`, `loom_connections_restore` | List and restore skill or MCP server versions that were deleted or replaced in the last 7 days. Restoring requires owner approval (`connections.manage`). |
+| `loom_connection_logo` | Set or remove the logo shown for an MCP server, a skill or an engine (PNG, JPEG, WebP, GIF or SVG up to 256 KB). Requires owner approval (`connections.manage`). |
 
 For on-demand servers, the instructions list server names and tool counts.
 Search by keyword or use `query:"*"` with a `server` filter. Describe a result

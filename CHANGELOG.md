@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- **Previews follow the session**. The Preview bar ranks every file, edited
+  file, local app and agent suggestion by its latest mention, keeps the ten
+  most recent and moves the rest to a searchable history. Pills can be closed
+  and come back when cited again; the shown file reloads when it changes.
+- **Reliable quotas**. Each subscription account is read on its own in the
+  background, so one slow or failing CLI no longer hides the others. The last
+  known value stays visible with its age, readings survive a restart, a passed
+  reset shows 0 % and triggers a new reading, and agents without a readable
+  quota are named.
+- **Editable skills and MCP, with undo**. Create, edit and delete skills from
+  Connections, add logos to skills and MCP servers, and restore any skill or
+  MCP server deleted or replaced in the last 7 days, from Loom or by an agent.
+  Deletions offer Undo right away. Agents get `loom_skill_edit`,
+  `loom_connection_logo`, `loom_connections_history` and
+  `loom_connections_restore`, each write behind owner approval.
+
 - **Agent approvals in the conversation**. When an agent in a Codeman session
   asks Loom for approval (a command on a machine, a new session), the request
   waits in that session's conversation with Allow and Deny, the session shows

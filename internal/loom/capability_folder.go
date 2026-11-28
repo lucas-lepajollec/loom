@@ -401,7 +401,7 @@ func handleCapabilitySkill(w http.ResponseWriter, r *http.Request) {
 		}
 		_, body := resources.ParseSkillMarkdown(raw)
 		rel, _ := filepath.Rel(dir, s.Dir)
-		sendJSON(w, 200, map[string]any{"ok": true, "skill": s, "path": filepath.ToSlash(rel), "body": body, "files": skillFiles(s.Dir)})
+		sendJSON(w, 200, map[string]any{"ok": true, "skill": s, "path": filepath.ToSlash(rel), "body": body, "raw": raw, "files": skillFiles(s.Dir)})
 		return
 	}
 	sendJSON(w, 404, map[string]any{"ok": false, "error": "skill not found"})

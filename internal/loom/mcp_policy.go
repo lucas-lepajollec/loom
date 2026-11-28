@@ -17,6 +17,7 @@ import (
 func gatewayToolFallback(subject string) policy.Decision {
 	switch subject {
 	case "mcp.tool:loom/" + mcpListTool, "mcp.tool:loom/" + mcpSearchTool, "mcp.tool:loom/" + mcpDescribeTool,
+		"mcp.tool:loom/" + connHistoryTool,
 		"mcp.tool:loom/loom_overview",
 		"mcp.tool:loom/loom_preview_open",
 		"mcp.tool:loom/loom_machines",
@@ -79,7 +80,7 @@ func gatewayPolicyMiddleware(subjects map[string]string) mcp.Middleware {
 			_ = json.Unmarshal(raw, &params)
 			// These handlers authorize the real upstream subject or mcp.manage
 			// after validating the proposal. The wrapper name is not a capability.
-			if params.Name == mcpExecuteTool || params.Name == mcpCallTool || params.Name == mcpRegisterTool {
+			if params.Name == mcpExecuteTool || params.Name == mcpCallTool || params.Name == mcpRegisterTool || isConnectionWriteTool(params.Name) {
 				return next(ctx, method, req)
 			}
 			subject := subjects[params.Name]

@@ -131,3 +131,23 @@
 .cx-mcp-item .cx-mcp-target{margin:4px 0 0}
 .cx-mcp-modal .dialog-body{min-width:0}
 .cx-mcp-modal .dialog-head h2,.cx-mcp-drawer .dialog-head h2{overflow-wrap:anywhere}
+/* logos, édition des skills, modifications restaurables */
+.cx-tile.has-logo{background:transparent;overflow:hidden}
+.cx-tile img{width:100%;height:100%;object-fit:contain;border-radius:inherit}
+.cx-logo-field{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:12px;row-gap:4px;padding:12px 0;border-top:1px solid var(--line-soft)}
+.cx-logo-field .cx-tile{grid-row:1 / span 2}
+.cx-logo-acts{display:flex;flex-wrap:wrap;gap:6px}
+.cx-logo-field small{font-size:11.5px}
+.cx-skill-editor .modal-body,.cx-skill-editor .sb-form{min-width:min(640px,86vw)}
+.cx-skill-text{width:100%;min-height:min(56vh,520px);resize:vertical;font-size:12.5px;line-height:1.55;tab-size:2}
+.cx-skill-text.short{min-height:180px}
+.cx-history{margin-top:8px}
+.cx-history>summary{cursor:pointer;list-style:none}
+.cx-history>summary::-webkit-details-marker{display:none}
+.cx-history>summary::before{content:'›';display:inline-block;margin-right:8px;transition:transform var(--fast)}
+.cx-history[open]>summary::before{transform:rotate(90deg)}
+.cx-history-list{list-style:none;margin:0;padding:0}
+.cx-history-row{display:flex;align-items:center;gap:12px;padding:9px 2px;border-bottom:1px solid var(--line-soft)}
+.cx-history-what{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cx-history-what b{font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.cx-history-what small{font-size:11.5px}
