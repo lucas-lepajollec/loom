@@ -17,15 +17,39 @@ import { LocalParams } from './params.js';
 import { panelState, DEFAULT_PANEL_WIDTH, clampPanelWidth, setLivePanelWidth, savePanelWidth } from '../agents/panel-state.js';
 
 import { PreviewTab } from '../previews/tab.js';
+import { mergeMentions, previewKey } from '../previews/deck.js';
 import { extractFilesFromText, extractUrlsFromText } from '../agents/panel-helpers.js';
+
+const scanned = new WeakMap();
 
 function DiscussionPreview({ onClose }) {
   const { id, workingDir, items } = useStore(chat, c => ({ id: c.sessionId || '', workingDir: c.session?.workdir || '', items: c.items }));
   const [active, setActive] = useState('');
+  // Une discussion n'horodate pas ses messages : chaque mention compte à la
+  // première lecture, les plus récentes d'abord.
+  const seen = useRef({ id: '', mentions: {} });
   const preview = useMemo(() => {
-    const text = items.slice(-24).map(i => i.text || '').join('\n');
-    return { active, recent: [], detected: extractFilesFromText(text, workingDir), urls: extractUrlsFromText(text) };
-  }, [active, items, workingDir]);
+    if (seen.current.id !== id) seen.current = { id, mentions: {} };
+    const now = Date.now(), n = items.length, fresh = [];
+    items.forEach((it, i) => {
+      const text = it.text || '';
+      if (!text) return;
+      const at = now - (n - i);
+      let found = scanned.get(it);
+      if (!found || found.len !== text.length || found.dir !== workingDir) {
+        found = { len: text.length, dir: workingDir, files: extractFilesFromText(text, workingDir), urls: extractUrlsFromText(text) };
+        scanned.set(it, found);
+      }
+      for (const path of found.files) fresh.push({ item: { kind: 'file', path }, at });
+      for (const href of found.urls) {
+        const u = new URL(href);
+        fresh.push({ item: { kind: 'port', port: Number(u.port), path: u.pathname + u.search + u.hash }, at });
+      }
+    });
+    const known = seen.current.mentions;
+    seen.current.mentions = mergeMentions(known, fresh.filter(m => !known[previewKey(m.item)]));
+    return { active, recent: [], detected: [], mentions: seen.current.mentions };
+  }, [active, id, items, workingDir]);
   return html`<${PreviewTab} key=${id} preview=${preview} session=${{ id, workingDir }} onFile=${setActive} onClose=${onClose} />`;
 }
 

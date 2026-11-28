@@ -7,6 +7,8 @@ import { toast } from '../../ui/dialog.js';
 import { useOrchestrationLive } from '../agents/orchestration.js';
 import { matchRenderer } from './renderers.js';
 import { appPath, fileQuery } from './navigation.js';
+import { Popover } from '../../ui/controls.js';
+import { arrange, mergeMentions, previewKey, loadUserPrefs, saveUserPrefs, touchPref, closePref, closeAllPref, clearHistoryPref } from './deck.js';
 
 const identity = item => JSON.stringify([item.kind, item.target || '', item.port || 0, item.path || '']);
 const file = (path, target) => ({ kind: 'file', path, target });
@@ -85,15 +87,38 @@ function useSuggestions(id) {
   return items;
 }
 
+function HistoryList({ entries, open, onReopen, onCloseAll, onClear }) {
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? entries.filter(e => (title(e.item) + ' ' + (e.item.path || '') + ' ' + (e.item.port || '')).toLowerCase().includes(needle)) : entries;
+  return html`<div class="up-history">
+    ${entries.length > 8 && html`<label class="search up-history-search"><${Icon} n="search" /><input type="search" aria-label=${t('preview.history_search')} placeholder=${t('preview.history_search')} value=${q} onInput=${e => setQ(e.currentTarget.value)} /></label>`}
+    ${shown.length ? html`<ul class="up-history-list">${shown.map(e => html`<li key=${e.key}><button type="button" class="up-history-row" onClick=${() => onReopen(e)}
+      title=${[e.item.target, e.item.kind === 'port' ? ':' + e.item.port + (e.item.path || '/') : e.item.path].filter(Boolean).join(' · ')}>
+      <${Icon} n=${matchRenderer(e.item)?.icon || 'file'} /><span class="trunc">${title(e.item)}</span>
+      <small class="muted trunc">${e.reason === 'closed' ? t('preview.history_closed') : e.item.kind === 'port' ? (e.item.path || '/') : dirOf(e.item.path)}</small>
+    </button></li>`)}</ul>` : html`<p class="muted up-history-empty">${t(entries.length ? 'preview.history_none_match' : 'preview.history_empty')}</p>`}
+    <div class="up-history-foot">
+      ${open > 0 && html`<button type="button" class="btn sm" onClick=${onCloseAll}>${t('preview.close_all')}</button>`}
+      ${entries.length > 0 && html`<button type="button" class="btn sm" onClick=${onClear}>${t('preview.history_clear')}</button>`}
+    </div>
+  </div>`;
+}
+
+const dirOf = path => { const i = (path || '').lastIndexOf('/'); return i > 0 ? path.slice(0, i) : ''; };
+
 export function PreviewTab({ session, preview, onClose, onFile }) {
   const pushed = useSuggestions(session.id);
-  const [picked, setPicked] = useState(null), [recent, setRecent] = useState([]), [grant, setGrant] = useState(null);
+  const [picked, setPicked] = useState(null), [grant, setGrant] = useState(null);
   const [launcher, setLauncher] = useState(null), [full, setFull] = useState(false), [revision, refresh] = useState(0);
   const [target, setTarget] = useState(session.agent ? null : (session.target || 'local'));
   const [livePorts, setLivePorts] = useState([]);
   const [openingPort, setOpeningPort] = useState(0);
   const [pillScroll, setPillScroll] = useState({ left: false, right: false });
-  const dialog = useRef(), expand = useRef(), pillsRef = useRef(), runningApps = useRef(new Map());
+  const dialog = useRef(), expand = useRef(), pillsRef = useRef(), runningApps = useRef(new Map()), historyBtn = useRef();
+  const [prefs, setPrefs] = useState(() => loadUserPrefs(session.id));
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const updatePrefs = fn => setPrefs(p => { const next = fn(p); saveUserPrefs(session.id, next); return next; });
 
   useEffect(() => {
     let active = true;
@@ -116,11 +141,13 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
     return () => { active = false; };
   }, [portTarget, revision]);
 
-  // openPreview also replaces the recent list when the user reopens the
-  // same path from a terminal link while a different viewer is showing.
+  // Un lien de fichier ouvert depuis la conversation ou le terminal compte
+  // comme une ouverture explicite : il passe en tête de la barre.
   const fileSelection = session.agent ? preview.recent : preview.active;
   useEffect(() => {
-    if (preview.active) { setPicked(null); setLauncher(null); setGrant(null); }
+    if (!preview.active) return;
+    setPicked(null); setLauncher(null); setGrant(null);
+    updatePrefs(p => touchPref(p, file(preview.active)));
   }, [preview.active, fileSelection]);
 
   useLayoutEffect(() => {
@@ -140,25 +167,21 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
     return { ...item, target: item.target || resolvedTarget };
   };
 
-  const preferred = preview.active || preview.detected[0] || preview.recent[0];
-  const active = normalizeItem(picked || (preferred && file(preferred, resolvedTarget)));
-
-  // Keep the pill strip strictly focused on real session artifacts (files,
-  // pushed previews, opened apps, and URLs explicitly seen in chat/terminal).
-  const items = new Map();
-  for (const raw of [
-    ...pushed.map(p => ({ ...p, explicitTarget: true })),
-    ...recent,
-    ...[...preview.recent, ...preview.detected].map(p => file(p, resolvedTarget)),
-    ...(preview.urls || []).map(u => {
-      const url = new URL(u);
-      return { kind: 'port', target: portTarget, port: Number(url.port), path: url.pathname + url.search + url.hash };
-    }),
-  ]) {
-    const item = normalizeItem(raw);
-    const key = identity(item);
-    if (!items.has(key)) items.set(key, item);
-  }
+  // Tout ce que la session a cité ou reçu d'un agent, rangé du plus récent au
+  // plus ancien : la barre en garde dix, le reste va dans l'historique.
+  const mentions = mergeMentions(preview.mentions || {}, [
+    ...[...(preview.recent || []), ...(preview.detected || [])].map(p => ({ item: file(p), at: 1 })),
+    ...pushed.map(p => ({ item: { ...p, explicitTarget: true }, at: p.at || 1 })),
+  ]);
+  const pickedKey = picked ? previewKey(picked.raw || picked) : '';
+  const { open: openEntries, history } = arrange(mentions, prefs, pickedKey);
+  const fallback = preview.active ? file(preview.active) : openEntries[0]?.item;
+  const activeRaw = picked ? (picked.raw || picked) : fallback;
+  const active = normalizeItem(activeRaw);
+  const activeKey = activeRaw ? previewKey(activeRaw) : '';
+  const activeAt = activeRaw && activeRaw.kind === 'file' ? (mentions[activeKey]?.at || 0) : 0;
+  const items = new Map(openEntries.map(e => [e.key, e.item]));
+  if (activeRaw && !items.has(activeKey) && !launcher) items.set(activeKey, activeRaw);
 
   useLayoutEffect(() => {
     const nav = pillsRef.current;
@@ -220,9 +243,25 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
       }
     }
     setLauncher(null); setGrant(opened || null);
-    setRecent(list => [item, ...list.filter(p => identity(p) !== identity(item))].slice(0, 16));
+    updatePrefs(p => touchPref(p, rawItem));
     if (item.kind === 'file' && !item.explicitTarget) onFile?.(item.path);
-    setPicked(item);
+    setPicked({ ...item, raw: rawItem });
+  }
+
+  // Fermer un aperçu de la barre : il rejoint l'historique et ne revient que
+  // s'il est cité de nouveau ou rouvert.
+  async function dismiss(key) {
+    if (key === activeKey) {
+      if (grant && active?.kind === 'port') {
+        post('/api/previews', { action: 'close', id: grant.preview.id }).catch(() => {});
+        runningApps.current.delete(JSON.stringify([active.target, active.port]));
+      }
+      const next = openEntries.find(e => e.key !== key);
+      setGrant(null);
+      setPicked(next ? { ...normalizeItem(next.item), raw: next.item } : null);
+      if (next && next.item.kind === 'port') select(next.item);
+    }
+    updatePrefs(p => closePref(p, key));
   }
 
   async function close() {
@@ -247,11 +286,14 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
     <div class="cm-preview-bar">
       ${items.size > 0 ? html`<div class="cm-preview-pills-wrap">
         ${pillScroll.left && html`<button type="button" class="cm-ptab-scroll left" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(-1)}><${Icon} n="left" /></button>`}
-        <div class="cm-preview-pills" ref=${pillsRef} onWheel=${onPillsWheel}>${[...items].map(([key, item]) => html`<button type="button" key=${key}
-          class=${'cm-preview-pill' + (!launcher && active && key === identity(active) ? ' on' : '')}
+        <div class="cm-preview-pills" ref=${pillsRef} onWheel=${onPillsWheel}>${[...items].map(([key, item]) => html`<span key=${key}
+          class=${'cm-preview-pill' + (!launcher && key === activeKey ? ' on' : '')}><button type="button" class="cm-preview-pill-open"
           title=${[item.target, item.kind === 'port' ? ':' + item.port + (item.path || '/') : item.path].filter(Boolean).join(' · ')}
+          aria-current=${!launcher && key === activeKey ? 'true' : undefined}
           disabled=${openingPort > 0 && item.kind === 'port' && openingPort === item.port}
-          onClick=${() => select(item)}><${Icon} n=${matchRenderer(item)?.icon || 'file'} /><span class="trunc">${title(item)}</span></button>`)}</div>
+          onClick=${() => select(item)}><${Icon} n=${matchRenderer(item)?.icon || 'file'} /><span class="trunc">${title(item)}</span></button><button type="button"
+          class="cm-preview-pill-x" aria-label=${t('preview.close_one', { name: title(item) })} title=${t('preview.close_one', { name: title(item) })}
+          onClick=${() => dismiss(key)}><${Icon} n="close" /></button></span>`)}</div>
         ${pillScroll.right && html`<button type="button" class="cm-ptab-scroll right" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(1)}><${Icon} n="right" /></button>`}
       </div>` : html`<span class="grow"></span>`}
       <div class="cm-preview-bar-acts">
@@ -259,6 +301,16 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
           <button type="button" class="icon-btn" aria-label=${t('agents.files.copy_path')} title=${active.path} onClick=${() => copyText(active.path).then(() => toast(t('agents.copied')))}><${Icon} n="copy" /></button>
           <button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')} onClick=${() => refresh(n => n + 1)}><${Icon} n="refresh" /></button>
           ${active.target && !renderer?.readsText && html`<a class="icon-btn" aria-label=${t('preview.external')} title=${t('preview.external')} href=${fileURL(active.path)} target="_blank" rel="noopener noreferrer"><${Icon} n="link" /></a>`}`}
+        <button type="button" ref=${historyBtn} class="icon-btn cm-preview-hist" aria-label=${t('preview.history_n', { n: history.length })} title=${t('preview.history')}
+          aria-expanded=${historyOpen} aria-haspopup="dialog" onClick=${() => setHistoryOpen(v => !v)}>
+          <${Icon} n="history" />${history.length > 0 && html`<em class="cm-ptab-n">${history.length > 99 ? '99+' : history.length}</em>`}
+        </button>
+        ${historyOpen && html`<${Popover} sheet anchor=${historyBtn.current} label=${t('preview.history')} width=${320} onClose=${() => setHistoryOpen(false)}>
+          <${HistoryList} entries=${history} open=${items.size}
+            onReopen=${e => { setHistoryOpen(false); select(e.item); }}
+            onCloseAll=${() => { setHistoryOpen(false); setPicked(null); setGrant(null); updatePrefs(p => closeAllPref(p, [...items.keys()])); }}
+            onClear=${() => updatePrefs(p => clearHistoryPref(p))} />
+        </${Popover}>`}
         <button type="button" class="icon-btn" aria-label=${t('preview.add_web')} title=${t('preview.add_web')} aria-pressed=${!!launcher} onClick=${() => setLauncher(l => l ? null : { target: portTarget })}>
           <${Icon} n="globe" />
         </button>
@@ -284,7 +336,7 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
       </div>`
     : waitingTarget ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
     : missingMachine ? html`<p class="up-status" role="status">${t('preview.unknown_machine')}</p>`
-    : html`<${RenderItem} key=${identity(active) + revision} renderer=${renderer} grant=${grant}
+    : html`<${RenderItem} key=${identity(active) + revision + ':' + activeAt} renderer=${renderer} grant=${grant}
       item=${active} session=${session} select=${select} fileURL=${fileURL} />`}
     </div></dialog>`;
 }

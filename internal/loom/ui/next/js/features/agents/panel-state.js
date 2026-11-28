@@ -6,12 +6,15 @@ import {
   DEFAULT_PANEL_WIDTH, MIN_PANEL_WIDTH, MAX_PANEL_WIDTH,
   clampPanelWidth, isMarkdownPath, normalizeSessionPath,
   extractMentionedFiles, extractFilesFromText, extractOsc8Uris, findFileLinksInLine,
+  collectTurnMentions,
 } from './panel-helpers.js';
+import { mergeMentions, previewKey } from '../previews/deck.js';
 
 export {
   DEFAULT_PANEL_WIDTH, MIN_PANEL_WIDTH, MAX_PANEL_WIDTH,
   clampPanelWidth, isMarkdownPath, normalizeSessionPath,
   extractMentionedFiles, extractFilesFromText, extractOsc8Uris, findFileLinksInLine,
+  collectTurnMentions,
 };
 
 const WIDTH_KEY = 'loom.codeman.inspWidth';
@@ -42,7 +45,7 @@ export function savePanelWidth(w) {
 export const panelState = createStore({
   tab: 'session',
   width: loadWidth(),
-  // Par sessionId : { active: string, recent: string[], detected: string[] }
+  // Par sessionId : { active, recent, detected (fichiers cités, du plus récent), mentions }
   previews: {},
   // Incrémenté quand la conversation demande d'ouvrir le panneau sur un aperçu.
   openRequest: 0,
@@ -53,7 +56,7 @@ export const panelState = createStore({
 export function previewFor(state, sessionId) {
   return (state.previews && sessionId && state.previews[sessionId]) || EMPTY_PREVIEW;
 }
-const EMPTY_PREVIEW = { active: '', recent: [], detected: [] };
+const EMPTY_PREVIEW = { active: '', recent: [], detected: [], mentions: {} };
 
 export function setPanelTab(tab) {
   if (panelState.get().tab !== tab) panelState.set({ tab });
@@ -94,41 +97,41 @@ export function closePreview(sessionId) {
   });
 }
 
-export function setDetectedDocs(sessionId, paths) {
-  if (!sessionId) return;
-  const list = Array.isArray(paths) ? paths.slice(0, 8) : [];
+// Mentions ({ item, at }) relevées dans la session : elles rangent les
+// aperçus du plus récent au plus ancien (voir previews/deck.js). Les fichiers
+// cités restent listés à part pour l'onglet Session.
+export function notePreviewMentions(sessionId, list, { onlyNew = false } = {}) {
+  if (!sessionId || !Array.isArray(list) || !list.length) return;
   const st = panelState.get();
   const cur = st.previews[sessionId] || EMPTY_PREVIEW;
-  if (cur.detected.length === list.length && cur.detected.every((p, i) => p === list[i])) return;
+  const known = cur.mentions || {};
+  const fresh = onlyNew ? list.filter(m => m && m.item && !known[previewKey(m.item)]) : list;
+  const mentions = mergeMentions(known, fresh);
+  if (mentions === known) return;
+  const detected = Object.values(mentions).filter(m => m.item.kind === 'file')
+    .sort((a, b) => b.at - a.at).map(m => m.item.path).slice(0, 40);
   panelState.set({
-    previews: { ...st.previews, [sessionId]: { ...cur, detected: list } },
+    previews: { ...st.previews, [sessionId]: { ...cur, mentions, detected } },
   });
 }
 
-// Fusionne des documents détectés (ex: flux terminal CLI + conversation en vue
-// partagée) sans effacer ceux déjà repérés.
+// Fichiers repérés dans le terminal d'un CLI : relus en boucle, ils ne
+// comptent comme nouvelle mention que la première fois.
 export function mergeDetectedDocs(sessionId, paths) {
-  if (!sessionId || !Array.isArray(paths) || !paths.length) return;
-  const st = panelState.get();
-  const cur = st.previews[sessionId] || EMPTY_PREVIEW;
-  const merged = [];
-  const seen = new Set();
-  for (const p of [...paths, ...cur.detected]) {
-    if (!p || seen.has(p)) continue;
-    seen.add(p);
-    merged.push(p);
-    if (merged.length >= 8) break;
-  }
-  if (cur.detected.length === merged.length && cur.detected.every((p, i) => p === merged[i])) return;
-  panelState.set({
-    previews: { ...st.previews, [sessionId]: { ...cur, detected: merged } },
-  });
+  if (!Array.isArray(paths)) return;
+  const now = Date.now();
+  notePreviewMentions(sessionId, paths.filter(Boolean).map(path => ({ item: { kind: 'file', path }, at: now })), { onlyNew: true });
 }
 
 export function mergePreviewUrls(sessionId, urls) {
-  if (!sessionId || !urls.length) return;
-  const st = panelState.get(), cur = previewFor(st, sessionId);
-  const next = [...new Set([...urls, ...(cur.urls || [])])].slice(0, 16);
-  if (cur.urls?.length === next.length && next.every((url, i) => url === cur.urls[i])) return;
-  panelState.set({ previews: { ...st.previews, [sessionId]: { ...cur, urls: next } } });
+  if (!Array.isArray(urls)) return;
+  const now = Date.now();
+  const list = [];
+  for (const href of urls) {
+    try {
+      const u = new URL(href);
+      list.push({ item: { kind: 'port', port: Number(u.port), path: u.pathname + u.search + u.hash }, at: now });
+    } catch (_) { /* URL invalide ignorée. */ }
+  }
+  notePreviewMentions(sessionId, list, { onlyNew: true });
 }
