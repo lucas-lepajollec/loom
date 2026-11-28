@@ -485,3 +485,42 @@ func TestPhase4bPendingConfirmationShowsDetailOnlyInMemory(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPendingConfirmationNamesTheAgentSession(t *testing.T) {
+	m := isolatePhase4b(t)
+	savePolicyRules(t, policy.Rule{ID: "ask-run", Scope: "global", Subject: "mcp.tool:loom/loom_machine_run", Decision: policy.Confirm})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		scoped := withSessionScope(ctx, SessionScope{SessionID: "codeman-1", RootID: "codeman-1"})
+		done <- m.authorizePolicy(scoped, policy.Input{Subject: "mcp.tool:loom/loom_machine_run", Fallback: policy.Allow}, false)
+	}()
+	var pending []pendingPolicyRequest
+	for ctx.Err() == nil && len(pending) == 0 {
+		pending = m.pendingPolicyRequests()
+		time.Sleep(time.Millisecond)
+	}
+	if len(pending) != 1 || pending[0].AgentSession != "codeman-1" {
+		t.Fatal(pending)
+	}
+	if err := m.answerRequest(pending[0].SessionID, pending[0].RequestID, agent.RequestAnswer{Decision: "allow_once"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMachineRunRefusesLongCommandBeforeApproval(t *testing.T) {
+	m := isolatePhase4b(t)
+	savePolicyRules(t, policy.Rule{ID: "ask-run", Scope: "global", Subject: "mcp.tool:loom/loom_machine_run", Decision: policy.Confirm})
+	raw, _ := json.Marshal(map[string]string{"command": strings.Repeat("x", maxTerminalCommand+1)})
+	err := authorizeGatewayTool(context.Background(), "loom_machine_run", "mcp.tool:loom/loom_machine_run", raw)
+	if err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Fatal(err)
+	}
+	if pending := m.pendingPolicyRequests(); len(pending) != 0 {
+		t.Fatal(pending)
+	}
+}

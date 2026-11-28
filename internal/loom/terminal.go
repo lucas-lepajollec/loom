@@ -85,12 +85,16 @@ func randomID(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// maxTerminalCommand bounds a command given to a terminal; nodes enforce the
+// same limit because the command travels in the WebSocket URL.
+const maxTerminalCommand = 2000
+
 // terminalCommand builds the argv for a terminal. Locally: the user's shell,
 // or the shell running the command. Remote: ssh -tt to the machine, cd to the
 // folder, then the login shell or the command.
 func terminalCommand(target, dir, command string) ([]string, string, error) {
 	command = strings.TrimSpace(command)
-	if strings.ContainsAny(command, "\x00") || len(command) > 2000 {
+	if strings.ContainsAny(command, "\x00") || len(command) > maxTerminalCommand {
 		return nil, "", errors.New("invalid command")
 	}
 	if target == "" || target == "local" {

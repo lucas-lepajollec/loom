@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- **Agent approvals in the conversation**. When an agent in a Codeman session
+  asks Loom for approval (a command on a machine, a new session), the request
+  waits in that session's conversation with Allow and Deny, the session shows
+  "Approval", and the inbox opens the conversation. The bell keeps only
+  requests from other clients.
+- **Gateway fixes**. Tool result schemas accept fields added by later Loom
+  versions, so already-connected agents keep working after an update.
+  `loom_machine_run` rejects a command over 2000 bytes with a clear error
+  before asking for approval.
 - **Session previews**. The Preview tab in agent sessions and Local/Cloud
   discussions displays live development apps, 3D geometry, images, media, PDF,
   standalone HTML, Markdown and source. Expand a preview or test a web layout

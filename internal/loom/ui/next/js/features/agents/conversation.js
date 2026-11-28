@@ -15,6 +15,7 @@ import { md } from '../chat/md.js';
 import { api, sendPrompt, flattenPrompt } from './client.js';
 import { agents, stateOf, capsOf, cliOf } from './store.js';
 import { agentDraftKey, interrupt, answerApproval, answerOnScreen, dismissApproval } from './actions.js';
+import { answerLoomApproval } from '../../app/approvals.js';
 import { AgentTerminal } from './terminal.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import { buildTurns, changedFiles, screenChoices, duration } from '../conversation/turns.js';
@@ -81,6 +82,13 @@ function sameTools(a, b) {
 // Choix d'une demande : réponse par Codeman (Claude), sinon touche lue à
 // l'écran (Codex…), sinon renvoi au terminal.
 export function approvalChoices(item, session, run) {
+  if (item.source === 'loom') {
+    const answer = d => answerLoomApproval(item.policy, d);
+    return { list: [
+      { label: t('approvals.allow'), primary: true, run: () => run(() => answer('allow_once')) },
+      { label: t('approvals.deny'), deny: true, hint: 'Esc', run: () => run(() => answer('deny')) },
+    ], deny: () => answer('deny') };
+  }
   const answerable = !item.answerInTerminal && capsOf(session?.mode).approvals === 'answer';
   if (answerable) {
     const options = item.options?.length ? item.options : [{ n: 1, label: t('agents.approval.approve') }];
@@ -99,6 +107,11 @@ export function approvalChoices(item, session, run) {
   return { list: [], deny: null };
 }
 
+const LOOM_TRAY = {
+  'mcp.tool:loom/loom_machine_run': 'agents.tray.loom_run',
+  'mcp.tool:agents/start_session': 'agents.tray.loom_session',
+};
+
 export function ApprovalTray({ item, session, onTerminal }) {
   const [busy, setBusy] = useState(false);
   const cli = cliOf(session?.mode).label;
@@ -111,10 +124,11 @@ export function ApprovalTray({ item, session, onTerminal }) {
   const { list } = approvalChoices(item, session, run);
   const question = item.kind === 'question';
   const title = question ? (item.message || item.toolSummary || t('agents.tray.question', { cli }))
+    : item.source === 'loom' ? t(LOOM_TRAY[item.policy?.subject] || 'agents.tray.loom_other', { cli })
     : item.toolName ? t('agents.tray.wants_tool', { cli, tool: item.toolName }) : t('agents.tray.wants', { cli });
   const detail = question ? '' : item.toolSummary || item.message || '';
   const extra = !list.length && onTerminal && html`<button type="button" class="cv-choice" onClick=${onTerminal}><span class="cv-choice-t"><span>${t('agents.approval.open_terminal')}</span></span></button>`;
-  const aside = html`<button type="button" class="cv-quiet" disabled=${busy} title=${t('agents.approval.dismiss_hint')} onClick=${() => dismissApproval(item).catch(e => toast(e.message, 'err'))}>${t('agents.approval.dismiss')}</button>`;
+  const aside = item.source !== 'loom' && html`<button type="button" class="cv-quiet" disabled=${busy} title=${t('agents.approval.dismiss_hint')} onClick=${() => dismissApproval(item).catch(e => toast(e.message, 'err'))}>${t('agents.approval.dismiss')}</button>`;
   return html`<${Tray} icon=${question ? 'info' : 'lock'} title=${title} detail=${detail} busy=${busy} vertical=${question}
     meta=${!list.length ? t('agents.approval.in_terminal') : ''} choices=${list} extra=${extra} aside=${aside} />`;
 }
@@ -268,7 +282,8 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
       const a = list[i];
       if (a && a.sessionId === id && a.kind !== 'idle') return a;
     }
-    return null;
+    // Puis ce que Loom demande pour cet agent (commande sur une machine…).
+    return s.policy.find(a => a.sessionId === id) || null;
   });
   const state = stateOf(session);
   const live = state === 'working' || state === 'waiting';

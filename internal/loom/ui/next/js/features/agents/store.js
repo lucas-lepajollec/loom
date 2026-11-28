@@ -12,6 +12,9 @@ export const agents = createStore({
   conn: { state: 'idle', configured: false, auth: '', version: '', error: '', ui_url: '', url: '', password_set: false },
   sessions: {}, order: [], unified: [], historyOffset: 0, historyTotal: -1, historyError: '',
   clis: [], cases: [], approvals: [], restore: [], completed: {},
+  // Accords de Loom demandés par l'agent d'une session (commande sur une
+  // machine, nouvelle session…) : affichés dans sa conversation comme les siens.
+  policy: [],
   // Dernière ouverture de chaque session, pour « terminé, pas encore vu ».
   seen: loadSeen(),
   live: false, loaded: false,
@@ -48,7 +51,10 @@ export const capsOf = mode => CAPS[mode] || (mode === 'shell' ? { approvals: 'no
 // transcription (Claude, Codex…). Les autres ne montrent que leur terminal.
 export const hasConversation = mode => ['jsonl', 'rollout'].includes(capsOf(mode).transcript);
 
-export function approvalsFor(id) { return agents.get().approvals.filter(a => a.sessionId === id); }
+export function approvalsFor(id) {
+  const st = agents.get();
+  return [...st.approvals, ...st.policy].filter(a => a.sessionId === id);
+}
 
 // État lisible d'une session, du plus urgent au plus calme.
 export function stateOf(s) {

@@ -102,6 +102,10 @@ func authorizeGatewayTool(ctx context.Context, name, subject string, raw json.Ra
 	mgr, session := policyTurn(ctx)
 	in := sessionPolicyInput(session, subject, gatewayToolFallback(subject))
 	if name == "loom_machine_run" {
+		// Refuse before asking the person to approve a call that cannot run.
+		if n := len(strings.TrimSpace(args.Command)); n > maxTerminalCommand {
+			return commandTooLong(n)
+		}
 		resolved, err := resolveAgentMachine(args.Machine)
 		if err != nil {
 			return err

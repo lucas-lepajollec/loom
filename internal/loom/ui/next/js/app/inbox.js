@@ -13,7 +13,9 @@ import { BurgerButton } from './phone-nav.js';
 import { loomApprovals, LoomApproval, refreshLoomApprovals } from './approvals.js';
 
 export function inboxItems(st) {
-  const approvals = st.approvals.filter(a => a.id && a.sessionId && a.kind !== 'idle');
+  // Les accords de Loom demandés par l'agent d'une session s'y traitent comme
+  // les siens : la ligne ouvre la conversation.
+  const approvals = [...st.approvals, ...(st.policy || [])].filter(a => a.id && a.sessionId && a.kind !== 'idle');
   const blocked = new Set(approvals.map(a => a.sessionId));
   const replies = new Map();
   for (const a of st.approvals) {
@@ -46,7 +48,7 @@ function InboxRow({ item, session, kind, current }) {
 }
 
 export function InboxPage({ route }) {
-  const st = useStore(agents, s => ({ approvals: s.approvals, sessions: s.sessions, completed: s.completed, seen: s.seen, restore: s.restore, conn: s.conn, loaded: s.loaded }));
+  const st = useStore(agents, s => ({ approvals: s.approvals, policy: s.policy, sessions: s.sessions, completed: s.completed, seen: s.seen, restore: s.restore, conn: s.conn, loaded: s.loaded }));
   const { approvals, replies } = inboxItems(st);
   const needsReply = new Set([...approvals, ...replies].map(a => a.sessionId));
   const completed = Object.entries(st.completed).filter(([id, at]) =>

@@ -141,3 +141,17 @@ func TestGatewayUsageReadsTheHandshakeClient(t *testing.T) {
 		t.Fatal("older-protocol handshake client not recorded", s)
 	}
 }
+
+func TestOutputSchemaAcceptsNewFields(t *testing.T) {
+	raw, err := openOutputSchema(map[string]any{
+		"type": "object", "additionalProperties": false,
+		"properties": map[string]any{"machines": map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": false}}},
+		"$defs":      map[string]any{"x": map[string]any{"additionalProperties": map[string]any{"type": "string"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"additionalProperties":false`) || !strings.Contains(string(raw), `"additionalProperties":{"type":"string"}`) {
+		t.Fatal(string(raw))
+	}
+}

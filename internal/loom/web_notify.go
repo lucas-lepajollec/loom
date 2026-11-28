@@ -345,6 +345,14 @@ func (s *notificationService) message(c notify.Config, e events.Event, summaryAl
 	if e.DiscussionID != "" {
 		link = base + "/#/chat/" + url.PathEscape(e.DiscussionID)
 	}
+	// A confirmation asked by an agent opens its conversation, where the
+	// request waits; one from an external client opens the inbox.
+	if agent, ok := s.manager.policyAgent(e.DiscussionID); ok {
+		link = base + "/#/inbox"
+		if agent != "" {
+			link = base + "/#/agents/s/" + url.PathEscape(agent)
+		}
+	}
 	if e.Type == events.ModelNew {
 		link = base + "/#/market"
 	}
