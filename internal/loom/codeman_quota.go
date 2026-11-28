@@ -233,7 +233,9 @@ func addAccountsToSample(s quotaSample, accounts []quotaAccount) quotaSample {
 	return s
 }
 
-func sampleQuotas(ctx context.Context, accountsAge time.Duration) {
+// sampleQuotas relève Codeman et les comptes d'ici. wait attend les CLI
+// (relevé périodique) ; sans wait, la mesure garde les derniers relevés.
+func sampleQuotas(ctx context.Context, accountsAge time.Duration, wait bool) {
 	s, _ := probeCodemanQuota(ctx)
 	if !s.empty() {
 		s.At = time.Now().UnixMilli()
@@ -241,7 +243,7 @@ func sampleQuotas(ctx context.Context, accountsAge time.Duration) {
 		codemanQuotas.latest = s
 		codemanQuotas.Unlock()
 	}
-	recordQuotaSample(addAccountsToSample(s, readQuotaAccounts(ctx, accountsAge)), time.Now())
+	recordQuotaSample(addAccountsToSample(s, readQuotaAccounts(ctx, accountsAge, wait)), time.Now())
 	codemanQuotas.Lock()
 	codemanQuotas.probed = time.Now()
 	codemanQuotas.Unlock()
@@ -255,7 +257,7 @@ func codemanQuotaLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			sampleQuotas(ctx, codemanQuotaEvery-time.Minute)
+			sampleQuotas(ctx, codemanQuotaEvery-time.Minute, true)
 			timer.Reset(codemanQuotaEvery)
 		}
 	}
@@ -265,13 +267,18 @@ func handleCodemanQuotas(w http.ResponseWriter, r *http.Request) {
 	if !workspaceMethod(w, r, http.MethodGet) {
 		return
 	}
+	// « Actualiser » relit chaque compte ; sinon la réponse part tout de suite
+	// avec les derniers relevés et les comptes trop vieux sont relus derrière.
+	if r.URL.Query().Get("refresh") == "1" {
+		invalidateQuotaAccounts()
+	}
 	codemanQuotas.Lock()
 	stale := time.Since(codemanQuotas.probed) > codemanQuotaRefresh
 	codemanQuotas.Unlock()
 	if stale {
-		sampleQuotas(r.Context(), quotaAccountsMaxAge)
+		sampleQuotas(r.Context(), quotaAccountsMaxAge, false)
 	}
-	accounts := readQuotaAccounts(r.Context(), quotaAccountsMaxAge)
+	accounts, refreshing := quotaAccountsSnapshot(r.Context(), quotaAccountsMaxAge, false)
 	codemanQuotas.Lock()
 	defer codemanQuotas.Unlock()
 	loadQuotaHistoryLocked()
@@ -283,5 +290,5 @@ func handleCodemanQuotas(w http.ResponseWriter, r *http.Request) {
 	if !codemanQuotas.latest.empty() {
 		latest = codemanQuotas.latest
 	}
-	sendJSON(w, 200, map[string]any{"ok": true, "latest": latest, "samples": samples, "every_ms": codemanQuotaEvery.Milliseconds(), "accounts": accounts})
+	sendJSON(w, 200, map[string]any{"ok": true, "latest": latest, "samples": samples, "every_ms": codemanQuotaEvery.Milliseconds(), "accounts": accounts, "refreshing": refreshing})
 }
