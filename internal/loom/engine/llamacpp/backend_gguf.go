@@ -52,6 +52,8 @@ type GGUFMeta struct {
 	FileBytes        int64
 	SharedKVLayers   int
 	Thinks           bool
+	Vision           bool
+	Tools            bool
 	HasEffort        bool
 	EffortLevels     []string
 	EffortDefault    string
@@ -197,6 +199,8 @@ func ReadGGUFMeta(path string) (GGUFMeta, error) {
 			}
 			tc := InspectChatTemplate(s)
 			out.Thinks = tc.Thinks
+			out.Vision = tc.Vision
+			out.Tools = tc.Tools
 			out.HasEffort = tc.HasEffort
 			out.EffortLevels = tc.EffortLevels
 			out.EffortDefault = tc.EffortDefault
@@ -443,6 +447,8 @@ func ChatTemplateThinks(s string) bool {
 // Gemma 4 : enable_thinking sans effort). On ne recopie pas la liste llama.cpp.
 type ChatTemplateCaps struct {
 	Thinks        bool
+	Vision        bool
+	Tools         bool
 	HasEffort     bool
 	EffortLevels  []string
 	EffortDefault string
@@ -456,6 +462,9 @@ func InspectChatTemplate(s string) ChatTemplateCaps {
 		return c
 	}
 	low := strings.ToLower(s)
+	c.Vision = strings.Contains(low, "image_url") || strings.Contains(low, "<|vision_start|>") ||
+		strings.Contains(low, "<image>") || strings.Contains(low, "<start_of_image>")
+	c.Tools = strings.Contains(low, "tool_calls") && strings.Contains(low, "tools")
 	for _, n := range []string{
 		"<think>", "</think>", "enable_thinking", "reasoning_content",
 		"<|channel|>analysis", "reasoning_effort", "thinking_mode",

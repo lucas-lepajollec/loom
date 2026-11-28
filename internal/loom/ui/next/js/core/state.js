@@ -7,7 +7,7 @@ import { visibleRefresh, singleFlight } from './poll.js';
 import { validShape, validData } from './shape.js';
 import { isPhone } from './viewport.js';
 
-const CHAT_MODE_SECTIONS = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engine']);
+const CHAT_MODE_SECTIONS = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines']);
 const AGENT_MODE_SECTIONS = new Set(['agents', 'machines', 'files', 'connections', 'terminals']);
 function modeForRoute(route, fallback) {
   const sec = route?.section || '';
@@ -53,8 +53,11 @@ export function parseRoute() {
     history.replaceState(null, '', '#/settings/startup');
     return { section: 'settings', sub: 'startup', id: '' };
   }
-  // Engine and workspaces moved to their domain pages.
-  if (section === 'settings' && ['engine', 'workspaces'].includes(sub)) {
+  if (section === 'engine' || (['local', 'settings'].includes(section) && sub === 'engine')) {
+    history.replaceState(null, '', '#/engines');
+    return { section: 'engines', sub: '', id: '' };
+  }
+  if (section === 'settings' && sub === 'workspaces') {
     history.replaceState(null, '', '#/' + sub);
     return { section: sub, sub: '', id: '' };
   }
@@ -100,7 +103,7 @@ export function phoneTab({ section, sub, id }) {
 export function phoneDrawerSection({ section, sub }) {
   if (section === 'settings' && sub) return false;
   if (section === 'agents' && ['s', 'grid', 'new'].includes(sub)) return false;
-  return ['local', 'cloud', 'voice', 'jarvis', 'engine', 'agents', 'connections', 'settings'].includes(section);
+  return ['local', 'cloud', 'voice', 'jarvis', 'engines', 'agents', 'connections', 'settings'].includes(section);
 }
 
 export function phoneParent({ section, sub }) {
@@ -195,7 +198,7 @@ export function engineState(s) {
 }
 
 let stopPolling;
-const ENGINE_SECTIONS = new Set(['chat', 'local', 'engine', 'machines', 'voice', 'jarvis']);
+const ENGINE_SECTIONS = new Set(['chat', 'local', 'engines', 'machines', 'voice', 'jarvis']);
 export function startPolling() {
   if (stopPolling) return stopPolling;
 

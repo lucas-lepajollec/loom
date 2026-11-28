@@ -37,9 +37,10 @@ type Adapter struct {
 
 // Messages are marshaled directly to preserve the caller's existing JSON shape.
 type Turn struct {
-	Messages  any
-	MaxTokens int
-	Tools     ToolAccess
+	Messages   any
+	MaxTokens  int
+	Tools      ToolAccess
+	Generation map[string]any
 }
 
 type Event struct {
@@ -72,6 +73,14 @@ func (a Adapter) runOnce(ctx context.Context, turn Turn, emit func(Event) bool, 
 	}
 	if turn.MaxTokens > 0 {
 		payload["max_tokens"] = turn.MaxTokens
+	}
+	for _, name := range []string{"temperature", "top_p", "seed", "max_tokens", "max_completion_tokens", "reasoning_effort"} {
+		if value, ok := turn.Generation[name]; ok {
+			payload[name] = value
+		}
+	}
+	if _, ok := payload["max_completion_tokens"]; ok {
+		delete(payload, "max_tokens")
 	}
 	if provider.UsageMode != "none" {
 		payload["stream_options"] = map[string]bool{"include_usage": true}

@@ -71,7 +71,7 @@ function CatalogManager({ item, onChanged, local }) {
   </div>`;
 }
 
-export function EngineCatalog({ source }) {
+export function EngineCatalog({ source, remote, deployBusy, activateManaged }) {
   const [catalog, setCatalog] = useState(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -83,14 +83,18 @@ export function EngineCatalog({ source }) {
   const reload = async () => {
     const seq = ++request.current;
     setLoading(true);
-    try {
-      const next = await get(catalogPath, { retryAuth: false });
-      if (seq === request.current) { setCatalog(next); setError(''); }
-    } catch (e) {
-      if (seq === request.current) setError(e.message);
-    } finally {
-      if (seq === request.current) setLoading(false);
-    }
+    const [activeCatalog, mainRegistry] = await Promise.allSettled([
+      get(catalogPath, { retryAuth: false }), get(connectionsPath + '?scope=main', { retryAuth: false }),
+    ]);
+    if (seq !== request.current) return;
+    const next = activeCatalog.value, main = mainRegistry.value;
+    const connections = [
+      ...(main?.connections || (!remote && next?.connections) || []).map(p => ({ ...p, scope: 'main' })),
+      ...(remote ? (next?.connections || []).map(p => ({ ...p, scope: 'node' })) : []),
+    ];
+    setCatalog(next || main ? { ...next, connections, engines: next?.engines || [] } : null);
+    setError(!next);
+    setLoading(false);
   };
   const jobs = catalog?.engines.some(e => e.job);
   useEffect(() => {
@@ -100,12 +104,12 @@ export function EngineCatalog({ source }) {
     }
     reload();
     return () => { request.current++; };
-  }, [source, jobs]);
+  }, [source, remote, jobs, deployBusy]);
 
-  const select = async (action, id) => {
+  const select = async (action, id, scope) => {
     setBusy(true);
     try {
-      const r = await post(connectionsPath, { action, id }).catch(failure);
+      const r = await post(connectionsPath + (scope === 'main' ? '?scope=main' : ''), { action, id }).catch(failure);
       if (!r.ok) return toast(r.error || t('local.page.action_impossible'), 'err');
       await Promise.allSettled([refreshEngineSelection(), reload()]);
     } finally { setBusy(false); }
@@ -113,7 +117,7 @@ export function EngineCatalog({ source }) {
   const install = async item => {
     if (item.install_options.includes('guide')) { setDrawer({ item }); return; }
     const [endpoint, body] = item.id === 'llama.cpp' ? ['/api/llamacpp/prebuilt', {}]
-      : item.id === 'ik_llama.cpp' ? ['/api/llamacpp/install-custom', { name: item.custom_name, url: item.source_url }]
+      : item.id === 'ik_llama.cpp' ? ['/api/llamacpp/install-custom', { name: item.custom_name, repo: item.source_url }]
       : ['/api/engines/' + item.id, { action: 'install' }];
     setBusy(true);
     try {
@@ -144,15 +148,16 @@ export function EngineCatalog({ source }) {
   const current = drawer && (catalog?.engines.find(e => e.id === drawer.item.id) || drawer.item);
   const active = catalog?.active_engine;
   return html`<section class="models-group engine-catalog">
-    <div class="models-section-head"><h2>${t('engines.title')}</h2></div>
+    <div class="models-section-head"><h2>${t('engines.catalog_title')}</h2></div>
     ${catalog?.connections.length > 0 && html`<section class="models-card engine-connections" aria-label=${t('engines.connections')}>
       <div class="models-row"><h3>${t('engines.connections')}</h3></div>
-      ${catalog.connections.map(p => html`<div class="models-row" key=${p.id}>
-        <div class="models-row-main"><b>${p.name || labelFor(p.kind)}</b><small>${[labelFor(p.kind), p.url, p.model].filter(Boolean).join(' · ')}</small></div>
-        <div class="models-actions"><button class="btn sm" disabled=${busy} onClick=${() => select(p.active ? 'unlink' : 'activate', p.id)}>
-          ${p.active ? t('engines.unlink') : t('engines.activate')}</button>
-          <button class="btn sm" disabled=${busy} onClick=${async () => {
-            if (await confirm(t('engines.connection.delete'), p.name, { ok: t('settings.page.retirer'), danger: true })) select('delete', p.id);
+      ${catalog.connections.map(p => html`<div class="models-row" key=${p.scope + ':' + p.id}>
+        <div class="models-row-main"><b>${p.machine === 'local' ? t('api.this_machine') : p.name || labelFor(p.kind)}</b><small>${[labelFor(p.kind), p.scope === 'node' ? t('api.remote') : '', p.machine ? '' : p.url, p.model].filter(Boolean).join(' · ')}</small></div>
+        <div class="models-actions"><button class="btn sm" disabled=${busy || deployBusy || p.active && p.machine === 'local' && p.kind === 'llama.cpp'}
+          onClick=${() => p.machine && !p.active ? activateManaged(p.id) : select(p.active ? 'unlink' : 'activate', p.id, p.scope)}>
+          ${p.active ? t(p.machine === 'local' && p.kind === 'llama.cpp' ? 'engines.status.active' : 'engines.unlink') : t('engines.activate')}</button>
+          <button class="btn sm" disabled=${busy || deployBusy} onClick=${async () => {
+            if (await confirm(t('engines.connection.delete'), p.name, { ok: t('settings.page.retirer'), danger: true })) select('delete', p.id, p.scope);
           }}>${t('settings.page.retirer')}</button></div>
       </div>`)}
     </section>`}
@@ -168,7 +173,7 @@ export function EngineCatalog({ source }) {
     ${!catalog && !error ? html`<div class="skeleton models-loading"></div>` : catalog && html`<div class="models-card engine-catalog-card">
       ${!list.length && html`<${Empty} icon="search" title=${t('local.page.aucun_resultat')} />`}
       ${list.map(item => {
-        const linked = catalog.connections.find(p => p.kind === item.id && !p.active);
+        const linked = catalog.connections.find(p => p.kind === item.id && !p.active && !p.machine);
         const tone = { active: 'green', installed: 'green', detected: 'amber', unsupported: 'red' }[item.status];
         const state = item.status === 'detected' ? t('engines.status.detected', { port: item.default_port }) : engineCopy('status', item.status);
         const guided = item.install_options.includes('guide');
@@ -185,13 +190,13 @@ export function EngineCatalog({ source }) {
             ${item.requirement_note && html`<small>${engineCopy('requirement', item.requirement_note)}</small>`}
           </div>
           <div class="models-actions">
-            ${(guided || installable(item)) && !item.installed && !item.job && html`<button class="btn sm primary" disabled=${busy} onClick=${() => install(item)}>
+            ${(guided || installable(item)) && !item.installed && !item.job && html`<button class="btn sm primary" disabled=${busy || deployBusy} onClick=${() => install(item)}>
               ${t(guided ? 'engines.install_guide' : 'settings.page.installer')}</button>`}
-            ${item.link_options.includes('url') && html`<button class="btn sm" disabled=${busy} onClick=${() => openLink(item)}>${t('settings.page.lier')}</button>`}
-            ${linked && html`<button class="btn sm" disabled=${busy} onClick=${() => select('activate', linked.id)}>${t('engines.activate')}</button>`}
-            ${item.binary && !item.job && active?.kind !== item.id && html`<button class="btn sm" disabled=${busy} onClick=${() => useBackend(item)}>${t('engines.activate')}</button>`}
-            ${manage && html`<button class="btn sm" onClick=${() => setDrawer({ item })}>${t('engines.configure')}</button>`}
-            ${active?.kind === item.id && active.url && html`<button class="btn sm" disabled=${busy} onClick=${() => select('unlink')}>${t('engines.unlink')}</button>`}
+            ${item.link_options.includes('url') && html`<button class="btn sm" disabled=${busy || deployBusy} onClick=${() => openLink(item)}>${t('settings.page.lier')}</button>`}
+            ${linked && html`<button class="btn sm" disabled=${busy || deployBusy} onClick=${() => select('activate', linked.id, linked.scope)}>${t('engines.activate')}</button>`}
+            ${item.binary && !item.job && active?.kind !== item.id && html`<button class="btn sm" disabled=${busy || deployBusy} onClick=${() => useBackend(item)}>${t('engines.activate')}</button>`}
+            ${manage && html`<button class="btn sm" disabled=${deployBusy} onClick=${() => setDrawer({ item })}>${t('engines.configure')}</button>`}
+            ${active?.kind === item.id && active.url && html`<button class="btn sm" disabled=${busy || deployBusy} onClick=${() => select('unlink')}>${t('engines.unlink')}</button>`}
           </div>
         </article>`;
       })}

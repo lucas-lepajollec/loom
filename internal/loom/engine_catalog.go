@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"runtime"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -97,6 +98,8 @@ type catalogHost struct {
 	Arch         string   `json:"arch"`
 	Accelerators []string `json:"accelerators"`
 	GPUCount     int      `json:"gpu_count"`
+	VRAMMiB      int      `json:"vram_mib,omitempty"`
+	RAMMiB       int      `json:"ram_mib,omitempty"`
 	BasaltGPU    bool     `json:"-"`
 }
 
@@ -113,7 +116,9 @@ func (h catalogHost) primaryGPU() string {
 func detectCatalogHost() catalogHost {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	return detectCatalogHostWithRunner(runtime.GOOS, runtime.GOARCH, gpuRunner(ctx))
+	host := detectCatalogHostWithRunner(runtime.GOOS, runtime.GOARCH, gpuRunner(ctx))
+	host.RAMMiB = int(totalRAMGB() * 1024)
+	return host
 }
 
 func detectCatalogHostWithRunner(goos, arch string, run gpuCommandRunner) catalogHost {
@@ -126,16 +131,15 @@ func detectCatalogHostWithRunner(goos, arch string, run gpuCommandRunner) catalo
 		return h
 	}
 	var nvidia []gpuInfo
-	var nvidiaCount int
+	var fallbackNvidia []map[string]any
 	var amd []map[string]any
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		nvidia, _ = queryNvidiaGPUs(run)
-		nvidiaCount = len(nvidia)
-		if nvidiaCount == 0 {
+		if len(nvidia) == 0 {
 			q := gpuQueries[0]
 			data, err := run(q.name, q.args...)
-			nvidiaCount = len(parseNvidiaGPUs(data, err))
+			fallbackNvidia = parseNvidiaGPUs(data, err)
 		}
 	})
 	wg.Go(func() {
@@ -145,7 +149,7 @@ func detectCatalogHostWithRunner(goos, arch string, run gpuCommandRunner) catalo
 		}
 	})
 	wg.Wait()
-	if nvidiaCount > 0 {
+	if len(nvidia)+len(fallbackNvidia) > 0 {
 		h.Accelerators = append(h.Accelerators, "CUDA")
 	}
 	if len(amd) > 0 {
@@ -153,7 +157,16 @@ func detectCatalogHostWithRunner(goos, arch string, run gpuCommandRunner) catalo
 	}
 	// Basalt ships Blackwell client and DGX Spark builds (SM 120/121).
 	h.BasaltGPU = slices.ContainsFunc(nvidia, func(gpu gpuInfo) bool { return gpu.Cap == "12.0" || gpu.Cap == "12.1" })
-	h.GPUCount = nvidiaCount + len(amd)
+	h.GPUCount = len(nvidia) + len(fallbackNvidia) + len(amd)
+	for _, gpu := range nvidia {
+		mem, _ := strconv.Atoi(gpu.MemTotal)
+		h.VRAMMiB = max(h.VRAMMiB, mem)
+	}
+	for _, gpu := range append(fallbackNvidia, amd...) {
+		if mem, ok := gpu["total"].(int); ok {
+			h.VRAMMiB = max(h.VRAMMiB, mem)
+		}
+	}
 	return h
 }
 

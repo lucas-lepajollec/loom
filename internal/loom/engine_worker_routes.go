@@ -24,7 +24,7 @@ func workerEngineRoute(path string, local http.HandlerFunc) http.HandlerFunc {
 				owned = mlx
 			}
 		}
-		if path == "/api/models" && (n == nil || nativeVLLM || owned != nil) {
+		if path == "/api/models" && (n == nil || (nativeVLLM || owned != nil) && r.URL.Query().Get("served") != "1") {
 			local(w, r)
 			return
 		}

@@ -194,6 +194,10 @@ var (
 
 // fetchLlamaLatest interroge l'API GitHub pour la dernière release officielle.
 func fetchLlamaLatest() (string, []ghAsset, error) {
+	return fetchLlamaLatestContext(context.Background())
+}
+
+func fetchLlamaLatestContext(ctx context.Context) (string, []ghAsset, error) {
 	llamaLatestMu.Lock()
 	if llamaLatestTag != "" && time.Since(llamaLatestAt) < 30*time.Minute {
 		tag, assets := llamaLatestTag, llamaLatestAs
@@ -201,7 +205,7 @@ func fetchLlamaLatest() (string, []ghAsset, error) {
 		return tag, assets, nil
 	}
 	llamaLatestMu.Unlock()
-	tag, assets, err := fetchLlamaLatestNow()
+	tag, assets, err := fetchLlamaLatestNow(ctx)
 	if err == nil {
 		llamaLatestMu.Lock()
 		llamaLatestTag, llamaLatestAs, llamaLatestAt = tag, assets, time.Now()
@@ -210,8 +214,8 @@ func fetchLlamaLatest() (string, []ghAsset, error) {
 	return tag, assets, err
 }
 
-func fetchLlamaLatestNow() (string, []ghAsset, error) {
-	req, err := http.NewRequest("GET", llamaReleasesAPI, nil)
+func fetchLlamaLatestNow(ctx context.Context) (string, []ghAsset, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, llamaReleasesAPI, nil)
 	if err != nil {
 		return "", nil, err
 	}
@@ -469,11 +473,15 @@ func recommendedMode(backend string) map[string]any {
 // précompilés. logf reçoit chaque ligne de log ; phasef la phase courante.
 // Renvoie le chemin du binaire installé.
 func prebuiltInstall(logf, phasef func(string)) (string, error) {
+	return prebuiltInstallContext(context.Background(), logf, phasef)
+}
+
+func prebuiltInstallContext(ctx context.Context, logf, phasef func(string)) (string, error) {
 	if err := requireInstallWritable(backendsDir(), prebuiltDir()); err != nil {
 		return "", err
 	}
 	phasef("retrieving the latest llama.cpp release…")
-	tag, assets, err := fetchLlamaLatest()
+	tag, assets, err := fetchLlamaLatestContext(ctx)
 	if err != nil {
 		return "", fmt.Errorf("could not query llama.cpp releases: %w", err)
 	}
@@ -527,7 +535,7 @@ func prebuiltInstall(logf, phasef func(string)) (string, error) {
 		}
 		phasef(fmt.Sprintf("downloading %s (%d MB)…", a.Name, a.Size/1_000_000))
 		tmp := filepath.Join(dir, a.Name+".part")
-		if err := downloadWithProgress(a.URL, tmp, a.Size, logf); err != nil {
+		if err := downloadWithProgressContext(ctx, a.URL, tmp, a.Size, logf); err != nil {
 			_ = os.Remove(tmp)
 			return "", fmt.Errorf("downloading %s: %w", a.Name, err)
 		}
@@ -567,9 +575,13 @@ func prebuiltInstall(logf, phasef func(string)) (string, error) {
 
 // downloadWithProgress télécharge url vers dest en journalisant la progression
 // par tranches de ~25 Mo.
-func downloadWithProgress(url, dest string, total int64, logf func(string)) error {
+func downloadWithProgressContext(ctx context.Context, url, dest string, total int64, logf func(string)) error {
 	client := &http.Client{Timeout: 0}
-	resp, err := client.Get(url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

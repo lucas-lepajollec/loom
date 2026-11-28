@@ -78,6 +78,7 @@ func unsealEngineNode(n *engineNode) (bool, error) {
 }
 
 type engineNode struct {
+	ProfileID string   `json:"profile_id,omitempty"`
 	NodeID    string   `json:"node_id,omitempty"`
 	Modules   []string `json:"modules,omitempty"`
 	Handshake int      `json:"handshake,omitempty"`
@@ -506,6 +507,10 @@ func nodeAware(path string, local http.HandlerFunc) http.HandlerFunc {
 		return local
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		if path == "/api/engines/connections" && r.URL.Query().Get("scope") == "main" {
+			local(w, r)
+			return
+		}
 		n := currentEngineNode()
 		if n == nil {
 			local(w, r)
@@ -634,6 +639,11 @@ func proxyEngineNode(w http.ResponseWriter, r *http.Request, n *engineNode) {
 	base := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		base(req)
+		if req.URL.Path == "/api/models" && n.ProfileID != "" && n.Kind != "llama.cpp" {
+			query := req.URL.Query()
+			query.Set("served", "1")
+			req.URL.RawQuery = query.Encode()
+		}
 		req.Host = target.Host
 		req.Header.Set("Authorization", "Bearer "+n.WebKey)
 		req.Header.Del("Cookie")

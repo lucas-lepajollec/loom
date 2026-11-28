@@ -102,6 +102,17 @@ func startLcJobContext(ctx context.Context, action string, run func()) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := reserveLcJob(action); err != nil {
+		return err
+	}
+	go func() {
+		defer finishLcJob()
+		run()
+	}()
+	return nil
+}
+
+func reserveLcJob(action string) error {
 	lcMu.Lock()
 	defer lcMu.Unlock()
 	if lcCur != nil && lcCur.Running {
@@ -111,18 +122,16 @@ func startLcJobContext(ctx context.Context, action string, run func()) error {
 	lcResetLog()
 	lcSave(true)
 	setBuildSink(lcAppend)
-	go func() {
-		defer func() {
-			setBuildSink(nil)
-			lcMu.Lock()
-			lcCur.Running = false
-			lcCur.EndedAt = time.Now().Unix()
-			lcSave(true)
-			lcMu.Unlock()
-		}()
-		run()
-	}()
 	return nil
+}
+
+func finishLcJob() {
+	setBuildSink(nil)
+	lcMu.Lock()
+	defer lcMu.Unlock()
+	lcCur.Running = false
+	lcCur.EndedAt = time.Now().Unix()
+	lcSave(true)
 }
 
 func lcFail(err error) {

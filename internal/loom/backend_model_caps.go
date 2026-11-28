@@ -14,6 +14,7 @@ type modelCaps struct {
 	Effort        []string `json:"effort,omitempty"`
 	EffortDefault string   `json:"effort_default,omitempty"`
 	Vision        bool     `json:"vision"`
+	Tools         bool     `json:"tools"`
 	Mmproj        []string `json:"mmproj,omitempty"`
 	NextN         int      `json:"nextn,omitempty"`
 	Arch          string   `json:"arch,omitempty"`
@@ -28,11 +29,12 @@ func capsForModel(model string) modelCaps {
 		HasEffort:     meta.HasEffort,
 		Effort:        meta.EffortLevels,
 		EffortDefault: meta.EffortDefault,
+		Vision:        meta.Vision,
+		Tools:         meta.Tools,
 		NextN:         meta.NextN,
 		Arch:          meta.Arch,
 	}
 	c.Mmproj = findMmprojNear(model)
-	c.Vision = len(c.Mmproj) > 0
 	return c
 }
 

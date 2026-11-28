@@ -43,7 +43,7 @@ func promptTokens(messages []Message) int {
 func discussionWindow(s RuntimeSession) int {
 	if s.RuntimeID == "openai-compatible" {
 		var p CloudProvider
-		if getStoreJSON(bkProviders, s.ProviderID, &p) {
+		if getStoreJSON(bkProviders, s.ProviderID, &p) && p.Endpoint == s.Endpoint {
 			return max(0, p.ContextWindows[s.Model])
 		}
 		return 0

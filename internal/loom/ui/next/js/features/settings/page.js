@@ -469,7 +469,7 @@ function NetworkAccess() {
     ${web && web.exposed && html`<${Line} label="${t("settings.page.adresse")}">${web.url ? html`<code class="mono">${web.url}</code><button class="btn sm" onClick=${async () => toast(await copyText(web.url) ? t("settings.page.adresse_copiee") : t("settings.page.copie_refusee"))}>${t("settings.page.copier")}</button>` : html`<span class="state">${t("settings.page.apres_redemarrage")}</span>`}</${Line}>`}
     ${web && web.restart && html`<${Line} label="${t("settings.page.a_appliquer")}" tip="${t("settings.page.l_adresse_d_ecoute_ne_change_qu_au_redemarrage_de_l_interface_le")}"><span class="state">${t("settings.page.redemarrage_necessaire")}</span><button class="btn sm" onClick=${restart}>${t("settings.page.redemarrer_l_interface")}</button></${Line}>`}
     ${web && web.exposed && web.firewall === 'ferme' && html`<${Line} label="${t("settings.page.pare_feu")}"><span class="state">${t("settings.page.port")} ${web.port} ${t("settings.page.non_autorise_ouvre_le_dans_le_pare_feu_de_la_machine")}</span></${Line}>`}
-    <${Line} label=${t('models.api.title')}><a class="btn sm" href="#/engine">${t('settings.page.api_moved')}</a></${Line}>
+    <${Line} label=${t('models.api.title')}><a class="btn sm" href="#/engines">${t('settings.page.api_moved')}</a></${Line}>
   </${Group}>`;
 }
 
@@ -638,7 +638,7 @@ export function SettingsPage({ route }) {
   const sec = selected ? selected[0] : 'general';
   useEffect(() => {
     if (route.sub === 'agents') go('agents', 'settings');
-    else if (route.sub === 'api') go('engine');
+    else if (route.sub === 'api') go('engines');
     else if (phone && route.sub && !selected) go('settings');
   }, [route.sub, phone]);
   const View = { general: General, internet: Internet, startup: StartupSettings, notifications: NotificationSettings, policy: PolicySettings, doctor: DoctorSettings, security: Security, about: About }[sec];

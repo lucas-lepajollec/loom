@@ -481,7 +481,7 @@ function DirectLibrary({ node, hub, defaultModel, enginePicker }) {
       <i class=${cls('dot', node.reachable ? 'green' : 'red')} aria-hidden="true"></i>
       <div class="models-row-main"><b>${t('models.engine.on_host', { engine: kind, host: node.hostname })}</b>
         <small>${[node.reachable ? t('common.reachable') : t('common.unreachable'), node.model, node.url].filter(Boolean).join(' · ')}</small></div>
-      <a class="btn" href="#/engine">${t('local.page.emplacement_du_moteur')}</a>
+      <a class="btn" href="#/engines">${t('local.page.emplacement_du_moteur')}</a>
     </section>
     ${enginePicker && html`<div class="models-toolbar">${enginePicker}</div>`}
     ${hub ? html`<div class="models-card"><${Empty} icon="server" title=${t('models.hub.direct_title')} text=${t('models.hub.direct_hint')}>
@@ -533,7 +533,6 @@ export function LocalPage({ route }) {
     selectLibrary(value);
   };
   const [entered, setEntered] = useState(false);
-  if (route.sub === 'engine') { go('engine'); return null; }
   const hub = route.sub === 'hub';
   const hubQuery = hub ? route.id : '';
   const direct = observedDirectEngine(node, status);
@@ -563,7 +562,7 @@ export function LocalPage({ route }) {
           <p class="models-row-meta">${t('engines.library.stop_hint', { engine: owned.label })}</p>`
       : direct ? html`<div class="models-toolbar">${enginePicker}</div>
           <p class="models-row-meta">${t('engines.library.unlink_hint', { engine: engineKind(direct.kind) })}</p>
-          <a class="btn" href="#/engine">${t('local.page.emplacement_du_moteur')}</a>`
+          <a class="btn" href="#/engines">${t('local.page.emplacement_du_moteur')}</a>`
       : html`<${Library} key=${owner} enginePicker=${enginePicker} phone=${phone} defaultModel=${defaultModel} />`}
   </div></div>`;
 }

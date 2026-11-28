@@ -10,7 +10,7 @@ import { api as codemanAPI } from '../agents/client.js';
 import { ConnectionPanel } from '../agents/connection.js';
 import { canInstall } from '../agents/settings.js';
 import { addressWithPort, MachineMigration, NodeModules, nodeAddress, PairDialog } from '../settings/machines.js';
-import { DirectEngineForm, ModelDirs } from '../settings/page.js';
+import { DirectEngineForm } from '../settings/page.js';
 import {
   AgentName, home, machineAgents, machineAPI, machineBricks, MachineStatus,
   MachineTerminalButton, MachineTerminals, MachineVersion, ResourceMeters, useMachineLoom,
@@ -76,7 +76,7 @@ function Bricks({ machine, roles, revision, onChange, codemanStatus, phone }) {
       if (brick.id === 'files') actions.push({ href: '#/files', label: t('settings.machines.open_files') });
       if (brick.id === 'codeman' && brick.provided) actions.push({ href: '#/agents', label: t('agents.setup.open_agents') });
       if (brick.id === 'engine' && brick.provided) {
-        actions.push({ href: '#/engine', label: t('settings.machines.reglages_du_moteur') });
+        actions.push({ href: '#/engines', label: t('settings.machines.reglages_du_moteur') });
         if (!isLocal) actions.push({ label: t('settings.machines.ne_plus_l_utiliser'), disabled: !!busy, run: () => assign('engine', true) });
       }
       if (brick.id === 'engine' && !brick.provided && !isLocal && machine.host) {
@@ -262,7 +262,6 @@ function WorkingFolders({ machine, onChange }) {
 
 export function MachineDetail({ machine, metric, roles, clis, codemanStatus, terminals, names, test, onTest, onEdit, onChange, revision, phone }) {
   const loom = useMachineLoom(machine, metric, revision, true);
-  const engine = useStore(app, s => s.engineNode);
   const isLocal = machine.id === 'local';
   const address = isLocal ? location.host : loom.node?.url || machine.host;
   const remove = async () => {
@@ -304,6 +303,7 @@ export function MachineDetail({ machine, metric, roles, clis, codemanStatus, ter
         <div class="machine-detail-controls">
           ${!phone && version}
           <div class="machine-actions">
+            <a class="btn sm" href=${isLocal ? '#/engines' : '#/engines/install/' + encodeURIComponent(machine.id)}>${t('engines.title')}</a>
             <${MachineTerminalButton} machine=${machine} />
             <${OverflowMenu} label=${t('settings.machines.more_actions')} items=${items} />
           </div>
@@ -314,7 +314,6 @@ export function MachineDetail({ machine, metric, roles, clis, codemanStatus, ter
     <div class="machine-detail-grid">
       <div class="machine-detail-col">
         <${Bricks} machine=${machine} roles=${roles} revision=${revision} onChange=${onChange} codemanStatus=${codemanStatus} phone=${phone} />
-        ${roles?.engine === machine.id && (isLocal ? !engine : engine && !engine.direct) && html`<${ModelDirs} key=${engine?.url || 'local'} />`}
         <${WorkingFolders} machine=${machine} onChange=${onChange} />
       </div>
       <div class="machine-detail-col">

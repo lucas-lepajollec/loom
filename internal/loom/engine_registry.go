@@ -23,6 +23,7 @@ const (
 type engineConnection struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
+	Machine string `json:"machine,omitempty"`
 	URL     string `json:"url"`
 	Kind    string `json:"kind"`
 	Model   string `json:"model"`
@@ -86,8 +87,8 @@ func engineConnectionSnapshot() ([]engineConnection, *engineNode, error) {
 	}
 	out := make([]engineConnection, 0, len(saved)+1)
 	for _, p := range saved {
-		p.Active = n != nil && n.Direct && n.Managed == "" && connectionID(n.V1) == p.ID
-		if p.Active {
+		p.Active = activeEngineConnection(n, p.engineConnection)
+		if p.Active && p.Machine == "" {
 			p.Model, p.Kind, p.Version, p.KeySet = n.Model, n.Kind, n.Version, n.APIKey != ""
 		}
 		out = append(out, p.engineConnection)
@@ -227,6 +228,17 @@ func findEngineConnection(id string) (storedEngineConnection, error) {
 
 var errEngineConnectionNotFound = errors.New("engine connection not found")
 
+func activeEngineConnection(n *engineNode, p engineConnection) bool {
+	if p.Machine != "" {
+		if n != nil {
+			return n.ProfileID == p.ID
+		}
+		cfg := ReadConfig()
+		return p.Machine == "local" && p.Kind == configuredCatalogEngine(cfg) && sameModelPath(cfg["MODEL"], p.Model)
+	}
+	return n != nil && n.Direct && n.Managed == "" && connectionID(n.V1) == p.ID
+}
+
 func deleteEngineConnection(id string) error {
 	engineNodeMu.Lock()
 	defer engineNodeMu.Unlock()
@@ -236,7 +248,9 @@ func deleteEngineConnection(id string) error {
 	if err != nil {
 		return err
 	}
-	if !active && !slices.ContainsFunc(saved, func(p storedEngineConnection) bool { return p.ID == id }) {
+	if index := slices.IndexFunc(saved, func(p storedEngineConnection) bool { return p.ID == id }); index >= 0 {
+		active = activeEngineConnection(n, saved[index].engineConnection)
+	} else if !active {
 		return errEngineConnectionNotFound
 	}
 	return writeEngineSelectionLocked(nil, active, nil, id)
@@ -246,6 +260,9 @@ func activateEngineConnection(ctx context.Context, id, model string) error {
 	p, err := findEngineConnection(id)
 	if err != nil {
 		return err
+	}
+	if p.Machine != "" {
+		return errors.New("use the managed engine installation endpoint")
 	}
 	key := ""
 	if p.SealedKey != "" {
@@ -328,7 +345,7 @@ func handleEngineConnections(w http.ResponseWriter, r *http.Request) {
 			}
 		case "unlink":
 			n := currentEngineNode()
-			if n != nil && n.Direct && !stopManagedDirect(n) {
+			if n != nil && (n.Direct || n.ProfileID != "") && !stopManagedDirect(n) {
 				if err := setEngineNodeIfCurrent(n, nil); err != nil {
 					fail(409, err)
 					return

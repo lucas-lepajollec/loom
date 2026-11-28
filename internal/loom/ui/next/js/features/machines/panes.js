@@ -3,7 +3,7 @@ import { html, useState, useStore } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
 import { app, go, refreshEngineNode, refreshLibrary, refreshStatus } from '../../core/state.js';
 import { post } from '../../core/api.js';
-import { GroupPage, SectionTabs } from '../../app/sections.js';
+import { GroupPage } from '../../app/sections.js';
 import { confirm, toast } from '../../ui/dialog.js';
 import { Drawer } from '../../ui/drawer.js';
 import { ListPick } from '../../ui/listpick.js';
@@ -13,6 +13,7 @@ import { ApiSettings } from '../settings/api.js';
 import { useVllm, VllmEngine, VLLMEngine, ownsVllm } from '../settings/vllm.js';
 import { engineKind, EngineRuntime, observedDirectEngine } from '../local/page.js';
 import { EngineCatalog } from '../local/engines.js';
+import { EngineDeployment } from '../local/deploy.js';
 import { EngineMemory, EngineSlots, EngineRecent } from '../local/service.js';
 import { WorkspaceManager } from '../workspaces/folders.js';
 
@@ -77,13 +78,14 @@ function EnginePanels({ node }) {
     </details>`} />`;
 }
 
-export function EnginePage() {
+export function EnginePage({ route }) {
   const node = useStore(app, s => s.engineNode);
   return html`<div class="view page models-page"><div class="page-in models-layout models-engine-layout">
-    <${SectionTabs} />
-    <h1 class="sr">${t('models.engine.tab')}</h1>
-    <${EnginePanels} key=${node?.url || 'local'} node=${node} />
-    <${EngineCatalog} source=${node?.url || 'local'} />
+    <div class="page-head"><div><h1>${t('engines.title')}</h1></div></div>
+    <${EngineDeployment} key=${route.sub + "/" + route.id} initialMachine=${route.sub === 'install' && route.id || 'local'}>
+      ${({ busy, activate }) => html`<${EnginePanels} key=${node?.url || 'local'} node=${node} />
+        <${EngineCatalog} source=${node?.url || 'local'} remote=${!!node && !node.direct} deployBusy=${busy} activateManaged=${activate} />`}
+    </${EngineDeployment}>
   </div></div>`;
 }
 

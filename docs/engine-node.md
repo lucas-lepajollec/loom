@@ -48,7 +48,7 @@ llama-server and vLLM continue to execute inference. Actual throughput and
 resource use depend on the native engine and hardware; no performance gain is
 claimed without measurements.
 
-Select a paired node under **Local › Engine** to manage its
+Select a paired node under **Engines** to manage its
 [engine catalog and saved direct connections](engines.md).
 Detection and installations run on the node. Its management API checks the
 node control credential, and clients using its `/v1` listener use a separate
@@ -521,6 +521,16 @@ startup are rejected. Direct inference links have no lifecycle/startup endpoint.
 These settings do not create arbitrary service units or deploy a node. Older
 nodes need an update before exposing their engine policy. Unit and real boot
 behavior require acceptance on the actual target machine.
+
+## Guided engine installation
+
+The main Loom uses the node's authenticated `/api/node/engine/deploy` route
+to inspect hardware and run a supported engine and starter model on that
+machine. POST emits newline-delimited progress and stops work when the main
+cancels its request. The endpoint accepts catalog engine and starter model
+IDs. The node runs the shared engine installers, enforces its installation
+policy and confirms readiness before the main saves the connection. Update
+older nodes to a version with this route.
 
 ## SSH migration API
 
