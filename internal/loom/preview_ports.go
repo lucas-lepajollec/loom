@@ -13,7 +13,7 @@ import (
 )
 
 func reservedPreviewPorts() map[int]bool {
-	ports := map[int]bool{defaultWebPort: true, webBound.port: true, 2511: true}
+	ports := map[int]bool{defaultWebPort: true, 2543: true, webBound.port: true, 2511: true}
 	if u, err := url.Parse(loadCodemanConfig().URL); err == nil {
 		if port, err := strconv.Atoi(u.Port()); err == nil {
 			ports[port] = true
@@ -31,7 +31,8 @@ func readListeningPorts(r io.Reader, excluded, found map[int]bool) {
 		}
 		_, hex, ok := strings.Cut(fields[1], ":")
 		port, err := strconv.ParseUint(hex, 16, 16)
-		if ok && err == nil && port >= 1024 && !excluded[int(port)] {
+		// Skip privileged (<1024) and Linux ephemeral/internal IPC ports (>=32768).
+		if ok && err == nil && port >= 1024 && port < 32768 && !excluded[int(port)] {
 			found[int(port)] = true
 		}
 	}

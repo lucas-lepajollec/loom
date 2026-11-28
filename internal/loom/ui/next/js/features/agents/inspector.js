@@ -705,6 +705,8 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
   const tabNavRef = useRef(null);
   const tabIndRef = useRef(null);
   const [tabScroll, setTabScroll] = useState({ left: false, right: false });
+  const [showAllCited, setShowAllCited] = useState(false);
+  useEffect(() => { setShowAllCited(false); }, [sid]);
   useEffect(() => () => { document.body.classList.remove('cm-dragging'); }, []);
 
   const agentEditCount = useMemo(() => changedFiles(editsState.data?.entries || []).files.length, [editsState.data]);
@@ -890,7 +892,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
           </div>`}
           ${preview.detected.length > 0 && html`<section class="cm-cited-box">
             <div class="cm-cited-h"><span>${t('agents.preview.cited')}</span><small>${preview.detected.length}</small></div>
-            <div class="cm-cited-list">${preview.detected.slice(0, 4).map(p => {
+            <div class="cm-cited-list">${(showAllCited ? preview.detected : preview.detected.slice(0, 4)).map(p => {
               const sp = splitPath(p);
               return html`<button type="button" key=${p} class="cm-cited-row" title=${p} onClick=${() => openPreview(s.id, p, { openPanel: false })}>
                 <${Icon} n="file" />
@@ -898,6 +900,9 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
                 <${Icon} n="eye" class="cm-cited-eye" />
               </button>`;
             })}</div>
+            ${preview.detected.length > 4 && html`<button type="button" class="btn sm cm-cited-more" onClick=${() => setShowAllCited(v => !v)}>
+              ${showAllCited ? t('agents.cc.less') : `${t('agents.cc.more')} (+${preview.detected.length - 4})`}
+            </button>`}
           </section>`}
           <${HarnessQuota} mode=${s.mode} />
           <div class="cm-panel-secs">
