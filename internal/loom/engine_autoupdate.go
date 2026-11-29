@@ -60,6 +60,9 @@ func engineFree() bool {
 // kind is "prebuilt", "source" or "" (nothing Loom can update).
 func engineUpdateAvailable() (kind, from, to string, err error) {
 	bin := strings.TrimSpace(ReadConfig()["BIN"])
+	if engineInstallKindForBin(bin) == prismEngineKind {
+		return "", "", "", nil
+	}
 	if pb := prebuiltServerBin(); pb != "" && bin == pb {
 		tag, assets, err := fetchLlamaLatest()
 		if err != nil {

@@ -43,13 +43,20 @@ type vllmState struct {
 
 var vllm = &vllmState{}
 
-func vllmDir() string { return filepath.Join(LoomHome(), "engines", "vllm") }
-
-func vllmBin() string {
-	if runtime.GOOS == "windows" {
-		return filepath.Join(vllmDir(), "Scripts", "vllm.exe")
+func vllmDir() string {
+	if dir := installedEngineDir("vllm"); dir != "" {
+		return filepath.Join(dir, "venv")
 	}
-	return filepath.Join(vllmDir(), "bin", "vllm")
+	return filepath.Join(LoomHome(), "engines", "vllm")
+}
+
+func vllmBin() string { return vllmBinAt(vllmDir()) }
+
+func vllmBinAt(dir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(dir, "Scripts", "vllm.exe")
+	}
+	return filepath.Join(dir, "bin", "vllm")
 }
 
 func vllmInstalled() bool { return regularFile(vllmBin()) }
@@ -132,6 +139,10 @@ func (v *vllmState) installOrUpdate(update bool) error {
 }
 
 func (v *vllmState) installOrUpdateContext(parent context.Context, update, authorize bool) error {
+	return v.installOrUpdateAt(parent, update, authorize, vllmDir())
+}
+
+func (v *vllmState) installOrUpdateAt(parent context.Context, update, authorize bool, dir string) error {
 	defer func() { v.mu.Lock(); v.job = ""; v.mu.Unlock() }()
 	ctx, cancel := context.WithTimeout(parent, 60*time.Minute)
 	defer cancel()
@@ -139,7 +150,6 @@ func (v *vllmState) installOrUpdateContext(parent context.Context, update, autho
 	if update {
 		subject = "node.update"
 	}
-	dir := vllmDir()
 	err := requireInstallWritable(dir, filepath.Join(dir, "bin"), filepath.Join(dir, "lib"))
 	if err == nil && authorize {
 		err = workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: subject, MachineID: "local", Fallback: policy.Allow}, false)
@@ -175,11 +185,11 @@ func (v *vllmState) installOrUpdateContext(parent context.Context, update, autho
 			}
 		}
 	}
-	if err == nil && !vllmInstalled() {
+	if err == nil && !regularFile(vllmBinAt(dir)) {
 		err = errors.New("vllm command not found after installation")
 	}
 	if err == nil {
-		err = vllmEnvironmentHealth(ctx)
+		err = vllmEnvironmentHealthAt(ctx, dir)
 	}
 	v.mu.Lock()
 	if err != nil {
@@ -216,6 +226,10 @@ func vllmArgs(model string, port int, gpuUtil float64, maxLen int) []string {
 }
 
 func (v *vllmState) start(ctx context.Context, model string, values map[string]string, gpus int, offline ...bool) error {
+	return v.startAt(ctx, model, values, gpus, vllmDir(), vllmHFCache(), offline...)
+}
+
+func (v *vllmState) startAt(ctx context.Context, model string, values map[string]string, gpus int, dir, cache string, offline ...bool) error {
 	previous := currentEngineNode()
 	port, err := freePort()
 	if err != nil {
@@ -225,11 +239,14 @@ func (v *vllmState) start(ctx context.Context, model string, values map[string]s
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(vllmBin(), args...)
+	cmd := exec.Command(vllmBinAt(dir), args...)
 	// No usage reporting; the FlashInfer sampler compiles kernels with the
 	// system CUDA compiler at first use, which fails on many machines: use
 	// vLLM's built-in sampler instead.
 	cmd.Env = append(os.Environ(), "VLLM_NO_USAGE_STATS=1", "VLLM_USE_FLASHINFER_SAMPLER=0")
+	if cache != "" {
+		cmd.Env = upsertEnv(cmd.Env, "HF_HUB_CACHE="+cache)
+	}
 	if len(offline) > 0 && offline[0] {
 		cmd.Env = append(cmd.Env, "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1")
 	}
@@ -511,8 +528,10 @@ func vllmReasoningParser(model string) string {
 // A package version and launcher do not prove that its Python/GPU environment
 // can run. This bounded probe loads libraries and enumerates devices only.
 // It never loads a model, downloads weights or performs inference.
-func vllmEnvironmentHealth(ctx context.Context) error {
-	if !vllmInstalled() {
+func vllmEnvironmentHealth(ctx context.Context) error { return vllmEnvironmentHealthAt(ctx, vllmDir()) }
+
+func vllmEnvironmentHealthAt(ctx context.Context, dir string) error {
+	if !regularFile(vllmBinAt(dir)) {
 		return errors.New("vLLM launcher is missing")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -524,7 +543,7 @@ func vllmEnvironmentHealth(ctx context.Context) error {
 		script += "assert torch.version.cuda and not torch.version.hip, 'CUDA support is unavailable'; "
 	}
 	script += "print('GPU environment verified')"
-	out, err := hideCmd(exec.CommandContext(ctx, filepath.Join(vllmDir(), "bin", "python"), "-c", script)).CombinedOutput()
+	out, err := hideCmd(exec.CommandContext(ctx, filepath.Join(dir, "bin", "python"), "-c", script)).CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(out))
 		if len(detail) > 2000 {

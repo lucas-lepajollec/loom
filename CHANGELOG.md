@@ -2,10 +2,15 @@
 
 ## [Unreleased]
 
-- **Engines in Discussions** opens guided setup for llama.cpp, vLLM, SGLang
-  and MLX on compatible machines. Choose the host and start a recommended
-  model with a saved connection. Paired Loom Nodes and eligible Linux SSH
-  machines use the existing node installation policy. See [Engines](docs/engines.md).
+- **Engines in Discussions** adds one-click setup for Ollama, KoboldCpp,
+  ik_llama.cpp, TabbyAPI, mistral.rs and Lemonade alongside llama.cpp, vLLM,
+  SGLang and MLX. Pick an installation folder on the target. Loom creates and
+  remembers a child directory per engine. llama.cpp PrismML adds adapted CPU,
+  CUDA and Metal setup for Bonsai, including 27B MTP variants and presets.
+  The selected machine determines the installer, recommended
+  model or manual guide. Connect a detected engine from the same workflow.
+  Paired Nodes and eligible Linux SSH machines use the existing installation
+  policy. See [Engines](docs/engines.md).
 - **Model-aware discussion settings** use GGUF metadata, managed engine
   settings and the selected cloud model's reported parameters. Cloud
   generation settings are saved per discussion and validated before sending.

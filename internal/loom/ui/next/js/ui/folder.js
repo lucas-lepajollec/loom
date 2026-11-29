@@ -8,7 +8,7 @@ import { get } from '../core/api.js';
 
 const join = (root, rel) => (rel && rel !== '.' ? root.replace(/\/+$/, '') + '/' + rel : root);
 
-export function FolderPicker({ start, onPick, onClose }) {
+export function FolderPicker({ start, onPick, onClose, title, listFolders }) {
   const [at, setAt] = useState(null);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
@@ -16,6 +16,13 @@ export function FolderPicker({ start, onPick, onClose }) {
   const load = async path => {
     setErr('');
     try {
+      if (listFolders) {
+        const r = await listFolders(path);
+        if (!r?.ok || !r.path) throw new Error(r?.error || t('ui.folder.dossier_illisible'));
+        setAt({ path: r.path, parent: r.parent !== r.path ? r.parent : '', dirs: (r.folders || []).map(path => ({ path, name: path.split(/[\\/]/).pop() })) });
+        setQ('');
+        return;
+      }
       let abs = path;
       if (!abs) { const local = await get('/api/machines/local').catch(() => null); abs = (local && local.home) || '/'; }
       const probe = await get('/api/files/list?scope=machine&machine=local&path=.');
@@ -32,12 +39,12 @@ export function FolderPicker({ start, onPick, onClose }) {
   useEffect(() => { load(start || ''); }, []);
   const parts = at ? at.path.split('/').filter(Boolean) : [];
   const dirs = ((at && at.dirs) || []).filter(d => !q || d.name.toLowerCase().includes(q.toLowerCase()));
-  return html`<${Modal} wide title="${t("ui.folder.dossier_de_travail")}" onClose=${onClose}
+  return html`<${Modal} wide title=${title || t("ui.folder.dossier_de_travail")} onClose=${onClose}
       foot=${html`<span class="grow muted mono trunc" style="font-size:12px">${at ? at.path : ''}</span><button class="btn" onClick=${onClose}>${t("ui.folder.annuler")}</button><button class="btn primary" disabled=${!at} onClick=${() => onPick(at.path)}>${t("ui.folder.choisir_ce_dossier")}</button>`}>
-    <div class="fp-crumbs">
+    ${!listFolders && html`<div class="fp-crumbs">
       <button class="fp-crumb" onClick=${() => load('/')}>/</button>
       ${parts.map((p, i) => html`<button class="fp-crumb" onClick=${() => load('/' + parts.slice(0, i + 1).join('/'))}>${p}</button>`)}
-    </div>
+    </div>`}
     <label class="search"><${Icon} n="search" /><input placeholder="${t("ui.folder.filtrer")}" aria-label="${t("ui.folder.filtrer_les_dossiers")}" value=${q} onInput=${e => setQ(e.target.value)} /></label>
     ${err && html`<p class="note err">${err}</p>`}
     <div class="fp-list">

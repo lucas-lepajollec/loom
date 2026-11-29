@@ -21,15 +21,17 @@ const (
 )
 
 type engineConnection struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Machine string `json:"machine,omitempty"`
-	URL     string `json:"url"`
-	Kind    string `json:"kind"`
-	Model   string `json:"model"`
-	Version string `json:"version"`
-	KeySet  bool   `json:"key_set"`
-	Active  bool   `json:"active"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Machine     string `json:"machine,omitempty"`
+	URL         string `json:"url"`
+	Kind        string `json:"kind"`
+	Model       string `json:"model"`
+	ServedModel string `json:"served_model,omitempty"`
+	Manual      bool   `json:"manual,omitempty"`
+	Version     string `json:"version"`
+	KeySet      bool   `json:"key_set"`
+	Active      bool   `json:"active"`
 }
 
 type storedEngineConnection struct {
@@ -134,7 +136,7 @@ func writeEngineSelectionLocked(n *engineNode, activate bool, profile *storedEng
 	}
 	previous := currentEngineNodeLocked()
 	var retained *storedEngineConnection
-	if activate && previous != nil && previous.Direct && previous.Managed == "" && connectionID(previous.V1) != remove &&
+	if activate && previous != nil && previous.Direct && previous.Managed == "" && previous.ProfileID == "" && connectionID(previous.V1) != remove &&
 		(profile == nil || profile.ID != connectionID(previous.V1)) {
 		saved, err := engineConnectionsLocked()
 		if err != nil {

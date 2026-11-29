@@ -9,27 +9,78 @@ unchanged.
 ## Install and start on any supported machine
 
 Open **Engines** in Discussions. Choose **This machine**, a paired Loom Node,
-or a saved Linux SSH machine. Loom reads the target OS, architecture, GPU and
-memory before offering guided installers. Keep the default llama.cpp for a
-CPU-only machine, or choose vLLM or SGLang on Linux with supported CUDA/ROCm
-drivers or MLX on Apple Silicon with Python or uv available.
+or a saved Linux SSH machine. Loom probes the target OS, architecture, memory,
+GPU, and available tools. The engine picker shows **Install and start** with
+a recommended model on compatible targets. Other selections show the target's
+prerequisites and a guide.
 
-**Install and start** gets the engine and a public starter model, waits for
-the model to respond, and saves the connection. **Start a discussion** opens
-the selected model. **Local** remains the model library, including the Hub,
-and **Machines** links to Engines with the machine preselected. Existing
+**Install and start** installs the engine and starter model, waits for the
+model to be ready, and saves the connection. **Start a discussion** opens the
+selected model. **Local** remains the model library, including the Hub.
+**Machines** links to Engines with the machine preselected. Existing
 `#/engine`, `#/local/engine` and `#/settings/engine` bookmarks redirect to
 `#/engines`.
 
-The starter uses Qwen2.5 Instruct. Loom grants extra headroom for the app,
-the GPU runtime and context. The guided defaults cap the context at 4,096
-tokens for llama.cpp, vLLM and SGLang unless model settings override it. The
-estimate uses the largest detected GPU on
-that host, system RAM for CPU, and unified memory for Apple Silicon. The
-target still needs free disk, network access to the release and model hosts,
-and working drivers. Existing binaries and completed weights can be reused.
-The guided path installs four engines. The catalog also offers native
-installation instructions and direct links for the other engines below.
+| Engine | Guided targets and starter format |
+| --- | --- |
+| llama.cpp | Linux, macOS, Windows on supported architectures. Qwen2.5 GGUF. |
+| llama.cpp PrismML | Linux, Windows and macOS on supported architectures. PrismML's CUDA, Metal or CPU release, with a pinned CMake fallback. Ternary Bonsai 2.5 27B, or Bonsai 2 9B/4B according to memory. [PrismML releases](https://github.com/PrismML-Eng/llama.cpp/releases/tag/prism-b12128-d7b2896) |
+| ik_llama.cpp | Linux, macOS and Windows with Git, CMake and a C++ compiler. On Windows, run Loom with the MSVC compiler on PATH. The official fork currently has source-only releases. Loom builds a pinned revision with the llama.cpp CMake planner, using a CPU build on Windows. Qwen2.5 GGUF. |
+| vLLM, SGLang | Linux with a supported CUDA or ROCm GPU and Python or uv. Qwen2.5 safetensors. |
+| MLX | Apple Silicon with Python or uv. Qwen2.5 MLX. |
+| Ollama | Linux x86-64/ARM64 with tar and zstd, macOS 14+, and Windows x86-64/ARM64. Qwen2.5 tags with checked manifest digests. [Official Linux installation](https://docs.ollama.com/linux#manual-install) · [Official packages](https://github.com/ollama/ollama/releases/tag/v0.40.19) |
+| KoboldCpp | Linux x86-64 (glibc 2.28+), Windows x86-64, and Apple Silicon. Loom selects a published CUDA, Vulkan, Metal or CPU build. Qwen2.5 GGUF. [Official binaries](https://github.com/LostRuins/koboldcpp/releases/tag/v1.125.1) |
+| TabbyAPI | Linux x86-64, glibc 2.28+, NVIDIA compute capability 8.0+, driver 570+, at least 4 GiB VRAM, Git, and uv or Python 3.12 with venv. Private CUDA 12.8 environment and a Qwen3 EXL3 starter. [TabbyAPI](https://github.com/theroyallab/tabbyAPI) |
+| mistral.rs | Linux x86-64/ARM64 (glibc 2.35+) with CPU or a matching CUDA binary, Windows x86-64 CPU, and Apple Silicon on macOS 15+ with Metal. Qwen2.5 GGUF. [Official binaries](https://github.com/EricLBuehler/mistral.rs/releases/tag/v0.9.5) |
+| Lemonade | Embeddable package on Linux x86-64/ARM64 (glibc 2.39+), Windows x86-64 and Apple Silicon on macOS 15+. Qwen2.5 GGUF via Lemonade's release-pinned llama.cpp backend, using CPU on Linux/Windows and Metal on Mac. [Embeddable Lemonade](https://github.com/lemonade-sdk/lemonade/tree/v2026.48.3/docs/embeddable) |
+
+Choose **Installation folder** to point Loom at an absolute directory on
+that machine. Loom creates a child named after the engine, for example
+`llama.cpp`, `ollama` or `prismml-llama.cpp`. New guided installations use
+`LOOM_HOME/engine-installs` by default. Loom puts portable binaries, managed
+Python environments and guided model downloads beneath the engine's child
+folder. It remembers the chosen base per engine on the target. Existing native
+binaries and Python environments remain available for installations made before
+this workflow. The folder browser works locally and on paired Nodes with the
+files module. SSH machines accept a typed path and validate it on the paired
+Node. Loom rejects paths into system directories, `..` and pre-existing
+engine folders without its ownership marker.
+
+### PrismML and Bonsai
+
+Loom selects a compatible official asset by platform, architecture, CUDA driver
+capability and GPU compute capability. Blackwell SM 120 requires CUDA 12.8 or
+newer. In the absence of a suitable accelerator, the picker shows a CPU warning.
+The 27B recommendation starts at 10 GiB VRAM for NVIDIA, 16 GiB of unified memory
+for Metal, or 12 GiB system RAM for CPU. Loom recommends the official Bonsai 2
+9B or 4B below those thresholds. PrismML shares llama.cpp's native service and
+library, with its own `BIN`. [Backend support](https://github.com/PrismML-Eng/Bonsai-demo/blob/main/BACKEND-SUPPORT.md)
+
+The 27B uses `PTQ1_0` on NVIDIA and CPU, and `PQ2_0` on Metal. The optional MTP
+checkpoint replaces the standard file. Both MTP variants are in the same
+[official GGUF repository](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF).
+The MTP preset uses `--spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0.1`.
+
+Loom saves **Thinking** and **Direct** presets. Both use a 32,768-token context,
+flash attention, Jinja, top-k 20 and explicit min-p 0. GPU variants offload 99
+layers. Thinking uses temperature 1.0 and top-p 0.95. Direct disables reasoning
+and uses temperature 0.7, top-p 0.8 and presence penalty 1.5. The local model
+inspector reads the configured values and the flags the binary reports.
+
+Loom installs the additional runtimes under `LOOM_HOME/engines` with private
+loopback listeners. Ollama uses the official standalone archives and Linux
+manual-install layout. Its upstream `install.sh` manages root-owned paths and
+can restart the system service. Loom starts its own `ollama serve` and pulls
+into its own model store. Ollama and Lemonade preload weights through native
+APIs. Downloads and readiness checks run without sending an inference prompt.
+
+The starter estimate leaves headroom for the app, engine and context. It uses
+GPU memory, system RAM for CPU, and unified memory for Apple Silicon. Guided
+checks also require free disk space, network access to official sources and
+working drivers. The new release recipes verify published SHA-256 digests
+before unpacking. Pinned GGUF and EXL3 weights are checked against published
+hashes. Loom reuses completed installs and model files on retry. TabbyAPI also
+resolves its ordinary Python dependencies within its virtual environment.
 
 A Loom Node runs on Linux. A saved SSH machine must support the existing Node
 installer and its systemd user service. Confirming the action installs and pairs that service
@@ -39,50 +90,46 @@ guided engine API. The main uses the existing machine approval rules for
 node's authenticated listener reaches loopback inference on that machine.
 See [Loom Node](engine-node.md#ssh-migration-api).
 
-The job shows the current phase and download progress where available. Cancel
-stops the guided operations in progress and keeps completed downloads and
-installs for retry. Cancellation during SSH provisioning can leave an installed
-service on the remote machine. On the target, switching to a managed Python
-engine can stop an existing Loom-managed engine before starting the new one.
-The native service transition can finish before the cancellation takes effect.
-The final selection write is atomic.
+The job shows the current phase and progress when the upstream reports bytes.
+Cancellation interrupts the operation and keeps completed downloads and installs.
+Cancellation during SSH provisioning may leave an installed Node service. The
+new headless recipes keep the current connection while preparing the next model.
+Both engines may need memory during the transition. Loom switches the connection
+after the model is ready and stops the previous guided subprocess after the
+switch. The earlier native workflows may stop an active native or managed
+Python process to switch engines. A worker's selection can finish just before
+the main instance loses its authenticated stream. The main saves its selected
+profile atomically after receiving readiness.
 
 ## Find and link an engine
 
-The **Engine catalog** includes hardware compatibility and advanced setup.
-**Scan** checks the standard loopback ports for Ollama, LM Studio, SGLang,
-TabbyAPI, KoboldCpp, Lemonade and exo. exo is discovered on port `52415`.
-Start the server on its host, then use **Link** to confirm its address and
-select a model.
+Select an engine in **Install an engine** to see the guide for the selected
+machine. The guide provides prerequisites, a copiable command and the official
+instructions. Start a model at the default port, then choose **Scan** and
+**Connect running engine** on this machine or a paired Node. On Linux SSH,
+**Connect running engine** confirms pairing a Node that can discover and link
+the server on its loopback address. For custom ports, addresses or API keys,
+use **Link** in the Engine catalog and choose a model.
 
-| Engine | Setup | Common model formats |
-| --- | --- | --- |
-| llama.cpp | Prebuilt, compile, existing binary, or server URL | GGUF |
-| ik_llama.cpp | Build the fork and choose its backend in a preset, or link a server | GGUF and IQ quants |
-| vLLM | Managed Linux environment with CUDA or ROCm, or server URL | Safetensors, AWQ, GPTQ, FP8 |
-| SGLang | Managed Linux environment with CUDA or ROCm, or server URL | Safetensors, FP8, AWQ |
-| MLX | Managed with `mlx-lm` on Apple Silicon, or link a Mac by URL | MLX |
-| Ollama | Guided install or link a running server | GGUF, Modelfile |
-| LM Studio | Guided install or link a running server | GGUF, MLX |
-| Strata | [Desktop or terminal setup](https://github.com/Niko1221/Strata/blob/main/docs/INSTALL.md), then link on port 8080 | GGUF, `.strata` |
-| Basalt | [NVIDIA Blackwell](https://github.com/jesdga95/basalt/blob/main/docs/platforms.md) or [Apple Silicon](https://github.com/goodmai/basalt/blob/main/docs/install.md), then link on port 8080 | `.basalt` on Blackwell, MLX and GGUF on Mac |
-| mistral.rs | [Release binary or source build](https://github.com/EricLBuehler/mistral.rs/blob/master/docs/src/content/docs/reference/installer.md), then link on port 1234 | GGUF, Safetensors with optional ISQ |
-| TabbyAPI | Link by URL | EXL2, EXL3 |
-| KoboldCpp | Link by URL | GGUF |
-| Lemonade | Link by URL | ONNX, GGUF |
-| KTransformers | [Standalone server setup](https://github.com/kvcache-ai/ktransformers/blob/main/doc/en/install.md), then link on port 10002 | GGUF, Safetensors |
-| exo | [macOS app or Linux/macOS source setup](https://github.com/exo-explore/exo), then link on port 52415 | MLX, Safetensors |
-| OpenAI-compatible | Link by URL | Determined by the server |
+| Engine | Guided manual setup |
+| --- | --- |
+| LM Studio | Install [llmster](https://lmstudio.ai/docs/developer/core/headless) or the desktop app. Select a runtime, download and load a model, then start the API on port `1234`. The headless bootstrap and runtime selection are managed by LM Studio. |
+| Strata | Follow the [desktop or terminal setup](https://github.com/Niko1221/Strata/blob/main/docs/INSTALL.md) and run `strata launch`. The launcher selects its own engine assets and compatible model packs. Port `8080`. |
+| Basalt | Choose the [Blackwell build](https://github.com/jesdga95/basalt/blob/main/docs/platforms.md) and a matching `.basalt` pack, or the [Apple Silicon build](https://github.com/goodmai/basalt/blob/main/docs/install.md) and an MLX or GGUF model. Use the documented server command on port `8080`. |
+| KTransformers | Follow the [standalone setup](https://github.com/kvcache-ai/ktransformers/blob/main/doc/en/install.md) for the appropriate Python, CUDA and backend combination. Supply compatible base weights and GGUF files, then run on port `10002`. |
+| exo | Follow the [macOS app or source setup](https://github.com/exo-explore/exo). The source installation requires uv, Node and Rust. Confirm cluster settings and start a model instance from the dashboard. Port `52415`. |
+| OpenAI-compatible | Launch your server and use **Link** with its address and optional key. |
 
-Loom highlights the Basalt Blackwell build when the selected machine reports
-compute capability 12.0 or 12.1. Apple Silicon machines get the MLX installation
-guide. Check the selected upstream guide for driver and OS requirements.
+The catalog also scans standard loopback ports for Ollama, SGLang, TabbyAPI,
+KoboldCpp, mistral.rs, Lemonade and ik_llama.cpp. Engines sharing a port are
+identified by their API responses. The catalog highlights the Basalt Blackwell
+build on hosts that report compute capability 12.0 or 12.1.
 
 **Saved engines** remembers each direct server address and guided machine/model selection.
 Activating a saved link switches inference. Unlinking returns to the machine's
 native engine and keeps the saved profile. Removing the active profile unlinks
-it. Active direct links survive a restart. Loom-owned Python servers run on
-temporary loopback ports for the lifetime of the process.
+it. Active direct links survive a restart. Loom-owned headless and Python servers run on temporary loopback ports for
+the lifetime of the process. Their saved profiles can start them again.
 
 `GET /api/engines/catalog` returns `host`, `engines`, `connections` and
 `active_engine`. `GET /api/engines/connections` returns the saved profiles
@@ -99,14 +146,19 @@ Ollama server via `POST /api/engines/ollama/pull` and `/unload`, with
 LM Studio model rows show reported state, architecture and context length.
 
 GET `/api/engines/deploy/target?machine=<id>` returns the target hardware and
-each guided engine's recommendation or incompatibility code. GET
+each engine's recommendation or guide and reason code. Options can include a remembered `directory`, and the target can return its
+`install_root`. Guide entries can include the default port, detection state and a command. GET
 `/api/engines/deploy` reports the latest job. POST accepts
 `{action:"start",machine:"local",kind:"llama.cpp",model:"…"}`, or
 `{action:"start",connection_id:"…"}` to restore a saved guided selection.
-Omitting the model picks the current hardware recommendation. Cancel with
+Supply an optional absolute `directory` for the installation base. Omitting
+the model picks the current hardware recommendation. Use
+`{action:"link",machine:"local",kind:"lmstudio"}` to save and activate a
+model already serving on a detected engine's default port. Cancel with
 `{action:"cancel",job_id:"…"}`. The control-plane registry owns saved connections
-even when a node provides inference. Managed profiles store a machine ID and
-model. Use `GET /api/engines/connections?scope=main` to list those profiles
+even when a node provides inference. Managed profiles store a machine ID and starter model, with `served_model`
+when the native model ID differs. Detected profiles can be reactivated without
+reinstalling the runtime. Use `GET /api/engines/connections?scope=main` to list those profiles
 while connected to a node. Node credentials remain in the encrypted machine connection.
 
 ## Discussion inspector

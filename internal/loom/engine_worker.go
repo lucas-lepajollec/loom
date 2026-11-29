@@ -328,6 +328,8 @@ func newEngineWorkerMuxModules(token string, terminal *nodeTerminalServer) *http
 		api(path, workerEngineRoute(path, h))
 	})
 	api(nodeDeployPath, handleNodeEngineDeploy)
+	api(nodeDeployDirPath, handleNodeEngineDeploy)
+	api(nodeLinkEnginePath, handleNodeEngineDeploy)
 	registerVoiceRoutes(api, true)
 	api("/api/node/terminal/ws", terminal.ws)
 	api("/api/node/modules", handleNodeModules)
@@ -491,6 +493,7 @@ func serveEngineWorker(addr string) error {
 	// No newWebMux, Brain, MCP prewarm, provider keyring or harness probes/loops.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer stopSelectedGuidedChild()
 	go startConfiguredEngine(ctx)
 	go voiceLifecycle(ctx)
 	terminal := newNodeTerminalServer(defaultNodeTerminalLimit)

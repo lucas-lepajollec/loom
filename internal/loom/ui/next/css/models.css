@@ -716,6 +716,11 @@ p.models-row-meta {
 .engine-deploy-form .field { min-width: 0; margin: 0; }
 .engine-deploy-form .field button { width: 100%; }
 .engine-deploy-summary { min-height: 0; }
+.engine-deploy-folder { align-items: end; }
+.engine-deploy-folder .field { margin: 0; }
+.engine-deploy-folder input { min-width: 0; width: 100%; }
+.engine-deploy-guide .models-row-main { min-width: 0; }
+.engine-deploy-guide .engine-snippet { margin: 4px 0; }
 .engine-deploy-job progress { width: min(100%, 240px); accent-color: var(--accent); }
 .engine-deploy-job .spinner { display: inline-block; margin-right: 4px; }
 .discussion-model-settings .kv { gap: 10px; }

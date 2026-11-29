@@ -37,9 +37,10 @@ import (
 const llamaReleasesAPI = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=15"
 
 type ghAsset struct {
-	Name string `json:"name"`
-	URL  string `json:"browser_download_url"`
-	Size int64  `json:"size"`
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"`
 }
 
 func prebuiltDir() string {
@@ -108,13 +109,15 @@ func prebuiltServerBin() string {
 
 // prebuiltServerBins liste tous les llama-server présents sous le dossier
 // prebuilt, triés par chemin (donc par numéro de build croissant).
-func prebuiltServerBins() []string {
+func prebuiltServerBins() []string { return prebuiltServerBinsAt(prebuiltDir()) }
+
+func prebuiltServerBinsAt(dir string) []string {
 	want := "llama-server"
 	if runtime.GOOS == "windows" {
 		want += ".exe"
 	}
 	var found []string
-	_ = filepath.WalkDir(prebuiltDir(), func(p string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -627,6 +630,22 @@ func downloadWithProgressContext(ctx context.Context, url, dest string, total in
 // extractArchive extrait un .zip ou un .tar.gz dans dir, en refusant toute
 // entrée qui s'échapperait du dossier (zip-slip).
 func extractArchive(path, dir string) error {
+	return extractArchiveContext(context.Background(), path, dir)
+}
+
+type archiveContextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r archiveContextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+func extractArchiveContext(ctx context.Context, path, dir string) error {
 	safe := func(name string) (string, error) {
 		if name == "" || strings.Contains(name, "..") || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\") || filepath.IsAbs(name) {
 			return "", fmt.Errorf("suspicious archive entry: %s", name)
@@ -651,6 +670,9 @@ func extractArchive(path, dir string) error {
 		}
 		defer zr.Close()
 		for _, f := range zr.File {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if strings.Contains(f.Name, "..") {
 				return fmt.Errorf("suspicious archive entry: %s", f.Name)
 			}
@@ -681,7 +703,7 @@ func extractArchive(path, dir string) error {
 				rc.Close()
 				return err
 			}
-			_, err = io.Copy(w, rc)
+			_, err = io.Copy(w, archiveContextReader{ctx, rc})
 			rc.Close()
 			w.Close()
 			if err != nil {
@@ -707,7 +729,7 @@ func extractArchive(path, dir string) error {
 		defer gz.Close()
 		compressed = gz
 	}
-	tr := tar.NewReader(compressed)
+	tr := tar.NewReader(archiveContextReader{ctx, compressed})
 	// Les liens sont appliqués APRÈS coup : leur cible n'est pas forcément déjà
 	// extraite au moment où on croise l'entrée.
 	var links []archiveLink

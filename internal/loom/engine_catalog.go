@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -56,7 +57,10 @@ func engineCatalogEntries() []catalogEntry {
 		{ID: "llama.cpp", Name: "llama.cpp", Category: "managed", Formats: []string{"GGUF"}, Platforms: desktop, Accelerators: llamaGPU,
 			Capabilities: []string{"router", "presets", "vram"}, DefaultPort: 8080, InstallOptions: []string{"prebuilt", "source"}, LinkOptions: []string{"url", "binary"}},
 		{ID: "ik_llama.cpp", Name: "ik_llama.cpp", Category: "managed", Formats: []string{"GGUF", "IQ"}, Platforms: desktop, Accelerators: llamaGPU,
-			Capabilities: []string{"moe", "iq"}, DefaultPort: 8080, InstallOptions: []string{"custom"}, LinkOptions: link, SourceURL: ikBackendURL, CustomName: ikBackendName},
+			Capabilities: []string{"moe", "iq"}, DefaultPort: 8080, InstallOptions: []string{"custom"}, LinkOptions: link, Detect: true, SourceURL: ikBackendURL, CustomName: ikBackendName},
+		{ID: prismEngineKind, Name: "llama.cpp PrismML", Category: "managed", Formats: []string{"GGUF", "PTQ1_0", "PQ2_0"}, Platforms: desktop, Accelerators: []string{"CPU", "CUDA", "Metal"},
+			Capabilities: []string{"router", "presets", "vram"}, DefaultPort: 8080, InstallOptions: []string{"prebuilt", "source"}, LinkOptions: link,
+			InstallGuide: prismRepo + "/releases", SourceURL: prismRepo},
 		{ID: "vllm", Name: "vLLM", Category: "managed", Formats: []string{"Safetensors", "AWQ", "GPTQ", "FP8"}, Platforms: []string{"linux"}, Accelerators: gpu,
 			Capabilities: []string{"paged", "multi_gpu", "prefix_cache", "params"}, DefaultPort: 8000, InstallOptions: []string{"python"}, LinkOptions: link},
 		{ID: "sglang", Name: "SGLang", Category: "managed", Formats: []string{"Safetensors", "FP8", "AWQ"}, Platforms: []string{"linux"}, Accelerators: gpu,
@@ -69,13 +73,13 @@ func engineCatalogEntries() []catalogEntry {
 			Capabilities: []string{"model_metadata"}, DefaultPort: 1234, InstallOptions: []string{"guide"}, LinkOptions: link, Detect: true, InstallGuide: "https://lmstudio.ai/download"},
 		{ID: "strata", Name: "Strata", Category: "runtime", Formats: []string{"GGUF", ".strata"}, Platforms: []string{"linux", "windows", "darwin/arm64"}, Accelerators: []string{"CUDA", "ROCm", "Metal"},
 			Capabilities: []string{"expert_streaming", "speculative", "openai", "anthropic"}, DefaultPort: 8080, InstallOptions: []string{"guide"}, LinkOptions: link,
-			InstallGuide: "https://github.com/Niko1221/Strata/blob/main/docs/INSTALL.md", InstallHint: "strata"},
+			InstallGuide: "https://github.com/Niko1221/Strata/blob/main/docs/INSTALL.md", InstallHint: "strata", Detect: true},
 		{ID: "basalt", Name: "Basalt", Category: "runtime", Formats: []string{".basalt", "MLX"}, Platforms: []string{"linux", "windows", "darwin/arm64"}, Accelerators: []string{"CUDA", "Metal"},
 			Capabilities: []string{"moe", "nvfp4", "vision_offload", "openai", "anthropic"}, DefaultPort: 8080, InstallOptions: []string{"guide"}, LinkOptions: link,
-			InstallGuide: basaltCUDAInstall, InstallHint: "basalt_cuda"},
+			InstallGuide: basaltCUDAInstall, InstallHint: "basalt_cuda", Detect: true},
 		{ID: "mistral.rs", Name: "mistral.rs", Category: "runtime", Formats: []string{"GGUF", "Safetensors", "ISQ"}, Platforms: desktop, Accelerators: []string{"CPU", "CUDA", "Metal"},
 			Capabilities: []string{"paged", "isq", "vision_audio"}, DefaultPort: 1234, InstallOptions: []string{"guide"}, LinkOptions: link,
-			InstallGuide: "https://github.com/EricLBuehler/mistral.rs/blob/master/docs/src/content/docs/reference/installer.md", InstallHint: "mistral.rs"},
+			InstallGuide: "https://github.com/EricLBuehler/mistral.rs/blob/master/docs/src/content/docs/reference/installer.md", InstallHint: "mistral.rs", Detect: true},
 		{ID: "tabbyapi", Name: "TabbyAPI", Category: "server", Formats: []string{"EXL2", "EXL3"}, Platforms: []string{"linux", "windows"}, Accelerators: []string{"CUDA"},
 			Capabilities: []string{"exllama", "multi_gpu"}, DefaultPort: 5000, LinkOptions: link, Detect: true},
 		{ID: "koboldcpp", Name: "KoboldCpp", Category: "server", Formats: []string{"GGUF"}, Platforms: desktop, Accelerators: llamaGPU,
@@ -84,7 +88,7 @@ func engineCatalogEntries() []catalogEntry {
 			Capabilities: []string{"npu"}, DefaultPort: 8000, LinkOptions: link, Detect: true},
 		{ID: "ktransformers", Name: "KTransformers", Category: "server", Formats: []string{"GGUF", "Safetensors"}, Platforms: []string{"linux", "windows"}, Accelerators: []string{"CPU", "CUDA", "ROCm"},
 			Capabilities: []string{"moe", "heterogeneous"}, DefaultPort: 10002, InstallOptions: []string{"guide"}, LinkOptions: link,
-			InstallGuide: "https://github.com/kvcache-ai/ktransformers/blob/main/doc/en/install.md", InstallHint: "ktransformers"},
+			InstallGuide: "https://github.com/kvcache-ai/ktransformers/blob/main/doc/en/install.md", InstallHint: "ktransformers", Detect: true},
 		{ID: "exo", Name: "exo", Category: "server", Formats: []string{"MLX", "Safetensors"}, Platforms: []string{"linux", "darwin/arm64"}, Accelerators: []string{"CPU", "Metal"},
 			Capabilities: []string{"lan_cluster", "model_sharding"}, DefaultPort: 52415, InstallOptions: []string{"guide"}, LinkOptions: link, Detect: true,
 			InstallGuide: "https://github.com/exo-explore/exo", InstallHint: "exo"},
@@ -94,13 +98,14 @@ func engineCatalogEntries() []catalogEntry {
 }
 
 type catalogHost struct {
-	OS           string   `json:"os"`
-	Arch         string   `json:"arch"`
-	Accelerators []string `json:"accelerators"`
-	GPUCount     int      `json:"gpu_count"`
-	VRAMMiB      int      `json:"vram_mib,omitempty"`
-	RAMMiB       int      `json:"ram_mib,omitempty"`
-	BasaltGPU    bool     `json:"-"`
+	OS                                          string   `json:"os"`
+	Arch                                        string   `json:"arch"`
+	Accelerators                                []string `json:"accelerators"`
+	GPUCount                                    int      `json:"gpu_count"`
+	VRAMMiB                                     int      `json:"vram_mib,omitempty"`
+	RAMMiB                                      int      `json:"ram_mib,omitempty"`
+	BasaltGPU                                   bool     `json:"-"`
+	NVIDIACap, NVIDIADriver, Glibc, MacOS, CUDA string   `json:"-"`
 }
 
 func (h catalogHost) supportsLinuxGPU() bool { return h.OS == "linux" && h.primaryGPU() != "" }
@@ -161,6 +166,15 @@ func detectCatalogHostWithRunner(goos, arch string, run gpuCommandRunner) catalo
 	for _, gpu := range nvidia {
 		mem, _ := strconv.Atoi(gpu.MemTotal)
 		h.VRAMMiB = max(h.VRAMMiB, mem)
+		left, _, _ := strings.Cut(gpu.Cap, ".")
+		major, _ := strconv.Atoi(left)
+		if major > 0 && versionAtLeast(gpu.Cap, major, 0) {
+			old, _ := strconv.ParseFloat(h.NVIDIACap, 64)
+			capability, _ := strconv.ParseFloat(gpu.Cap, 64)
+			if capability > old {
+				h.NVIDIACap = gpu.Cap
+			}
+		}
 	}
 	for _, gpu := range append(fallbackNvidia, amd...) {
 		if mem, ok := gpu["total"].(int); ok {
@@ -187,6 +201,9 @@ func ikCatalogBinary() string {
 }
 
 func configuredCatalogEngine(cfg map[string]string) string {
+	if engineInstallKindForBin(cfg["BIN"]) == prismEngineKind {
+		return prismEngineKind
+	}
 	if cfg["BIN"] != "" && samePath(cfg["BIN"], ikCatalogBinary()) {
 		return "ik_llama.cpp"
 	}
@@ -230,7 +247,7 @@ func catalogCompatibility(item *catalogEntry, h catalogHost, hasPython, hasUV, h
 	python := hasPython || hasUV || item.Installed
 	item.Compatible = true
 	switch item.ID {
-	case "llama.cpp", "ik_llama.cpp":
+	case "llama.cpp", "ik_llama.cpp", prismEngineKind:
 		if !slices.Contains(item.Platforms, h.OS) || h.Arch != "amd64" && h.Arch != "arm64" {
 			item.RequirementNote = "platform"
 		}
@@ -268,10 +285,6 @@ func catalogCompatibility(item *catalogEntry, h catalogHost, hasPython, hasUV, h
 		if !slices.Contains(item.Platforms, h.OS) && !slices.Contains(item.Platforms, h.OS+"/"+h.Arch) {
 			item.RequirementNote = "platform"
 		}
-	case "ollama":
-		if h.OS == "linux" {
-			item.InstallCommand = "curl -fsSL https://ollama.com/install.sh | sh"
-		}
 	}
 	item.Compatible = item.RequirementNote == ""
 }
@@ -287,7 +300,7 @@ func probeCatalogServices(ctx context.Context, items []catalogEntry, baseFor fun
 		}
 		wg.Go(func() {
 			base := baseFor(item.DefaultPort)
-			if item.ID == "sglang" || item.ID == "exo" {
+			if item.ID == "sglang" || item.ID == "exo" || item.ID == "ik_llama.cpp" {
 				if info, err := probeDirectEngine(ctx, base, ""); err == nil && info.Kind == item.ID {
 					probes[i] = info
 				}
@@ -318,11 +331,10 @@ func handleEngineCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active := catalogActiveEngine(n)
-	cfg := ReadConfig()
 	ik := ikCatalogBinary()
-	llamaInstalled := (isLlamaServerPath(cfg["BIN"]) && !samePath(cfg["BIN"], ik)) || prebuiltServerBin() != "" || llamaServerBin(llamacppRepoDir()) != ""
+	llamaInstalled := quickLlamaBin() != ""
 	llamaRunning := false
-	if n == nil && (llamaInstalled || ik != "") {
+	if n == nil && (llamaInstalled || ik != "" || active.Kind == prismEngineKind) {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(r.Context(), engineCatalogProbeTimeout)
 			defer cancel()
@@ -338,6 +350,7 @@ func handleEngineCatalog(w http.ResponseWriter, r *http.Request) {
 	hasPython, hasUV, hasPython310 := vllmHasTool("python3"), vllmHasTool("uv"), vllmHasTool("python3.10")
 	for i := range items {
 		item := &items[i]
+		*item = guideCatalogEntry(*item, hardware)
 		switch item.ID {
 		case "llama.cpp":
 			item.Installed = llamaInstalled
@@ -349,6 +362,11 @@ func handleEngineCatalog(w http.ResponseWriter, r *http.Request) {
 			item.Installed, item.Binary = ik != "", ik
 			if llamaJob == "install-custom" {
 				item.Job = llamaJob
+			}
+		case prismEngineKind:
+			item.Installed = installedEngineDir(prismEngineKind) != ""
+			if item.Installed {
+				item.Version = prismTag
 			}
 		case "vllm":
 			item.Installed = vllmInstalled()
