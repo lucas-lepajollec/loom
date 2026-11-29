@@ -59,7 +59,7 @@ func TestPrismBlackwellAndBonsaiVariants(t *testing.T) {
 		t.Fatal(model, variants)
 	}
 	values := prismPresetValues(variants[1], "cuda", true)
-	if values["CTX"] != "32768" || values["NGL"] != "99" || values["MIN_P"] != "0" || !strings.Contains(values["EXTRA_ARGS"], "--spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0.1") {
+	if values["CTX"] != "32768" || values["NP"] != "1" || values["NGL"] != "99" || values["MIN_P"] != "0" || !strings.Contains(values["EXTRA_ARGS"], "--spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 3 --spec-draft-p-min 0.1") {
 		t.Fatal(values)
 	}
 	if direct := prismPresetValues(model, "cpu", false); direct["REASONING"] != "off" || direct["NGL"] != "0" || direct["PRESENCE_PENALTY"] != "1.5" || direct["TEMP"] != "0.7" {

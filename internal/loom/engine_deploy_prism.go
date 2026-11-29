@@ -179,7 +179,9 @@ func installPrism(ctx context.Context, host catalogHost, tools []string, progres
 
 func prismPresetValues(model, backend string, reasoning bool) map[string]string {
 	values := map[string]string{
-		"MODEL": model, "CTX": "32768", "NGL": "99", "REASONING": "on", "TEMP": "1.0", "TOP_P": "0.95", "TOP_K": "20", "MIN_P": "0",
+		// One slot: every parallel slot reserves its own KV cache, and four
+		// 32K slots of a 27B do not fit next to its weights on a 16 GB GPU.
+		"MODEL": model, "CTX": "32768", "NP": "1", "NGL": "99", "REASONING": "on", "TEMP": "1.0", "TOP_P": "0.95", "TOP_K": "20", "MIN_P": "0",
 		"EXTRA_ARGS": "--flash-attn on --jinja",
 	}
 	if backend == "cpu" {
@@ -206,7 +208,7 @@ func rememberPrismPresets(bin, model, backend string, values map[string]string) 
 		if reasoning {
 			suffix, label, options = "-thinking", " · Thinking", values
 		}
-		id := "bonsai-" + connectionID(model)[:12] + suffix + ".env"
+		id := "bonsai-" + connectionID(model)[:12] + suffix
 		if _, err := ReadPreset(id); errors.Is(err, os.ErrNotExist) {
 			options["BIN"] = bin
 			if _, err := SavePreset(id, strings.TrimSuffix(filepath.Base(model), ".gguf")+label, formatEnv(options)); err != nil {
