@@ -210,6 +210,10 @@ func buildPlanFor(force string) buildPlan {
 // different source path can't reconfigure in place, so we wipe it. `clean`
 // forces a from-scratch build regardless.
 func buildLlamacpp(repo string, p buildPlan, clean bool) error {
+	return buildLlamacppWith(repo, p, clean, runBuildStep)
+}
+
+func buildLlamacppWith(repo string, p buildPlan, clean bool, run func(string, string, string, string, string, ...string) error) error {
 	build := filepath.Join(repo, "build")
 
 	if clean || cacheStale(build, repo) || cacheMismatch(build, p) {
@@ -257,7 +261,7 @@ func buildLlamacpp(repo string, p buildPlan, clean bool) error {
 	}
 	cfgArgs = append(cfgArgs, p.flags...)
 	cfgLog := filepath.Join(repo, "configure.log")
-	if err := runBuildStep("cmake configure", repo, env, "cmake", cfgLog, cfgArgs...); err != nil {
+	if err := run("cmake configure", repo, env, "cmake", cfgLog, cfgArgs...); err != nil {
 		hintMissingBuildDep(p, cfgLog)
 		return fmt.Errorf("CMake configuration failed: %w", err)
 	}
@@ -270,14 +274,14 @@ func buildLlamacpp(repo string, p buildPlan, clean bool) error {
 	if strings.HasPrefix(p.gen, "Visual Studio") {
 		buildArgs = append(buildArgs, "--", "/nologo", "/verbosity:minimal")
 	}
-	if err := runBuildStep("cmake build", repo, env, "cmake", filepath.Join(repo, "build.log"), buildArgs...); err != nil {
+	if err := run("cmake build", repo, env, "cmake", filepath.Join(repo, "build.log"), buildArgs...); err != nil {
 		return fmt.Errorf("compilation failed: %w", err)
 	}
 	bin := llamaServerBin(repo)
 	if err := verifyGPUBuild(bin, p.backend); err != nil {
 		if !clean {
 			emitBuildLine(err.Error() + " — retrying with a clean build")
-			return buildLlamacpp(repo, p, true)
+			return buildLlamacppWith(repo, p, true, run)
 		}
 		return err
 	}

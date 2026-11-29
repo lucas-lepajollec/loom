@@ -35,7 +35,12 @@ var (
 	mlx    = &pythonEngine{id: "mlx", label: "MLX"}
 )
 
-func (e *pythonEngine) dir() string    { return filepath.Join(LoomHome(), "engines", e.id) }
+func (e *pythonEngine) dir() string {
+	if dir := installedEngineDir(e.id); dir != "" {
+		return filepath.Join(dir, "venv")
+	}
+	return filepath.Join(LoomHome(), "engines", e.id)
+}
 func (e *pythonEngine) python() string { return filepath.Join(e.dir(), "bin", "python") }
 
 func (e *pythonEngine) installPackage(rocm bool) (requirement, python string) {
@@ -62,14 +67,16 @@ func pythonPackageVersion(dir string, packages ...string) string {
 	return ""
 }
 
-func (e *pythonEngine) version() string {
-	if !regularFile(e.python()) {
+func (e *pythonEngine) version() string { return e.versionAt(e.dir()) }
+
+func (e *pythonEngine) versionAt(dir string) string {
+	if !regularFile(filepath.Join(dir, "bin", "python")) {
 		return ""
 	}
 	if e.id == "mlx" {
-		return pythonPackageVersion(e.dir(), "mlx-lm")
+		return pythonPackageVersion(dir, "mlx-lm")
 	}
-	return pythonPackageVersion(e.dir(), "sglang", "amd-sglang")
+	return pythonPackageVersion(dir, "sglang", "amd-sglang")
 }
 
 func (e *pythonEngine) requirements() string {
@@ -92,7 +99,11 @@ func (e *pythonEngine) appendLog(line string) {
 }
 
 func (e *pythonEngine) install(ctx context.Context, update bool) error {
-	dir := e.dir()
+	return e.installAt(ctx, update, e.dir())
+}
+
+func (e *pythonEngine) installAt(ctx context.Context, update bool, dir string) error {
+	pythonBin := filepath.Join(dir, "bin", "python")
 	if err := requireInstallWritable(dir, filepath.Join(dir, "bin"), filepath.Join(dir, "lib")); err != nil {
 		return err
 	}
@@ -101,7 +112,7 @@ func (e *pythonEngine) install(ctx context.Context, update bool) error {
 	}
 	rocm := e.id == "sglang" && detectCatalogHost().primaryGPU() == "ROCm"
 	pkg, pyVersion := e.installPackage(rocm)
-	create := !update && !regularFile(e.python())
+	create := !update && !regularFile(pythonBin)
 	upgrade := []string{}
 	if update {
 		upgrade = append(upgrade, "--upgrade")
@@ -112,7 +123,7 @@ func (e *pythonEngine) install(ctx context.Context, update bool) error {
 				return err
 			}
 		}
-		args := []string{"pip", "install", "--python", e.python()}
+		args := []string{"pip", "install", "--python", pythonBin}
 		if e.id == "sglang" && !rocm {
 			args = append(args, "--prerelease=allow")
 		}
@@ -130,11 +141,11 @@ func (e *pythonEngine) install(ctx context.Context, update bool) error {
 			}
 		}
 		args := []string{"-m", "pip", "install"}
-		if err := runEngineLogged(ctx, e.appendLog, e.python(), append(append(args, upgrade...), pkg)...); err != nil {
+		if err := runEngineLogged(ctx, e.appendLog, pythonBin, append(append(args, upgrade...), pkg)...); err != nil {
 			return err
 		}
 	}
-	if e.version() == "" {
+	if e.versionAt(dir) == "" {
 		return fmt.Errorf("%s package metadata not found after installation", e.label)
 	}
 	return nil
@@ -180,6 +191,15 @@ func (l *pythonEngineLog) Write(data []byte) (int, error) {
 }
 
 func (e *pythonEngine) start(ctx context.Context, previous *engineNode, model string, values map[string]string, gpus int) error {
+	cache := vllmHFCache()
+	if dir := installedEngineDir(e.id); dir != "" {
+		cache = filepath.Join(dir, "models")
+	}
+	return e.startAt(ctx, previous, model, values, gpus, e.dir(), cache)
+}
+
+func (e *pythonEngine) startAt(ctx context.Context, previous *engineNode, model string, values map[string]string, gpus int, dir, cache string) error {
+	python := filepath.Join(dir, "bin", "python")
 	port, err := freePort()
 	if err != nil {
 		return err
@@ -188,8 +208,8 @@ func (e *pythonEngine) start(ctx context.Context, previous *engineNode, model st
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(e.python(), args...)
-	cmd.Env = append(os.Environ(), "HF_HUB_CACHE="+vllmHFCache(), "PYTHONUNBUFFERED=1", "PATH="+filepath.Dir(e.python())+string(os.PathListSeparator)+lifecycleLocalPath())
+	cmd := exec.Command(python, args...)
+	cmd.Env = append(os.Environ(), "HF_HUB_CACHE="+cache, "PYTHONUNBUFFERED=1", "PATH="+filepath.Dir(python)+string(os.PathListSeparator)+lifecycleLocalPath())
 	log := &pythonEngineLog{engine: e}
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.WaitDelay = time.Second
@@ -437,6 +457,15 @@ func (e *pythonEngine) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func stopManagedDirect(n *engineNode) bool {
+	if n.Child != nil {
+		n.Child.stop()
+		engineNodeMu.Lock()
+		if current := currentEngineNodeLocked(); current != nil && current.Child == n.Child {
+			cacheEngineNodeLocked(nil)
+		}
+		engineNodeMu.Unlock()
+		return true
+	}
 	switch n.Managed {
 	case "sglang":
 		sglang.stop()

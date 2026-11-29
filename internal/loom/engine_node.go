@@ -92,12 +92,15 @@ type engineNode struct {
 	LinkedAt  int64    `json:"linked_at"`      // unix ms
 	// Direct link (engine_direct.go): an inference server used by address,
 	// without Loom on its machine.
-	Managed string `json:"-"` // transient Loom-owned child process
-	Direct  bool   `json:"direct,omitempty"`
-	Kind    string `json:"kind,omitempty"`  // llama.cpp, vllm, openai
-	Model   string `json:"model,omitempty"` // served model used by discussions
-	Ctx     int    `json:"ctx,omitempty"`
-	Router  bool   `json:"router,omitempty"`
+	Managed    string       `json:"-"` // transient Loom-owned child process
+	Starter    string       `json:"-"`
+	InstallDir string       `json:"-"`
+	Child      *guidedChild `json:"-"`
+	Direct     bool         `json:"direct,omitempty"`
+	Kind       string       `json:"kind,omitempty"`  // llama.cpp, vllm, openai
+	Model      string       `json:"model,omitempty"` // served model used by discussions
+	Ctx        int          `json:"ctx,omitempty"`
+	Router     bool         `json:"router,omitempty"`
 }
 
 var (
@@ -159,6 +162,7 @@ func setEngineNodeLocked(n *engineNode) error {
 }
 
 func cacheEngineNodeLocked(n *engineNode) {
+	previous := engineNodeCache
 	engineNodePath, engineNodeRead = dbPath(), true
 	engineNodeCache = nil
 	if n != nil {
@@ -168,6 +172,9 @@ func cacheEngineNodeLocked(n *engineNode) {
 	engineModelsCache.Lock()
 	engineModelsCache.body, engineModelsCache.at = nil, time.Time{}
 	engineModelsCache.Unlock()
+	if previous != nil && previous.Child != nil && (n == nil || previous.Child != n.Child) {
+		go previous.Child.stop()
+	}
 }
 
 func localEngineBase() string { return ownedEngineBase(LLMPort()) }
@@ -269,6 +276,17 @@ func nodeControlRequest(ctx context.Context, method, rawURL, endpoint string, bo
 	if !localNetworkHost(resolvedIP.String()) {
 		return nil, errors.New("node host must be on the local network")
 	}
+	var query string
+	if path, raw, found := strings.Cut(endpoint, "?"); found {
+		if path != "/api/node/folders" {
+			return nil, errors.New("unsupported node control query")
+		}
+		values, err := url.ParseQuery(raw)
+		if err != nil || len(values) != 1 || len(values["path"]) != 1 {
+			return nil, errors.New("invalid node folder query")
+		}
+		endpoint, query = path, values.Encode()
+	}
 	var fixedPath string
 	switch endpoint {
 	case "/api/status":
@@ -279,15 +297,16 @@ func nodeControlRequest(ctx context.Context, method, rawURL, endpoint string, bo
 		fixedPath = "/api/config"
 	case "/api/engine/execution-config":
 		fixedPath = "/api/engine/execution-config"
-	case nodeDeployPath:
-		fixedPath = nodeDeployPath
+	case nodeDeployPath, nodeLinkEnginePath, nodeDeployDirPath, "/api/node/folders":
+		fixedPath = endpoint
 	default:
 		return nil, errors.New("unsupported node control endpoint")
 	}
 	target := url.URL{
-		Scheme: scheme,
-		Host:   net.JoinHostPort(resolvedIP.String(), strconv.Itoa(portNum)),
-		Path:   fixedPath,
+		Scheme:   scheme,
+		Host:     net.JoinHostPort(resolvedIP.String(), strconv.Itoa(portNum)),
+		Path:     fixedPath,
+		RawQuery: query,
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {

@@ -51,7 +51,7 @@ const form = { required: strings, properties: value => value == null || isObject
 const event = { type: '', text: '', error: '', seq: 0, session: optional(session), context: optional(context), state: null, modes: rows, options, files: list(value => typeof value === 'string' || validShape(value, {})), commands: rows, entries: rows, request: optional({ questions: list({ options: rows }), schema: optional(form) }), approval: optional({ options: rows }), tool: optional({ diffs: rows, locations: rows }), provenance: optional({ events: rows }) };
 export const eventShape = value => validShape(value, event) && (value.type !== 'files' || changedFiles(value.files));
 const engineModel = { name: '', size: 0, remote: false, quantization: '', architecture: '', loaded: optional(false), max_context_length: 0 };
-const engineConnection = value => validShape(value, { id: '', name: '', url: '', kind: '', model: '', machine: '', active: false, key_set: false })
+const engineConnection = value => validShape(value, { id: '', name: '', url: '', kind: '', model: '', served_model: '', manual: false, machine: '', active: false, key_set: false })
   && typeof value.id === 'string' && typeof value.url === 'string' && typeof value.kind === 'string';
 const activeEngine = { kind: '', url: '', model: '', connection_id: '', managed: '' };
 const engineEntry = { id: '', name: '', status: '', compatible: false, installed: false, default_port: 0, formats: [''],
@@ -96,8 +96,9 @@ const shapes = {
     engines: [value => validShape(value, engineEntry) && typeof value.id === 'string' && typeof value.name === 'string' && Array.isArray(value.formats)
       && Array.isArray(value.capabilities) && Array.isArray(value.install_options) && Array.isArray(value.link_options)],
     connections: [engineConnection] },
-  '/api/engines/deploy/target': { ok: false, mode: '', host: { os: '', arch: '', accelerators: [''], vram_mib: 0, ram_mib: 0 },
-    options: [value => validShape(value, { model: '', installed: false, reason: '' }) && typeof value.kind === 'string' && typeof value.name === 'string'] },
+  '/api/engines/deploy/target': { ok: false, mode: '', install_root: '', host: { os: '', arch: '', accelerators: [''], vram_mib: 0, ram_mib: 0 },
+    options: [value => validShape(value, { model: '', installed: false, reason: '', directory: '', models: strings, cpu_fallback: false, guide: '', command: '', hint: '', detected: false, port: 0 }) && typeof value.kind === 'string' && typeof value.name === 'string'] },
+  '/api/engines/deploy/folders': { path: '', parent: '', folders: strings },
   '/api/engines/deploy': { ok: false, job: optional(value => validShape(value, { machine: '', kind: '', model: '', detail: '', running: false, percent: 0 })
     && typeof value.id === 'string' && typeof value.phase === 'string') },
   '/api/discussions/model-settings': { ok: false, model: '', context: 0, features: { vision: false, tools: false, reasoning: false },

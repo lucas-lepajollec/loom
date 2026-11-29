@@ -14,7 +14,7 @@ import (
 // with the node credential. Individual installers keep their own reservations.
 var quickEngineMu sync.Mutex
 
-func deployEngineHere(ctx context.Context, kind, model string, progress engineDeployProgress, worker bool) (string, error) {
+func deployEngineHere(ctx context.Context, kind, model, directory string, progress engineDeployProgress, worker bool) (string, error) {
 	if !quickEngineMu.TryLock() {
 		return "", errors.New("busy")
 	}
@@ -29,35 +29,73 @@ func deployEngineHere(ctx context.Context, kind, model string, progress engineDe
 		return "", err
 	}
 	model = option.Model
-	if n := currentEngineNode(); n != nil && n.Managed == kind && n.Model == model {
+	var installDir string
+	if kind == prismEngineKind || directory != "" || engineInstallBase(kind) != "" || !option.Installed {
+		installDir, err = prepareEngineInstallDir(kind, directory)
+		if err != nil {
+			return "", err
+		}
+	}
+	if n := currentEngineNode(); n != nil && n.Managed == kind && n.Model == model && (installDir == "" || samePath(installDir, installedEngineDir(kind))) {
 		if directEngineHealthy(n) {
 			return model, nil
 		}
 	}
 	switch kind {
-	case "llama.cpp":
+	case "llama.cpp", prismEngineKind:
 		previous := currentEngineNode()
-		err = deployLlama(ctx, model, progress)
+		err = deployLlama(ctx, kind, model, installDir, target, progress)
 		if err == nil && worker {
 			err = useNativeEngineOnNode(ctx, previous)
 		}
 	case "vllm":
-		err = deployVLLM(ctx, model, progress)
+		err = deployVLLM(ctx, model, installDir, progress)
 	case "sglang":
-		err = deployPython(ctx, sglang, model, progress)
+		err = deployPython(ctx, sglang, model, installDir, progress)
 	case "mlx":
-		err = deployPython(ctx, mlx, model, progress)
+		err = deployPython(ctx, mlx, model, installDir, progress)
 	}
-	if err == nil && kind != "llama.cpp" {
+	if err == nil && kind != "llama.cpp" && kind != prismEngineKind {
 		if n := currentEngineNode(); n == nil || n.Managed != kind || n.Model != model {
 			err = errors.New("selection_changed")
+		}
+	}
+	if err == nil && installDir != "" {
+		if putStr(bkState, "engine_install_active:"+kind, installDir) != nil {
+			return "", errors.New("save")
 		}
 	}
 	return model, err
 }
 
-func deployLlama(ctx context.Context, model string, progress engineDeployProgress) error {
-	bin := quickLlamaBin()
+func deployLlama(ctx context.Context, kind, model, installDir string, target engineDeployTarget, progress engineDeployProgress) error {
+	var bin, modelPath string
+	var err error
+	backend := ""
+	if kind == prismEngineKind {
+		if reserveLcJob("prebuilt") != nil {
+			return errors.New("busy")
+		}
+		bin, err = installPrism(ctx, target.Host, target.tools, progress)
+		if err != nil {
+			lcFail(errors.New("guided PrismML installation failed or was interrupted"))
+		} else {
+			lcDone("PrismML binaries installed")
+		}
+		finishLcJob()
+		if err != nil || bin == "" {
+			return errors.New("install")
+		}
+		recipe, _ := prismRecipe(target.Host, target.tools)
+		backend = recipe.backend
+	} else if installDir != "" {
+		bin, err = installScopedLlama(ctx, progress)
+		if err != nil {
+			return err
+		}
+	} else {
+		bin = quickLlamaBin()
+	}
 	if bin == "" {
 		progress.phase("installing")
 		if err := reserveLcJob("prebuilt"); err != nil {
@@ -76,7 +114,20 @@ func deployLlama(ctx context.Context, model string, progress engineDeployProgres
 		}
 	}
 	progress.phase("downloading")
-	modelPath, err := deployGGUF(ctx, model, progress)
+	if installDir == "" {
+		modelPath, err = deployGGUF(ctx, model, progress)
+	} else {
+		artifact := guidedGGUF[quickModelSize("llama.cpp", model)]
+		if kind == prismEngineKind {
+			artifact, _ = prismModelArtifact(model)
+		}
+		var dir string
+		dir, err = prepareGuidedModelFiles(ctx, filepath.Join(installDir, "models"), []guidedArtifact{artifact}, progress)
+		modelPath = filepath.Join(dir, artifact.file)
+		if err != nil {
+			err = errors.New("download")
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -89,10 +140,7 @@ func deployLlama(ctx context.Context, model string, progress engineDeployProgres
 	oldModel, oldBin := cfg["MODEL"], cfg["BIN"]
 	oldPreset := getStr(bkState, "active_preset")
 	wasActive := serviceIsActive()
-	n := currentEngineNode()
-	if n != nil && n.Managed != "" {
-		stopManagedDirect(n)
-	}
+	// An existing managed server stays selected until this native model is ready.
 	sameBin := samePath(resolvedEngineBin(), bin)
 	if sameBin && wasActive && sameModelPath(oldModel, modelPath) && deployLlamaReady(ctx, modelPath) {
 		return nil
@@ -104,16 +152,32 @@ func deployLlama(ctx context.Context, model string, progress engineDeployProgres
 			return errors.New("start")
 		}
 		if err := SetConfigKey("BIN", bin); err != nil {
+			if wasActive {
+				_ = localEngine().Load(context.Background(), ModelConfig{})
+			}
 			return errors.New("install")
 		}
 	}
 	clearOAIRuntime()
 	values := nakedLoadEnv(modelPath)
+	if kind == prismEngineKind {
+		for key, value := range prismPresetValues(modelPath, backend, true) {
+			values[key] = value
+		}
+		for key, value := range rememberedNaked(modelPath) {
+			if !isNakedRememberSkip(key) && value != "" {
+				values[key] = value
+			}
+		}
+	}
 	if values["CTX"] == "" {
 		values["CTX"] = "4096"
 	}
 	if err = applyLiveConfig(formatEnv(values), ""); err != nil {
 		_ = SetConfigKey("BIN", oldBin)
+		if wasActive && !sameBin {
+			_ = localEngine().Load(context.Background(), ModelConfig{})
+		}
 		return errors.New("start")
 	}
 	if err := localEngine().Load(ctx, ModelConfig{}); err == nil {
@@ -123,6 +187,12 @@ func deployLlama(ctx context.Context, model string, progress engineDeployProgres
 		defer ticker.Stop()
 		for ctxReady.Err() == nil {
 			if deployLlamaReady(ctxReady, modelPath) {
+				if installDir != "" {
+					rememberGuidedModelDir(installDir)
+				}
+				if kind == prismEngineKind {
+					rememberPrismPresets(bin, modelPath, backend, values)
+				}
 				return nil
 			}
 			select {
@@ -155,7 +225,7 @@ func prepareGuidedPythonStart(ctx context.Context, kind string) error {
 			return err
 		}
 	}
-	if n := currentEngineNode(); n != nil && n.Managed != "" && n.Managed != kind {
+	if n := currentEngineNode(); n != nil && n.Managed != "" && n.Managed != kind && n.Child == nil {
 		stopManagedDirect(n)
 	}
 	return ctx.Err()
@@ -191,7 +261,7 @@ func deployGGUF(ctx context.Context, requested string, progress engineDeployProg
 	if regularFile(dest) {
 		return dest, nil
 	}
-	source := "https://huggingface.co/Qwen/Qwen2.5-" + size + "-Instruct-GGUF/resolve/main/" + model
+	source := guidedGGUF[size].url
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	st := &dlState{Filename: model, URL: source, Dir: filepath.Dir(dest), Parts: 1, StartedAt: time.Now().Unix(), cancel: cancel}
@@ -232,13 +302,17 @@ func deployGGUF(ctx context.Context, requested string, progress engineDeployProg
 	}
 }
 
-func deployVLLM(ctx context.Context, model string, progress engineDeployProgress) error {
-	if !vllmInstalled() {
+func deployVLLM(ctx context.Context, model, installDir string, progress engineDeployProgress) error {
+	dir, cache := scopedEngineEnv(installDir)
+	if dir == "" {
+		dir, cache = vllmDir(), vllmHFCache()
+	}
+	if !regularFile(vllmBinAt(dir)) {
 		if err := vllm.reserve("install", ""); err != nil {
 			return errors.New("busy")
 		}
 		progress.phase("installing")
-		if err := vllm.installOrUpdateContext(ctx, false, false); err != nil {
+		if err := vllm.installOrUpdateAt(ctx, false, false, dir); err != nil {
 			return errors.New("install")
 		}
 	}
@@ -262,7 +336,7 @@ func deployVLLM(ctx context.Context, model string, progress engineDeployProgress
 	err = prepareGuidedPythonStart(startCtx, "vllm")
 	if err == nil {
 		vllm.stop()
-		err = vllm.start(startCtx, model, values, len(liveGPUs()))
+		err = vllm.startAt(startCtx, model, values, len(liveGPUs()), dir, cache)
 	}
 	vllm.mu.Lock()
 	vllm.job, vllm.pendingModel = "", ""
@@ -276,8 +350,12 @@ func deployVLLM(ctx context.Context, model string, progress engineDeployProgress
 	return nil
 }
 
-func deployPython(ctx context.Context, engine *pythonEngine, model string, progress engineDeployProgress) error {
-	if engine.version() == "" {
+func deployPython(ctx context.Context, engine *pythonEngine, model, installDir string, progress engineDeployProgress) error {
+	dir, cache := scopedEngineEnv(installDir)
+	if dir == "" {
+		dir, cache = engine.dir(), vllmHFCache()
+	}
+	if engine.versionAt(dir) == "" {
 		installCtx, err := engine.reserve("install", "")
 		if err != nil {
 			return errors.New("busy")
@@ -285,7 +363,7 @@ func deployPython(ctx context.Context, engine *pythonEngine, model string, progr
 		combined, cancel := context.WithTimeout(installCtx, time.Hour)
 		unregister := context.AfterFunc(ctx, cancel)
 		progress.phase("installing")
-		err = engine.install(combined, false)
+		err = engine.installAt(combined, false, dir)
 		unregister()
 		cancel()
 		engine.complete(err)
@@ -318,7 +396,7 @@ func deployPython(ctx context.Context, engine *pythonEngine, model string, progr
 	err = prepareGuidedPythonStart(combined, engine.id)
 	if err == nil {
 		engine.stopProcess()
-		err = engine.start(combined, currentEngineNode(), model, values, gpus)
+		err = engine.startAt(combined, currentEngineNode(), model, values, gpus, dir, cache)
 	}
 	engine.complete(err)
 	if err != nil {

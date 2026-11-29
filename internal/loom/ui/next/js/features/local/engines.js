@@ -71,7 +71,7 @@ function CatalogManager({ item, onChanged, local }) {
   </div>`;
 }
 
-export function EngineCatalog({ source, remote, deployBusy, activateManaged }) {
+export function EngineCatalog({ source, remote, deployBusy, activateManaged, deployTarget, selectEngine }) {
   const [catalog, setCatalog] = useState(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -115,6 +115,7 @@ export function EngineCatalog({ source, remote, deployBusy, activateManaged }) {
     } finally { setBusy(false); }
   };
   const install = async item => {
+    if (deployTarget?.options.some(o => o.kind === item.id)) { selectEngine(item.id); return; }
     if (item.install_options.includes('guide')) { setDrawer({ item }); return; }
     const [endpoint, body] = item.id === 'llama.cpp' ? ['/api/llamacpp/prebuilt', {}]
       : item.id === 'ik_llama.cpp' ? ['/api/llamacpp/install-custom', { name: item.custom_name, repo: item.source_url }]
@@ -136,7 +137,7 @@ export function EngineCatalog({ source, remote, deployBusy, activateManaged }) {
       else await Promise.allSettled([refreshEngineSelection(), reload()]);
     } finally { setBusy(false); }
   };
-  const installable = item => item.compatible && item.install_options.length > 0;
+  const installable = item => deployTarget?.options.some(o => o.kind === item.id && o.model) || item.compatible && item.install_options.length > 0;
   const query = search.trim().toLowerCase();
   const list = (catalog?.engines || []).filter(item => {
     if (filter === 'installed' && !item.installed && item.status !== 'active') return false;
@@ -176,7 +177,8 @@ export function EngineCatalog({ source, remote, deployBusy, activateManaged }) {
         const linked = catalog.connections.find(p => p.kind === item.id && !p.active && !p.machine);
         const tone = { active: 'green', installed: 'green', detected: 'amber', unsupported: 'red' }[item.status];
         const state = item.status === 'detected' ? t('engines.status.detected', { port: item.default_port }) : engineCopy('status', item.status);
-        const guided = item.install_options.includes('guide');
+        const option = deployTarget?.options.find(o => o.kind === item.id);
+        const guided = option ? !option.model : item.install_options.includes('guide');
         const manage = item.installed || item.status === 'active' || item.link_options.includes('binary') || item.job;
         return html`<article class="models-row engine-catalog-row" key=${item.id}>
           <div class="models-row-main">
@@ -190,7 +192,7 @@ export function EngineCatalog({ source, remote, deployBusy, activateManaged }) {
             ${item.requirement_note && html`<small>${engineCopy('requirement', item.requirement_note)}</small>`}
           </div>
           <div class="models-actions">
-            ${(guided || installable(item)) && !item.installed && !item.job && html`<button class="btn sm primary" disabled=${busy || deployBusy} onClick=${() => install(item)}>
+            ${(option?.model || option?.guide || guided || installable(item)) && !item.installed && !item.job && html`<button class="btn sm primary" disabled=${busy || deployBusy} onClick=${() => install(item)}>
               ${t(guided ? 'engines.install_guide' : 'settings.page.installer')}</button>`}
             ${item.link_options.includes('url') && html`<button class="btn sm" disabled=${busy || deployBusy} onClick=${() => openLink(item)}>${t('settings.page.lier')}</button>`}
             ${linked && html`<button class="btn sm" disabled=${busy || deployBusy} onClick=${() => select('activate', linked.id, linked.scope)}>${t('engines.activate')}</button>`}

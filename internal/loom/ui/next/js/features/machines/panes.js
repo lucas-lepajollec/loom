@@ -83,8 +83,8 @@ export function EnginePage({ route }) {
   return html`<div class="view page models-page"><div class="page-in models-layout models-engine-layout">
     <div class="page-head"><div><h1>${t('engines.title')}</h1></div></div>
     <${EngineDeployment} key=${route.sub + "/" + route.id} initialMachine=${route.sub === 'install' && route.id || 'local'}>
-      ${({ busy, activate }) => html`<${EnginePanels} key=${node?.url || 'local'} node=${node} />
-        <${EngineCatalog} source=${node?.url || 'local'} remote=${!!node && !node.direct} deployBusy=${busy} activateManaged=${activate} />`}
+      ${({ busy, target, selectEngine, activate }) => html`<${EnginePanels} key=${node?.url || 'local'} node=${node} />
+        <${EngineCatalog} source=${node?.url || 'local'} remote=${!!node && !node.direct} deployBusy=${busy} activateManaged=${activate} deployTarget=${target} selectEngine=${selectEngine} />`}
     </${EngineDeployment}>
   </div></div>`;
 }

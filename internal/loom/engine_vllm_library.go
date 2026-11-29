@@ -29,6 +29,9 @@ func vllmHFHome() string {
 }
 
 func vllmHFCache() string {
+	if dir := installedEngineDir("vllm"); dir != "" {
+		return filepath.Join(dir, "models")
+	}
 	if cache := os.Getenv("HF_HUB_CACHE"); cache != "" {
 		return cache
 	}

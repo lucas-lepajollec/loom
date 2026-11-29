@@ -14,7 +14,7 @@ import (
 )
 
 func TestCatalogEntriesAndHostCompatibility(t *testing.T) {
-	wants := map[string]int{"llama.cpp": 8080, "ik_llama.cpp": 8080, "vllm": 8000, "sglang": 30000, "mlx": 8080, "ollama": 11434,
+	wants := map[string]int{"llama.cpp": 8080, "ik_llama.cpp": 8080, prismEngineKind: 8080, "vllm": 8000, "sglang": 30000, "mlx": 8080, "ollama": 11434,
 		"lmstudio": 1234, "tabbyapi": 5000, "koboldcpp": 5001, "lemonade": 8000, "strata": 8080, "basalt": 8080, "mistral.rs": 1234, "ktransformers": 10002, "exo": 52415, "openai": 0}
 	items := engineCatalogEntries()
 	if len(items) != len(wants) {
@@ -129,7 +129,7 @@ func TestCatalogServedByLoomAndNodeWithoutSecrets(t *testing.T) {
 			Connections []engineConnection
 			Active      activeCatalogEngine `json:"active_engine"`
 		}
-		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Engines) != 16 || len(out.Connections) != 1 ||
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Engines) != len(engineCatalogEntries()) || len(out.Connections) != 1 ||
 			out.Active.Kind != "openai" || !out.Connections[0].KeySet || strings.Contains(rec.Body.String(), "secret") {
 			t.Fatalf("catalog = %d %s", rec.Code, rec.Body)
 		}

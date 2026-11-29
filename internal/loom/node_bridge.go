@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"time"
 )
@@ -77,11 +78,16 @@ func nodeMachineJSON(ctx context.Context, m RemoteMachine, method, path string, 
 	if err != nil {
 		return err
 	}
-	base, _, err := cleanNodeURL(access.URL)
-	if err != nil {
-		return err
+	var request *http.Request
+	if path == nodeDeployPath || strings.HasPrefix(path, "/api/node/folders?") {
+		request, err = nodeControlRequest(ctx, method, access.URL, path, body)
+	} else {
+		var base string
+		base, _, err = cleanNodeURL(access.URL)
+		if err == nil {
+			request, err = http.NewRequestWithContext(ctx, method, base+path, body)
+		}
 	}
-	request, err := http.NewRequestWithContext(ctx, method, base+path, body)
 	if err != nil {
 		return err
 	}

@@ -7,19 +7,28 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/lucas-lepajollec/loom/internal/loom/policy"
 )
 
-const nodeDeployPath = "/api/node/engine/deploy"
+const (
+	nodeDeployPath     = "/api/node/engine/deploy"
+	nodeLinkEnginePath = "/api/node/engine/deploy/link"
+	nodeDeployDirPath  = "/api/node/engine/deploy/install"
+)
 
 type engineDeployRequest struct {
 	Action       string `json:"action"`
 	Machine      string `json:"machine"`
 	Kind         string `json:"kind"`
 	Model        string `json:"model"`
+	Directory    string `json:"directory,omitempty"`
 	ConnectionID string `json:"connection_id"`
 	JobID        string `json:"job_id"`
 }
@@ -90,7 +99,7 @@ func handleEngineDeploy(w http.ResponseWriter, r *http.Request) {
 		job.Phase, job.Detail, job.Percent = "cancelling", "", nil
 		engineDeployment.Unlock()
 		sendJSON(w, 200, map[string]any{"ok": true})
-	case "start":
+	case "start", "link":
 		if req.ConnectionID != "" {
 			p, err := findEngineConnection(req.ConnectionID)
 			if err != nil || p.Machine == "" {
@@ -98,11 +107,16 @@ func handleEngineDeploy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			req.Machine, req.Kind, req.Model = p.Machine, p.Kind, p.Model
+			req.Action = "start"
+			if p.Manual {
+				req.Action = "link"
+			}
 		}
 		if req.Machine == "" {
 			req.Machine = "local"
 		}
-		if !quickEngine(req.Kind) || req.Model != "" && quickModelSize(req.Kind, req.Model) == "" {
+		if req.Action == "link" && (guidedManualPort(req.Kind) == 0 || req.Model != "" && req.ConnectionID == "") ||
+			req.Action == "start" && (!quickEngine(req.Kind) || req.Model != "" && quickModelSize(req.Kind, req.Model) == "") {
 			fail(400, "unsupported managed engine or starter model")
 			return
 		}
@@ -112,6 +126,13 @@ func handleEngineDeploy(w http.ResponseWriter, r *http.Request) {
 			m, err = workspaceMachine(req.Machine)
 			if err != nil {
 				fail(404, "machine not found")
+				return
+			}
+		}
+		if req.Directory != "" {
+			windows := m.OS == "windows" || m.ID == "local" && runtime.GOOS == "windows"
+			if !validInstallPath(req.Directory, windows) || req.Action == "link" {
+				fail(400, "directory")
 				return
 			}
 		}
@@ -165,18 +186,36 @@ func runEngineDeployment(ctx context.Context, cancel context.CancelFunc, id stri
 }
 
 func deployAndConnect(ctx context.Context, req engineDeployRequest, m RemoteMachine, progress engineDeployProgress) (string, error) {
-	if err := workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: "node.install", MachineID: m.ID, Fallback: policy.Allow}, false); err != nil {
-		return "", errors.New("policy")
+	manual := req.Action == "link"
+	machineWasPaired := m.User == ""
+	if !manual || !machineWasPaired {
+		if err := workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: "node.install", MachineID: m.ID, Fallback: policy.Allow}, false); err != nil {
+			return "", errors.New("policy")
+		}
 	}
 	previous := currentEngineNode()
 	var n *engineNode
-	var model string
+	var model, served string
 	var err error
 	switch m.ID {
 	case "local":
-		model, err = deployEngineHere(ctx, req.Kind, req.Model, progress, false)
+		if manual {
+			progress.phase("checking")
+			n, err = manualGuidedEngine(ctx, req.Kind, req.Model)
+			if err != nil {
+				return "", err
+			}
+			model = n.Model
+			break
+		}
+		if guidedChildKind(req.Kind) {
+			return deployGuidedHere(ctx, req.Kind, req.Model, req.Directory, progress, func(model string, candidate *engineNode) error {
+				return saveDeployedEngine(ctx, req.Kind, model, candidate.Model, m, previous, candidate, false)
+			})
+		}
+		model, err = deployEngineHere(ctx, req.Kind, req.Model, req.Directory, progress, false)
 		n = currentEngineNode()
-		if err == nil && req.Kind != "llama.cpp" && (n == nil || n.Managed != req.Kind || n.Model != model) {
+		if err == nil && req.Kind != "llama.cpp" && req.Kind != prismEngineKind && (n == nil || n.Managed != req.Kind || n.Model != model) {
 			err = errors.New("selection_changed")
 		}
 	default:
@@ -187,16 +226,26 @@ func deployAndConnect(ctx context.Context, req engineDeployRequest, m RemoteMach
 			return "", errors.New("node_access")
 		}
 		if m.User != "" {
+			if manual && machineWasPaired {
+				if err := workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: "node.install", MachineID: m.ID, Fallback: policy.Allow}, false); err != nil {
+					return "", errors.New("policy")
+				}
+			}
 			progress.phase("checking")
 			target, probeErr := sshQuickTarget(ctx, m)
 			if probeErr != nil {
 				return "", errors.New("ssh_access")
 			}
-			option, optionErr := deployOption(target, req.Kind, req.Model)
-			if optionErr != nil {
-				return "", optionErr
+			if target.Host.OS != "linux" {
+				return "", errors.New("ssh_linux")
 			}
-			req.Model = option.Model
+			if !manual {
+				option, optionErr := deployOption(target, req.Kind, req.Model)
+				if optionErr != nil {
+					return "", optionErr
+				}
+				req.Model = option.Model
+			}
 			m.OS = target.Host.OS
 			progress.phase("pairing")
 			recorder := &deployMigrationResponse{header: make(http.Header)}
@@ -215,7 +264,7 @@ func deployAndConnect(ctx context.Context, req engineDeployRequest, m RemoteMach
 		if accessErr != nil {
 			return "", errors.New("node_access")
 		}
-		model, err = deployEngineOnNode(ctx, access, req, progress)
+		model, served, err = deployEngineOnNode(ctx, access, req, progress)
 		n = access.node
 	}
 	if err != nil {
@@ -225,7 +274,7 @@ func deployAndConnect(ctx context.Context, req engineDeployRequest, m RemoteMach
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	return model, saveDeployedEngine(req.Kind, model, m, previous, n)
+	return model, saveDeployedEngine(ctx, req.Kind, model, served, m, previous, n, manual)
 }
 
 type deployMigrationResponse struct {
@@ -236,28 +285,48 @@ type deployMigrationResponse struct {
 func (r *deployMigrationResponse) Header() http.Header { return r.header }
 func (*deployMigrationResponse) WriteHeader(int)       {}
 
-func saveDeployedEngine(kind, model string, m RemoteMachine, previous, n *engineNode) error {
+func saveDeployedEngine(ctx context.Context, kind, model, served string, m RemoteMachine, previous, n *engineNode, manual bool) error {
+	profileType := "managed:"
+	if manual {
+		profileType = "detected:"
+	}
 	profile := storedEngineConnection{engineConnection: engineConnection{
-		ID: connectionID("managed:" + m.ID + ":" + kind + ":" + model), Kind: kind,
-		Name: m.Name, Model: model, Machine: m.ID,
+		ID: connectionID(profileType + m.ID + ":" + kind + ":" + model), Kind: kind,
+		Name: m.Name, Model: model, Machine: m.ID, Manual: manual,
 	}}
+	if served != model {
+		profile.ServedModel = served
+	}
 	engineNodeMu.Lock()
 	defer engineNodeMu.Unlock()
-	if m.ID != "local" || kind == "llama.cpp" {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if manual || guidedChildKind(kind) || m.ID != "local" || kind == "llama.cpp" || kind == prismEngineKind {
 		current := currentEngineNodeLocked()
-		replacedLocalChild := m.ID == "local" && previous != nil && previous.Managed != "" && current == nil
+		replacedLocalChild := !manual && (kind == "llama.cpp" || kind == prismEngineKind) && m.ID == "local" && previous != nil && previous.Managed != "" && current == nil
 		if current != previous && !replacedLocalChild {
 			return errors.New("selection_changed")
 		}
-		if m.ID == "local" {
+		if m.ID == "local" && !manual && (kind == "llama.cpp" || kind == prismEngineKind) {
 			n = nil
 		}
 	} else if n == nil || currentEngineNodeLocked() != n {
 		return errors.New("selection_changed")
 	}
 	if n != nil {
+		if n.Child != nil {
+			select {
+			case <-n.Child.done:
+				return errors.New("start")
+			default:
+			}
+		}
 		copy := *n
 		copy.ProfileID, copy.Kind, copy.Model = profile.ID, kind, model
+		if served != "" {
+			copy.Model = served
+		}
 		n = &copy
 		if m.ID != "local" {
 			profile.URL, profile.Version, profile.KeySet = n.URL, n.Version, n.APIKey != ""
@@ -269,11 +338,18 @@ func saveDeployedEngine(kind, model string, m RemoteMachine, previous, n *engine
 	return nil
 }
 
-func deployEngineOnNode(ctx context.Context, access nodeBridgeAccess, req engineDeployRequest, progress engineDeployProgress) (string, error) {
-	payload, _ := json.Marshal(engineDeployRequest{Kind: req.Kind, Model: req.Model})
-	request, err := nodeControlRequest(ctx, http.MethodPost, access.URL, nodeDeployPath, bytes.NewReader(payload))
+func deployEngineOnNode(ctx context.Context, access nodeBridgeAccess, req engineDeployRequest, progress engineDeployProgress) (string, string, error) {
+	// Keep the native start request compatible with earlier Loom Nodes.
+	path := nodeDeployPath
+	if req.Action == "link" {
+		path = nodeLinkEnginePath
+	} else if req.Directory != "" {
+		path = nodeDeployDirPath
+	}
+	payload, _ := json.Marshal(engineDeployRequest{Kind: req.Kind, Model: req.Model, Directory: req.Directory})
+	request, err := nodeControlRequest(ctx, http.MethodPost, access.URL, path, bytes.NewReader(payload))
 	if err != nil {
-		return "", errors.New("node_access")
+		return "", "", errors.New("node_access")
 	}
 	request.Header.Set("Authorization", "Bearer "+access.Token)
 	request.Header.Set("Content-Type", "application/json")
@@ -281,33 +357,35 @@ func deployEngineOnNode(ctx context.Context, access nodeBridgeAccess, req engine
 	client.Timeout = 0 // The deployment context bounds the streaming operation.
 	resp, err := client.Do(request)
 	if err != nil {
-		return "", errors.New("node_access")
+		return "", "", errors.New("node_access")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return "", errors.New("node_version")
+		return "", "", errors.New("node_version")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", errors.New("node_access")
+		return "", "", errors.New("node_access")
 	}
 	dec := json.NewDecoder(io.LimitReader(resp.Body, 256<<10))
 	for {
 		var event struct {
 			engineDeployUpdate
-			Model string `json:"model"`
+			Model  string `json:"model"`
+			Served string `json:"served_model"`
 		}
 		if err := dec.Decode(&event); err != nil {
-			return "", errors.New("node_interrupted")
+			return "", "", errors.New("node_interrupted")
 		}
 		switch event.Phase {
 		case "ready":
-			if quickModelSize(req.Kind, event.Model) == "" || req.Model != "" && req.Model != event.Model {
-				return "", errors.New("node_interrupted")
+			if req.Action == "link" && !validDetectedModel(event.Model) || req.Action != "link" && quickModelSize(req.Kind, event.Model) == "" ||
+				req.Model != "" && req.Model != event.Model || event.Served != "" && !validDetectedModel(event.Served) {
+				return "", "", errors.New("node_interrupted")
 			}
-			return event.Model, nil
+			return event.Model, event.Served, nil
 		case "failed":
-			return "", errors.New(engineDeployErrorCode(event.Detail))
-		case "checking", "installing", "downloading", "starting":
+			return "", "", errors.New(engineDeployErrorCode(event.Detail))
+		case "checking", "installing", "downloading", "starting", "connecting":
 			progress(engineDeployUpdate{Phase: event.Phase, Percent: event.Percent})
 		}
 	}
@@ -316,15 +394,16 @@ func deployEngineOnNode(ctx context.Context, access nodeBridgeAccess, req engine
 func engineDeployErrorCode(code string) string {
 	switch code {
 	case "policy", "busy", "platform", "install", "download", "start", "selection_changed",
-		"linux_gpu", "apple_silicon", "python", "rocm_uv", "rocm_python", "memory", "model":
+		"linux_gpu", "apple_silicon", "python", "rocm_uv", "rocm_python", "memory", "model", "save", "detect",
+		"directory", "directory_busy", "ik_tools", "tabby_cuda", "tabby_tools", "ollama_tools", "macos_14", "macos_15", "glibc_228", "glibc_235", "glibc_239":
 		return code
 	}
 	return "node_interrupted"
 }
 
 func handleNodeEngineDeploy(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		sendJSON(w, 200, localQuickTarget("node"))
+	if r.Method == http.MethodGet && r.URL.Path == nodeDeployPath {
+		sendJSON(w, 200, quickTargetWithDetection(r.Context(), "node"))
 		return
 	}
 	if !workspaceMethod(w, r, http.MethodPost) {
@@ -344,17 +423,72 @@ func handleNodeEngineDeploy(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 	}
+	report := engineDeployProgress(func(update engineDeployUpdate) { write(update) })
 	write(engineDeployUpdate{Phase: "checking"})
+	if r.URL.Path == nodeLinkEnginePath {
+		previous := currentEngineNode()
+		n, err := manualGuidedEngine(ctx, req.Kind, req.Model)
+		if err == nil {
+			report.phase("connecting")
+			err = activateGuidedOnNode(ctx, previous, n)
+		}
+		if err != nil {
+			write(engineDeployUpdate{Phase: "failed", Detail: engineDeployErrorCode(err.Error())})
+			return
+		}
+		write(map[string]string{"phase": "ready", "model": n.Model})
+		return
+	}
+	if req.Action != "" && req.Action != "start" || !quickEngine(req.Kind) || req.Directory != "" && r.URL.Path != nodeDeployDirPath {
+		write(engineDeployUpdate{Phase: "failed", Detail: "platform"})
+		return
+	}
 	if err := workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: "node.install", MachineID: "local", Fallback: policy.Allow}, false); err != nil {
 		write(engineDeployUpdate{Phase: "failed", Detail: "policy"})
 		return
 	}
-	model, err := deployEngineHere(ctx, req.Kind, req.Model, func(update engineDeployUpdate) { write(update) }, true)
+	var model, served string
+	var err error
+	if guidedChildKind(req.Kind) {
+		previous := currentEngineNode()
+		model, err = deployGuidedHere(ctx, req.Kind, req.Model, req.Directory, report, func(_ string, n *engineNode) error {
+			served = n.Model
+			return activateGuidedOnNode(ctx, previous, n)
+		})
+	} else {
+		model, err = deployEngineHere(ctx, req.Kind, req.Model, req.Directory, report, true)
+	}
 	if err != nil {
 		write(engineDeployUpdate{Phase: "failed", Detail: engineDeployErrorCode(err.Error())})
 		return
 	}
-	write(map[string]string{"phase": "ready", "model": model})
+	write(map[string]string{"phase": "ready", "model": model, "served_model": served})
+}
+
+func activateGuidedOnNode(ctx context.Context, previous, n *engineNode) error {
+	engineNodeMu.Lock()
+	defer engineNodeMu.Unlock()
+	if ctx.Err() != nil || currentEngineNodeLocked() != previous {
+		return errors.New("selection_changed")
+	}
+	if n.Child != nil {
+		select {
+		case <-n.Child.done:
+			return errors.New("start")
+		default:
+		}
+	}
+	if n == previous {
+		return nil
+	}
+	if setEngineNodeLocked(n) != nil {
+		return errors.New("save")
+	}
+	return nil
+}
+
+func validDetectedModel(model string) bool {
+	return len(model) > 0 && len(model) <= 512 && strings.IndexFunc(model, unicode.IsControl) == -1
 }
 
 func useNativeEngineOnNode(ctx context.Context, previous *engineNode) error {
@@ -382,8 +516,23 @@ func deployOption(target engineDeployTarget, kind, model string) (engineDeployOp
 			return engineDeployOption{}, errors.New(option.Reason)
 		}
 		if model != "" {
-			if quickModelSize(kind, model) == "" {
+			if kind == prismEngineKind {
+				if _, ok := prismModelArtifact(model); !ok {
+					return engineDeployOption{}, errors.New("model")
+				}
+				if !slices.Contains(option.Models, model) {
+					return engineDeployOption{}, errors.New("memory")
+				}
+				option.Model = model
+				return option, nil
+			}
+			sizes := quickModelSizes(kind)
+			i := slices.Index(sizes, quickModelSize(kind, model))
+			if i < 0 {
 				return engineDeployOption{}, errors.New("model")
+			}
+			if guidedChildKind(kind) && i > slices.Index(sizes, quickModelSize(kind, option.Model)) {
+				return engineDeployOption{}, errors.New("memory")
 			}
 			option.Model = model
 		}
