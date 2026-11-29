@@ -106,14 +106,15 @@ func (m *runtimeSessions) saveProvider(p CloudProvider, key string) (CloudProvid
 	if strings.ContainsAny(key, "\r\n") || len(key) > 4096 {
 		return p, errors.New("invalid key")
 	}
-	if p.ID == "" {
+	newProvider := p.ID == ""
+	if newProvider {
 		p.ID = newSessionID()
 	} else {
 		var old CloudProvider
 		if !getStoreJSON(bkProviders, p.ID, &old) {
 			return p, errors.New("provider not found")
 		}
-		p.ContextWindows = old.ContextWindows
+		p.ContextWindows, p.ModelFeatures = old.ContextWindows, old.ModelFeatures
 		if old.Endpoint != p.Endpoint {
 			return p, errors.New("create a new connection to change the destination")
 		}
@@ -129,6 +130,9 @@ func (m *runtimeSessions) saveProvider(p CloudProvider, key string) (CloudProvid
 	credential := m.keys[p.ID]
 	p.Ready = credential != ""
 	m.mu.Unlock()
+	if newProvider && !p.Remember {
+		return p, nil
+	}
 	if err := rememberProviderKey(p.ID, credential, p.Remember); err != nil {
 		p.Remember = false
 		_ = putStoreJSON(bkProviders, p.ID, p)
@@ -324,8 +328,11 @@ func (m *runtimeSessions) startPrepared(id, requestID, text string, prepare func
 	} else if s.RuntimeID == "openai-compatible" {
 		var provider CloudProvider
 		getStoreJSON(bkProviders, s.ProviderID, &provider)
+		if provider.Endpoint != s.Endpoint {
+			provider.ContextWindows, provider.ModelFeatures = nil, nil
+		}
 		provider.ID, provider.Endpoint, provider.Model = s.ProviderID, s.Endpoint, s.Model
-		adapter = cloudRuntimeAdapter{provider: provider, key: key}
+		adapter = cloudRuntimeAdapter{provider: provider, key: key, generation: s.Generation}
 	} else if a, ok := registeredRuntimes.lookup(s.RuntimeID); ok && (a.Descriptor().Kind == "local" || a.Descriptor().Kind == "cloud") {
 		adapter = a
 	} else {

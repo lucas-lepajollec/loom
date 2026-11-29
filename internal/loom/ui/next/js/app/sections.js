@@ -8,12 +8,12 @@ import { usePhone } from '../core/viewport.js';
 import { TabNav } from '../ui/tabnav.js';
 
 export const GROUPS = [
+  { id: 'engines', icon: 'server', mode: 'chat', get label() { return t('engines.title'); }, tabs: [['engines']] },
   { id: 'local', icon: 'chip', mode: 'chat', get label() { return t('chat.picker.local'); }, tabs: [
     ['local', () => t('local.page.bibliotheque')],
     ['local/hub', () => t('local.page.hub')],
     ['voice', () => t('voice.title')],
     ['jarvis'],
-    ['engine', () => t('models.engine.tab')],
   ] },
   { id: 'cloud', icon: 'cloud', mode: 'chat', get label() { return t('app.routes.cloud'); }, tabs: [['cloud', () => t('app.routes.cloud')]] },
   { id: 'agents', icon: 'agent', mode: 'agents', get label() { return t('agents.title'); }, tabs: [['agents', () => t('agents.title')]] },
@@ -37,7 +37,7 @@ export function SectionTabs() {
   const phoneChips = phone && group.id === 'local';
   const here = tabs.some(([id]) => id === exact) ? exact : phoneChips && section === 'jarvis' ? 'voice' : section;
   return html`<${TabNav} id=${group.id} label=${group.label} phoneChips=${phoneChips}
-    tabs=${tabs.map(([id, label]) => ({ href: '#/' + id, label: phoneChips && id === 'engine' ? t('local.page.moteur') : label(), current: id === here }))} />`;
+    tabs=${tabs.map(([id, label]) => ({ href: '#/' + id, label: label(), current: id === here }))} />`;
 }
 
 // Une page de groupe qui accueille un ancien panneau des réglages.

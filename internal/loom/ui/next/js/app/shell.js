@@ -1,12 +1,11 @@
 import { shortVersion } from '../core/version.js';
-import { t, locale } from '../core/i18n.js';
+import { t } from '../core/i18n.js';
 // Coquille : barre latérale avec bascule de mode Discussion / Agents (façon
-// Claude Desktop), recherche + nouvelle session côte à côte, navigation filtrée
-// par mode, sessions séparées et carte moteur réservée au mode Discussion.
+// Claude Desktop), recherche + nouvelle session côte à côte, navigation et sessions filtrées par mode.
 import { html, useStore, useEffect } from '../core/lib.js';
 import { Icon, LoomMark } from '../ui/icons.js';
 import { Seg } from '../ui/controls.js';
-import { app, go, engineState, setWorkspaceMode } from '../core/state.js';
+import { app, go, setWorkspaceMode } from '../core/state.js';
 import { newDiscussion } from '../features/chat/engine.js';
 import { NAV_ITEMS } from './routes.js';
 import { groupOf } from './sections.js';
@@ -15,19 +14,8 @@ import { openPalette } from './palette.js';
 import { Sessions } from './sessions.js';
 import { agents } from '../features/agents/store.js';
 
-const CHAT_ONLY = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engine']);
+const CHAT_ONLY = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines']);
 const AGENT_ONLY = new Set(['agents', 'machines', 'files', 'connections', 'terminals']);
-
-// Pastille du moteur local : état ou modèle chargé, et la mémoire vidéo (mode Discussion uniquement).
-function EngineCard() {
-  const { status, gpus } = useStore(app, s => ({ status: s.status, gpus: s.gpus }));
-  const st = engineState(status), g = (gpus || [])[0];
-  const gb = n => (n / 1024).toLocaleString(locale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-  return html`<button class="engine-card" onClick=${() => go('engine')} aria-label=${t("app.shell.moteur_local") + st.label}>
-    <i class=${'dot ' + st.tone}></i><span>${st.label}</span>
-    <em>${g && g.total ? `${gb(g.used)} / ${gb(g.total)}${t('common.units.gb')}` : 'llama.cpp'}</em>
-  </button>`;
-}
 
 export function useShortcuts(phone) {
   useEffect(() => {
@@ -85,7 +73,6 @@ export function Sidebar() {
     <nav class="nav" key=${mode}>${navItems.map(r => html`<a href=${r.href} aria-current=${isNavActive(r) ? 'page' : undefined}><${Icon} n=${r.nav.icon} /><span>${r.nav.label}</span>${r.id === 'agents' && waiting > 0 && html`<em class="nav-n" title=${t('agents.cc.waiting')}>${waiting}</em>`}</a>`)}</nav>
     <${Sessions} mode=${mode} />
     <div class="side-foot">
-      ${mode === 'chat' && html`<${EngineCard} />`}
       <div class="me">
         <span class="who"><b>${(serverInfo && serverInfo.hostname) || t("app.shell.cette_machine")}</b><small title=${serverInfo && serverInfo.version || ''}>${serverInfo && serverInfo.version ? 'Loom ' + shortVersion(serverInfo.version) + (dev ? ' · ' + t('side.channel_dev') : '') : 'Loom'}</small></span>
         <a class="icon-btn" href="#/settings" aria-label="${t("app.shell.reglages")}" title="${t("app.shell.reglages")}" aria-current=${route.section === 'settings' ? 'page' : undefined}><${Icon} n="gear" /></a>

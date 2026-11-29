@@ -155,6 +155,9 @@ func (p *DiscussionPreview[Capability]) fitWindow() {
 func ContextRevision[Usage, Stats, Capability any](s RuntimeSession[Usage, Stats], c DiscussionContext[Capability]) string {
 	// No credentials, unchosen folder contents, global/local-only prompt or hidden state.
 	tuple := []any{s.ID, s.Title, s.ProjectID, s.RuntimeID, s.ProviderID, s.Endpoint, s.Model, s.ReasoningEffort, s.Workdir, s.AdditionalDirs, s.Permission, s.Mode, s.ConfigOptions, c.MCPServers, s.Messages, c.System, c.Problem, c.Warning}
+	if len(s.Generation) > 0 {
+		tuple = append(tuple, s.Generation)
+	}
 	if c.Extras != "" || c.Snapshot.FrozenRevision != "" {
 		tuple = append(tuple, c.Extras, c.Snapshot.FrozenRevision)
 	}

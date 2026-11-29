@@ -214,7 +214,7 @@ func doctorEngine(ctx context.Context) doctor.Check {
 			if doctorObservationAllowed(ctx) {
 				observeEngineReachability(owner, false)
 			}
-			return doctorCheck("warn", "engine_unreachable", "#/engine")
+			return doctorCheck("warn", "engine_unreachable", "#/engines")
 		}
 		outdatedNode = info.Version != Version
 	}
@@ -235,7 +235,7 @@ func doctorEngine(ctx context.Context) doctor.Check {
 		if doctorObservationAllowed(ctx) {
 			observeEngineReachability(owner, false)
 		}
-		return doctorCheck("warn", "engine_unreachable_or_unloaded", "#/engine")
+		return doctorCheck("warn", "engine_unreachable_or_unloaded", "#/engines")
 	}
 	if doctorObservationAllowed(ctx) {
 		observeEngineReachability(owner, true)
@@ -248,11 +248,11 @@ func doctorEngine(ctx context.Context) doctor.Check {
 		observeCapability(owner, "properties", true, "probe_succeeded")
 		installed, _ := prebuiltVersion()
 		if n == nil && resolvedEngineBin() == prebuiltServerBin() && installed != "" && properties.BuildInfo != "" && !strings.Contains(properties.BuildInfo, strings.TrimPrefix(installed, "b")) {
-			return doctorCheck("warn", "engine_outdated", "#/engine")
+			return doctorCheck("warn", "engine_outdated", "#/engines")
 		}
 	}
 	if outdatedNode {
-		return doctorCheck("warn", "engine_outdated", "#/engine")
+		return doctorCheck("warn", "engine_outdated", "#/engines")
 	}
 	return doctorCheck("ok", "engine_reachable", "")
 }

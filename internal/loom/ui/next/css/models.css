@@ -702,3 +702,34 @@ p.models-row-meta {
 .engine-form-check {
   margin-block: 8px;
 }
+
+.models-engine-layout > .page-head {
+  margin: 24px 0 0;
+}
+
+.engine-deploy-form {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr) auto;
+  align-items: end;
+}
+.engine-deploy-form h2 { margin: 0; font-size: 15px; }
+.engine-deploy-form .field { min-width: 0; margin: 0; }
+.engine-deploy-form .field button { width: 100%; }
+.engine-deploy-summary { min-height: 0; }
+.engine-deploy-job progress { width: min(100%, 240px); accent-color: var(--accent); }
+.engine-deploy-job .spinner { display: inline-block; margin-right: 4px; }
+.discussion-model-settings .kv { gap: 10px; }
+.discussion-model-settings .prow-l span { white-space: normal; }
+
+@media (max-width: 1100px) {
+  .engine-deploy-form { grid-template-columns: 1fr 1fr; }
+  .engine-deploy-form .models-row-main { grid-column: 1 / -1; }
+}
+
+@media (max-width: 760px) {
+  .models-engine-layout > .page-head { margin-top: 12px; }
+  .engine-deploy-form { grid-template-columns: 1fr 1fr; }
+  .engine-deploy-action { grid-column: 1 / -1; }
+  .engine-deploy-action button { width: 100%; }
+  .engine-deploy-job { flex-wrap: wrap; }
+}

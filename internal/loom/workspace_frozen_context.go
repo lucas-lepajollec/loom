@@ -16,6 +16,9 @@ import (
 func frozenContextRevision(s RuntimeSession) string {
 	// Upgrade old class-based snapshots once; subsequent file edits stay frozen.
 	tuple := []any{"discussion-instructions-v2", s.ID, s.ProjectID, s.Instructions, s.RuntimeID, s.ProviderID, s.Endpoint, s.Model, s.ReasoningEffort, s.Workdir, s.AdditionalDirs, s.Permission, s.FilesystemPolicy, s.MCPServers, s.ContinuedFrom, len(s.Compactions), discussion.PortableRevision(s.FrozenSnapshot, s.PortableMessages)}
+	if len(s.Generation) > 0 {
+		tuple = append(tuple, s.Generation)
+	}
 	if p, ok := getProject(s.ProjectID); ok {
 		// Project configuration is static; working state lives in Brain memory.
 		if p.Continuity != nil {

@@ -20,7 +20,8 @@ import fr from '../../../internal/loom/ui/next/js/i18n/fr.js';
 const dictionary = process.env.CRAWL_LANG === 'fr' ? fr : en;
 
 const binary = resolve(process.argv[2] || 'bin/loom');
-const port = await new Promise((ok, reject) => { const s = net.createServer().on('error', reject).listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); }).catch(e => { console.error('UI route crawl cannot start the isolated server: ' + e.message); process.exit(1); });
+const requestedPort = Number(process.env.CRAWL_PORT || 0);
+const port = await new Promise((ok, reject) => { const s = net.createServer().on('error', reject).listen(requestedPort, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); }).catch(e => { console.error('UI route crawl cannot start the isolated server: ' + e.message); process.exit(1); });
 const dir = mkdtempSync(join(tmpdir(), 'loom-ui-routes-'));
 for (const d of ['home', 'data']) mkdirSync(join(dir, d));
 const env = { ...process.env, HOME: join(dir, 'home'), XDG_CONFIG_HOME: join(dir, 'home/.config'), XDG_DATA_HOME: join(dir, 'home/.local/share'), LOOM_HOME: join(dir, 'data'), LOOM_WEB_HOST: '127.0.0.1' };
@@ -49,7 +50,7 @@ try {
   await fetch(base + 'api/prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ onboarded: '1', lang: process.env.CRAWL_LANG || 'en' }) });
   const ws = await (await fetch(base + 'api/workspace')).json();
   const runtimes = (ws.runtimes || []).map(r => r.id);
-  let routes = ['sessions', 'inbox', 'more', 'more/jarvis', 'chat', 'models', 'cloud', 'local', 'engine', 'workspaces', 'terminals', 'local/hub', 'voice', 'jarvis',
+  let routes = ['sessions', 'inbox', 'more', 'more/jarvis', 'chat', 'models', 'cloud', 'local', 'engines', 'engines/install/' + remote.id, 'engine', 'local/engine', 'settings/engine', 'workspaces', 'terminals', 'local/hub', 'voice', 'jarvis',
     'machines', 'machines/local', 'machines/' + remote.id, 'machines/workspaces', 'machines/terminals', 'machines/environment',
     'files', 'usage', 'quotas', 'market', 'agents', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections',
     'settings', 'settings/general', 'settings/internet', 'settings/startup', 'settings/notifications', 'settings/policy', 'settings/doctor', 'settings/security', 'settings/about'];
@@ -186,6 +187,10 @@ try {
       }
       // Let the access shell and onboarding preference identify this
       // isolated installation. Domain APIs are faulted independently.
+      if (scenario === 'phone-layout' && u.pathname === '/api/engines/deploy/target' && u.searchParams.get('machine') === remote.id) {
+        return route.fulfill({ json: { ok: true, mode: 'node', host: { os: 'linux', arch: 'amd64', accelerators: ['CPU', 'CUDA'], vram_mib: 8192 },
+          options: [{ kind: 'llama.cpp', name: 'llama.cpp', installed: false, model: 'qwen2.5-3b-instruct-q4_k_m.gguf' }] } });
+      }
       if (scenario === 'phone-layout' && !u.pathname.startsWith('/api/auth/') && u.pathname !== '/api/prefs') return fixturePhone(route);
       const boot = u.pathname.startsWith('/api/auth/') || u.pathname === '/api/prefs';
       const engineOnly = /^\/api\/(models|presets|preset|status|vram|ram|server|llamacpp|hub|backends|config|catalog|paths|naked|llama-flags|engines|engine\/(params|service|keys|auto-update)|model-caps)(\/|$)/.test(u.pathname);
@@ -307,7 +312,22 @@ try {
         await page.locator('.models-row button.btn.sm', { hasText: /^(Connecter|Connect)$/ }).first().click(); await page.locator('.dialog').waitFor();
         await inspect(page, errors, label + ' provider dialog'); await page.locator('.dialog-head .icon-btn').click();
       }
-      if (scenario === 'phone-layout' && r === 'engine') {
+      if (['engine', 'local/engine', 'settings/engine'].includes(r) && new URL(page.url()).hash !== '#/engines') {
+        throw new Error('Old engine route did not redirect to #/engines');
+      }
+      if (r === 'engines' && form === 'desktop') {
+        const links = await page.locator('.side .nav a').evaluateAll(rows => rows.map(row => row.getAttribute('href')));
+        if (links.slice(0, 4).join(',') !== '#/engines,#/local,#/cloud,#/quotas') throw new Error('Incorrect discussion navigation order');
+      }
+      if (scenario === 'phone-layout' && r === 'engines/install/' + remote.id) {
+        await page.locator('.engine-deploy').getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
+      }
+      if (scenario === 'phone-layout' && r === 'engines') {
+        const setup = page.locator('.engine-deploy');
+        await setup.getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-1.5b-instruct-q4_k_m.gguf')).waitFor();
+        await setup.getByRole('button', { name: dictionary['engines.deploy.machine'], exact: true }).click();
+        await page.getByRole('option', { name: new RegExp(remote.name) }).click();
+        await setup.getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
         const catalog = page.locator('.engine-catalog');
         await catalog.locator('.engine-catalog-row').nth(8).waitFor();
         await catalog.getByRole('button', { name: dictionary['engines.filter.installed'], exact: true }).click();
@@ -346,7 +366,8 @@ try {
       if (phone && scenario === 'phone-layout' && r === 'local') {
         const chips = page.locator('.phone-section-tabs a');
         await chips.last().waitFor();
-        if (await chips.count() !== 4 || await chips.first().getAttribute('aria-current') !== 'page') throw new Error('Missing model sections');
+        const links = await chips.evaluateAll(rows => rows.map(row => row.getAttribute('href')));
+        if (links.join(',') !== '#/local,#/local/hub,#/voice' || await chips.first().getAttribute('aria-current') !== 'page') throw new Error('Incorrect Local tabs');
         await page.getByRole('tab', { name: 'SGLang', exact: true }).click();
         await page.getByText('Qwen/Qwen3-8B', { exact: false }).last().waitFor();
         await inspect(page, errors, label + ' SGLang library');

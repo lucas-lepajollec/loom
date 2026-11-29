@@ -74,6 +74,9 @@ func runEngineLogged(ctx context.Context, log func(string), name string, args ..
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = append(os.Environ(), "PATH="+lifecycleLocalPath())
+	ownedProcessGroup(cmd)
+	cmd.Cancel = func() error { killOwnedProcessGroup(cmd); return nil }
+	cmd.WaitDelay = time.Second
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -125,8 +128,12 @@ func vllmROCm() bool {
 func (v *vllmState) install() { _ = v.installOrUpdate(false) }
 
 func (v *vllmState) installOrUpdate(update bool) error {
+	return v.installOrUpdateContext(context.Background(), update, true)
+}
+
+func (v *vllmState) installOrUpdateContext(parent context.Context, update, authorize bool) error {
 	defer func() { v.mu.Lock(); v.job = ""; v.mu.Unlock() }()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Minute)
 	defer cancel()
 	subject := "node.install"
 	if update {
@@ -134,7 +141,7 @@ func (v *vllmState) installOrUpdate(update bool) error {
 	}
 	dir := vllmDir()
 	err := requireInstallWritable(dir, filepath.Join(dir, "bin"), filepath.Join(dir, "lib"))
-	if err == nil {
+	if err == nil && authorize {
 		err = workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: subject, MachineID: "local", Fallback: policy.Allow}, false)
 	}
 	if err == nil {

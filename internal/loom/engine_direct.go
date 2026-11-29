@@ -35,16 +35,33 @@ type directModel struct {
 }
 
 type directModelList struct {
-	Data []struct {
-		ID            string          `json:"id"`
-		OwnedBy       string          `json:"owned_by"`
-		MaxModelLen   int             `json:"max_model_len"`
-		ModelType     string          `json:"model_type"`
-		MLX           json.RawMessage `json:"mlx"`
-		ContextLength int             `json:"context_length"`
-		Meta          json.RawMessage `json:"meta"`
-		Status        json.RawMessage `json:"status"`
-	} `json:"data"`
+	Data []directModelWire `json:"data"`
+}
+
+type directModelWire struct {
+	ID            string          `json:"id"`
+	OwnedBy       string          `json:"owned_by"`
+	MaxModelLen   int             `json:"max_model_len"`
+	ModelType     string          `json:"model_type"`
+	MLX           json.RawMessage `json:"mlx"`
+	ContextLength int             `json:"context_length"`
+	MaxContext    int             `json:"max_context_length"`
+	Meta          json.RawMessage `json:"meta"`
+	Status        json.RawMessage `json:"status"`
+	catalogModelWire
+}
+
+func (m directModelWire) contextLimit() int {
+	if limit := cmp.Or(m.MaxModelLen, m.ContextLength, m.MaxContext); limit > 0 {
+		return limit
+	}
+	var meta struct {
+		Context int `json:"n_ctx"`
+	}
+	if json.Unmarshal(m.Meta, &meta) == nil {
+		return max(0, meta.Context)
+	}
+	return 0
 }
 
 func directGET(ctx context.Context, base, path, key string, out any) (int, error) {
@@ -258,15 +275,7 @@ func probeDirectEngine(ctx context.Context, base, key string) (directEngine, err
 			continue
 		}
 		e.Models = append(e.Models, m.ID)
-		modelContext := cmp.Or(m.MaxModelLen, m.ContextLength)
-		if modelContext == 0 && len(m.Meta) > 0 {
-			var meta struct {
-				Context int `json:"n_ctx"`
-			}
-			if json.Unmarshal(m.Meta, &meta) == nil {
-				modelContext = meta.Context
-			}
-		}
+		modelContext := m.contextLimit()
 		e.Details[m.ID] = directModel{MaxContext: modelContext}
 		if len(e.Models) == 1 {
 			e.Ctx = modelContext

@@ -135,6 +135,8 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	}
 	api("/api/events", handleDomainEvents)
 	registerEngineControlRoutes(api)
+	api("/api/engines/deploy", handleEngineDeploy)
+	api("/api/engines/deploy/target", handleEngineDeployTarget)
 	mux.HandleFunc("/v1/", serveLinkedEngineInference)
 	registerVoiceRoutes(api, false)
 	registerJarvisRoutes(api)
@@ -159,6 +161,7 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	api("/api/discussion/events", handleDiscussionEvents)
 	api("/api/runtime/sessions", handleRuntimeSessions)
 	api("/api/runtime/sessions/select", handleRuntimeSessionSelect)
+	api("/api/discussions/model-settings", handleDiscussionModelSettings)
 	api("/api/runtime/sessions/local", handleRuntimeSessionLocal)
 	api("/api/runtime/sessions/configure", handleRuntimeSessionConfigure)
 	api("/api/runtime/sessions/preview", handleRuntimeSessionPreview)

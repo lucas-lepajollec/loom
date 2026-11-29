@@ -15,24 +15,24 @@ import (
 )
 
 func cloudModels(ctx context.Context, endpoint, key string, client *http.Client) ([]string, error) {
-	models, _, err := cloudModelCatalog(ctx, endpoint, key, client)
+	models, _, _, err := cloudModelCatalog(ctx, endpoint, key, client)
 	return models, err
 }
 
-func cloudModelCatalog(ctx context.Context, endpoint, key string, client *http.Client) ([]string, map[string]int, error) {
+func cloudModelCatalog(ctx context.Context, endpoint, key string, client *http.Client) ([]string, map[string]int, map[string]catalogModelFeatures, error) {
 	endpoint, err := validateCloudEndpoint(endpoint)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	key = strings.TrimSpace(key)
 	if key == "" || len(key) > 4096 || strings.ContainsAny(key, "\r\n") {
-		return nil, nil, errors.New("enter a valid API key")
+		return nil, nil, nil, errors.New("enter a valid API key")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/models", nil)
 	if err != nil {
-		return nil, nil, errors.New("invalid destination")
+		return nil, nil, nil, errors.New("invalid destination")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "application/json")
@@ -43,16 +43,16 @@ func cloudModelCatalog(ctx context.Context, endpoint, key string, client *http.C
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, nil, errors.New("catalog unreachable or timed out")
+		return nil, nil, nil, errors.New("catalog unreachable or timed out")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("catalog rejected (HTTP %d); check the key and URL, or enter models manually", resp.StatusCode)
+		return nil, nil, nil, fmt.Errorf("catalog rejected (HTTP %d); check the key and URL, or enter models manually", resp.StatusCode)
 	}
 	const limit = 3 << 20
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(b) > limit {
-		return nil, nil, errors.New("catalog too large or interrupted")
+		return nil, nil, nil, errors.New("catalog too large or interrupted")
 	}
 	var catalog struct {
 		Data []struct {
@@ -60,16 +60,18 @@ func cloudModelCatalog(ctx context.Context, endpoint, key string, client *http.C
 			ContextWindow json.RawMessage `json:"context_window"`
 			ContextLength json.RawMessage `json:"context_length"`
 			TopProvider   json.RawMessage `json:"top_provider"`
+			catalogModelWire
 		} `json:"data"`
 	}
 	if json.Unmarshal(b, &catalog) != nil || catalog.Data == nil {
-		return nil, nil, errors.New("incompatible catalog: data[].id list expected")
+		return nil, nil, nil, errors.New("incompatible catalog: data[].id list expected")
 	}
 	if len(catalog.Data) > 2048 {
-		return nil, nil, errors.New("catalog too large (maximum 2048 entries)")
+		return nil, nil, nil, errors.New("catalog too large (maximum 2048 entries)")
 	}
 	models := []string{}
 	windows := map[string]int{}
+	features := map[string]catalogModelFeatures{}
 	seen := map[string]bool{}
 	for _, item := range catalog.Data {
 		id := strings.TrimSpace(item.ID)
@@ -84,13 +86,16 @@ func cloudModelCatalog(ctx context.Context, endpoint, key string, client *http.C
 		if window > 0 {
 			windows[id] = window
 		}
+		if featuresForModel := item.catalogModelWire.features(); featuresForModel.Known {
+			features[id] = featuresForModel
+		}
 		if !seen[id] {
 			models = append(models, id)
 			seen[id] = true
 		}
 	}
 	sort.Strings(models)
-	return models, windows, nil
+	return models, windows, features, nil
 }
 
 func catalogContext(raw json.RawMessage) int {
@@ -132,7 +137,7 @@ func handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Endpoint = p.Endpoint
 	}
-	models, windows, err := cloudModelCatalog(r.Context(), req.Endpoint, req.Key, nil)
+	models, windows, features, err := cloudModelCatalog(r.Context(), req.Endpoint, req.Key, nil)
 	if err != nil {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -141,7 +146,7 @@ func handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		workspaceSessions.providerMu.Lock()
 		var p CloudProvider
 		if getStoreJSON(bkProviders, req.ID, &p) && p.Endpoint == req.Endpoint {
-			p.ContextWindows = windows
+			p.ContextWindows, p.ModelFeatures = windows, features
 			err = putStoreJSON(bkProviders, p.ID, p)
 		}
 		workspaceSessions.providerMu.Unlock()

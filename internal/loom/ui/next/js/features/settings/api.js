@@ -186,7 +186,7 @@ export function ApiSettings({ compact = false, server, children }) {
           ${d && !remote && !d.exposed && html`<small class="muted">${t('api.local_only')}</small>`}</${Line}>`}
       <${Line} label=${t('api.network')} tip=${t('api.network_tip')}>${network || html`<span class="state">…</span>`}</${Line}>
       ${d && !remote && d.exposed && d.firewall === 'ferme' && html`<${Line} label=${t('settings.page.pare_feu')}><span class="state">${d.hint || t('api.firewall', { port: d.port })}</span></${Line}>`}
-      ${!running && !remote && html`<div class="api-warn"><${Icon} n="alert" /><span>${t('api.stopped')}</span><a class="btn sm" href="#/engine">${t('api.open_engine')}</a></div>`}
+      ${!running && !remote && html`<div class="api-warn"><${Icon} n="alert" /><span>${t('api.stopped')}</span><a class="btn sm" href="#/engines">${t('api.open_engine')}</a></div>`}
     </${Group}>
 
     <${Group} title=${t('api.app_title')}>

@@ -28,7 +28,7 @@ This embeds the web UI (`internal/loom/ui/next`, no build step) and outputs the 
 ./bin/loom web 2510
 ```
 
-Access the UI at `http://127.0.0.1:2510`. Use the first-run guide to install or link an engine, or use cloud providers. Settings › Engines manages engines; `./bin/loom edit` can configure `BIN` for an existing `llama-server`. Read the [architecture principles](docs/architecture-principles.md) before runtime changes.
+Access the UI at `http://127.0.0.1:2510`. Use the first-run guide to install or link an engine, or use cloud providers. Engines in the Discussions sidebar manages engines; `./bin/loom edit` can configure `BIN` for an existing `llama-server`. Read the [architecture principles](docs/architecture-principles.md) before runtime changes.
 
 ### Test uncommitted changes from a phone
 

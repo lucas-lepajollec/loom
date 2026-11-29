@@ -327,6 +327,7 @@ func newEngineWorkerMuxModules(token string, terminal *nodeTerminalServer) *http
 	registerEngineControlRoutes(func(path string, h http.HandlerFunc) {
 		api(path, workerEngineRoute(path, h))
 	})
+	api(nodeDeployPath, handleNodeEngineDeploy)
 	registerVoiceRoutes(api, true)
 	api("/api/node/terminal/ws", terminal.ws)
 	api("/api/node/modules", handleNodeModules)

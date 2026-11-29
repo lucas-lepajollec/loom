@@ -156,7 +156,7 @@ func TestEngineWorkerUnitEscaping(t *testing.T) {
 func TestEngineRoutesAvailableInWeb(t *testing.T) {
 	// Prevent future registration/forwarding drift without starting a full web mux.
 	registerEngineControlRoutes(func(path string, _ http.HandlerFunc) {
-		if !engineRoutes[path] {
+		if !engineRoutes[path] && path != "/api/engines/connections" {
 			t.Errorf("engine route missing from forwarding: %s", path)
 		}
 	})

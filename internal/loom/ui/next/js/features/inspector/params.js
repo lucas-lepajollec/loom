@@ -9,6 +9,8 @@ import { DropdownButton, Seg, Switch, Slider, Tip, Menu } from '../../ui/control
 import { confirm, prompt, toast } from '../../ui/dialog.js';
 import { get, post } from '../../core/api.js';
 import { app, refreshStatus, refreshLibrary } from '../../core/state.js';
+import { chat } from '../chat/engine.js';
+import { ModelSettings } from './model-settings.js';
 import { Config, fromMap } from './config.js';
 
 const fmtK = n => { n = +n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n); };
@@ -47,35 +49,51 @@ export async function liveSource(opts = {}) {
 }
 
 // A draft preserves unset memory settings so llama.cpp can fit them at load.
-export async function draftSource(model) {
+export async function draftSource(model, opts = {}) {
   const [d, rem] = await Promise.all([
-    get('/api/naked/defaults?model=' + encodeURIComponent(model)),
-    get('/api/naked/remember?model=' + encodeURIComponent(model)).catch(() => ({})),
+    get('/api/naked/defaults?model=' + encodeURIComponent(model), opts),
+    get('/api/naked/remember?model=' + encodeURIComponent(model), opts).catch(() => ({})),
   ]);
   // The remember endpoint returns the merged loading configuration.
   return { live: false, mode: 'model', model, presetId: '', presetName: '', base: rem?.remembered && rem.content ? rem.content : (d && d.content) || '', remembered: !!rem?.remembered };
 }
 
+const sameModel = (a, b) => !!a && !!b && (a === b || (!String(a).includes('/') || !String(b).includes('/')) && baseName(a) === baseName(b));
+
 export function LocalParams() {
-  const status = useStore(app, s => s.status);
-  const [src, setSrc] = useState(null);
-  const [error, setError] = useState('');
+  const { status, node, presets } = useStore(app, a => ({ status: a.status, node: a.engineNode, presets: a.presets }));
+  const { pending, model } = useStore(chat, c => ({ pending: c.localTarget, model: c.session?.model }));
+  const target = pending?.path || pending?.model || model || status?.model || '';
+  const preset = pending?.presetIndex ? presets[pending.presetIndex - 1] : null;
+  const direct = node?.direct || status?.engine_direct;
+  const engine = direct ? node?.direct && node.kind || status?.engine_kind : status?.engine_kind;
+  const managed = node?.managed || status?.engine_managed;
+  const key = JSON.stringify([node?.url, node?.v1, engine, direct, target, preset?.id, status?.preset_id, status?.model, status?.boot]);
+  const [state, setState] = useState(null);
   const [retry, setRetry] = useState(0);
-  const node = useStore(app, s => s.engineNode?.url || s.engineNode?.v1 || 'local');
-  const key = status && (status.model + '|' + status.preset_id + '|' + (status.boot || ''));
   useEffect(() => {
-    const controller = new AbortController();
-    setSrc(null); setError('');
-    if (!status?.engine_direct) liveSource({ signal: controller.signal, timeout: 10000 })
-      .then(source => { if (!controller.signal.aborted) setSrc(source); })
-      .catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    if (direct || !status) return;
+    const controller = new AbortController(), opts = { signal: controller.signal, timeout: 10000 };
+    const read = async () => {
+      if (preset && preset.id !== status.preset_id) {
+        const result = await get('/api/preset?id=' + encodeURIComponent(preset.id), opts);
+        return { live: false, mode: 'preset', model: preset.model, presetId: preset.id, presetName: preset.name, presetIndex: pending.presetIndex, base: result.content || '' };
+      }
+      if (target && !sameModel(target, status.model)) return draftSource(target, opts);
+      return liveSource(opts);
+    };
+    read().then(src => { if (!controller.signal.aborted) setState({ key, src }); })
+      .catch(e => { if (!controller.signal.aborted) setState({ key, error: e.message }); });
     return () => controller.abort();
-  }, [key, node, status?.engine_direct, retry]);
-  if (status && status.engine_direct) return html`<div class="insp-empty anim-rise"><${Icon} n="server" /><h3>${baseName(status.model_name || '')}</h3><p>${t("inspector.params.servi_par")} ${status.engine_kind === 'vllm' ? 'vLLM' : status.engine_kind} ${t("inspector.params.sur")} ${status.hostname}${t("inspector.params.lie_directement_ses_parametres_contexte_couches_gpu_se_reglent_su")}</p><a class="btn sm" href="#/engine">${t("inspector.params.emplacement_du_moteur")}</a></div>`;
-  if (error) return html`<div class="insp-body"><p class="note err" role="alert">${error}</p><button class="btn" onClick=${() => setRetry(n => n + 1)}>${t('access.retry')}</button></div>`;
+  }, [key, retry, !!status]);
+  if (direct && target) return html`<div class="insp-body"><div class="insp-model"><b>${baseName(target)}</b><span>${engine}</span></div>
+    <${ModelSettings} key=${key} model=${target} context=${target === status?.model ? status.ctx : 0} kind=${engine} managed=${managed} /></div>`;
+  const result = state?.key === key ? state : null;
+  if (result?.error) return html`<div class="insp-body"><p class="note err" role="alert">${result.error}</p><button class="btn" onClick=${() => { setState(null); setRetry(n => n + 1); }}>${t('access.retry')}</button></div>`;
+  const src = result?.src;
+  if (direct || src?.mode === 'empty') return html`<div class="insp-empty anim-rise"><${Icon} n="chip" /><h3>${t("inspector.params.aucun_modele_charge")}</h3><p>${t("inspector.params.choisis_un_modele_ou_un_preset_en_haut_de_la_discussion_pour_regl")}</p></div>`;
   if (!src) return html`<div class="insp-body"><div class="skeleton" style="height:78px"></div><div class="skeleton" style="height:30px;margin-top:16px"></div></div>`;
-  if (src.mode === 'empty') return html`<div class="insp-empty anim-rise"><${Icon} n="chip" /><h3>${t("inspector.params.aucun_modele_charge")}</h3><p>${t("inspector.params.choisis_un_modele_ou_un_preset_en_haut_de_la_discussion_pour_regl")}</p></div>`;
-  return html`<${ParamsEditor} src=${src} onSaved=${base => setSrc({ ...src, base })} />`;
+  return html`<${ParamsEditor} key=${key} src=${src} onSaved=${base => setState({ key, src: { ...src, base } })} />`;
 }
 
 export function ParamsEditor({ src, onSaved, onLoaded }) {
@@ -111,23 +129,23 @@ export function ParamsEditor({ src, onSaved, onLoaded }) {
   }, [cfg.text, src.model]);
   const edit = fn => { const c = cfg.clone(); fn(c); setCfg(c); };
   const dirty = cfg.text.trim() !== base.trim();
-  const native = caps.native_ctx || 8192, layers = Math.max(1, caps.n_layers || 80);
+  const native = caps.native_ctx || 0, layers = Math.max(1, caps.n_layers || 80);
   const ctx = cfg.get('CTX');
   const status = useStore(app, s => s.status);
   const observed = src.live && status?.model === src.model ? status.ctx_effective : null;
   const fitSupported = specs.some(p => p.id === 'fit' && p.supported);
   const autoFit = fitSupported && /^on$/i.test(cfg.arg('--fit') || cfg.get('FIT'));
   const nglRaw = cfg.get('NGL'), ngl = !nglRaw || nglRaw === '999' ? layers : +nglRaw;
-  const thinks = !!caps.thinks || !!cfg.get('REASONING');
+  const thinks = !!caps.thinks;
   const reasonOn = /^(off|none|false|0)$/i.test(cfg.get('REASONING')) ? false : /^(on|1|true|auto|deepseek)$/i.test(cfg.get('REASONING')) ? true : !!caps.thinks;
   const efforts = [['', caps.effort_default ? t("inspector.params.defaut") + caps.effort_default + ')' : t("inspector.params.defaut_2")], ...(caps.effort || []).map(e => [e, e])];
-  const vision = !!(caps.mmproj && caps.mmproj.length) || !!cfg.get('MMPROJ');
+  const vision = !!cfg.get('MMPROJ') || !!caps.vision && !!caps.mmproj?.length;
   const visionOn = !cfg.has('--no-mmproj') && (!!cfg.get('MMPROJ') || !!(caps.mmproj && caps.mmproj.length));
 
   // Data chooses rows/order/copy/choices. Only model-dependent behavior stays
   // here; generic native flags use the same Config path as Expert.
   const nativeFlag = p => ({ ...p, kind: p.native_kind || p.kind });
-  const visible = p => p.available && (!p.when || (p.when === 'thinks' ? thinks
+  const visible = p => p.available && (p.control !== 'context' || native > 0) && (!p.when || (p.when === 'thinks' ? thinks
     : p.when === 'effort' ? thinks && reasonOn && efforts.length > 1 : p.when === 'vision' ? vision : false));
   const control = raw => {
     const p = { ...raw, label: tSource(raw.label), placeholder: tSource(raw.placeholder) };
@@ -159,7 +177,8 @@ export function ParamsEditor({ src, onSaved, onLoaded }) {
   const essentials = rows(specs.filter(p => p.tier === 'essential' && visible(p)));
   const advanced = rows(specs.filter(p => p.tier === 'advanced' && visible(p)));
   const q = filter.trim().toLowerCase();
-  const expertFlags = specs.filter(p => p.tier === 'expert' && p.available && (!q || (p.id + ' ' + tSource(p.tip)).toLowerCase().includes(q)));
+  const expertFlags = specs.filter(p => p.tier === 'expert' && p.available &&
+    (!/reasoning|thinking/.test(p.id) || thinks) && (!/mmproj|image(?:-|$)/.test(p.id) || vision) && (!q || (p.id + ' ' + tSource(p.tip)).toLowerCase().includes(q)));
   const expert = html`<label class="search sm"><${Icon} n="search" /><input placeholder="${t("inspector.params.filtrer_les_drapeaux_llama_cpp")}" value=${filter} onInput=${e => setFilter(e.target.value)} /></label>
     ${rows(expertFlags.slice(0, 120))}
     ${expertFlags.length > 120 && html`<p class="note">${t("inspector.params.affine_le_filtre_pour_voir_les")} ${expertFlags.length - 120} ${t("inspector.params.autres_drapeaux")}</p>`}`;
@@ -211,6 +230,8 @@ export function ParamsEditor({ src, onSaved, onLoaded }) {
         <span>${src.mode === 'preset' ? t("inspector.params.preset_model") + baseName(src.model) : !src.live ? t("inspector.params.pas_charge") : src.remembered ? t("inspector.params.modele_reglages_memorises") : t("inspector.params.modele_reglages_automatiques")}</span></div>
         <button class="btn sm dd" title="${t("inspector.params.enregistrer_ces_reglages_sous_un_nom")}" onClick=${newPreset}>${t("inspector.params.preset")}<${Icon} n="plus" /></button></div>
       <${VramCard} est=${est} note=${!cfg.get('CTX') ? (autoFit ? t("inspector.params.estimation_au_contexte_natif_llama_cpp_ajustera_les_valeurs_non_f") : t("inspector.params.ajustement_automatique_indisponible_ou_desactive_le_contexte_nati")) : ''} />
+      ${caps.tools && specs.some(p => p.id === 'jinja' && p.available) && !cfg.has('--no-jinja') && html`
+        <div class="kv"><span>${t('inspector.model_settings.tools')}</span><span>${t('inspector.model_settings.template')}</span></div>`}
       <${Seg} value=${tier} onChange=${localT => { setTier(localT); localStorage.setItem('loom.next.tier', localT); }} label="${t("inspector.params.niveau")}" options=${[{ value: 'essential', label: t("inspector.params.essentiel") }, { value: 'advanced', label: t("inspector.params.avance") }, { value: 'expert', label: t("inspector.params.expert") }]} />
       <div class="prows" key=${tier}>${tier === 'essential' ? essentials : tier === 'advanced' ? advanced : expert}</div>
     </div>

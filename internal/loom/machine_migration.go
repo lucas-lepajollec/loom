@@ -87,6 +87,10 @@ func handleMachineNodeMigrate(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 200, map[string]any{"ok": true, "phase": phase})
 		return
 	}
+	migrateMachineNode(w, r, m, false)
+}
+
+func migrateMachineNode(w http.ResponseWriter, r *http.Request, m RemoteMachine, quiet bool) {
 	if m.User == "" {
 		sendJSON(w, 409, map[string]any{"ok": false, "error": "machine is already using Loom Node"})
 		return
@@ -113,6 +117,9 @@ func handleMachineNodeMigrate(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	out, err := runNodeMigrationSSH(ctx, m, key)
 	if err != nil {
+		if quiet {
+			err = fmt.Errorf("SSH installation failed; check access, systemd and the node installer")
+		}
 		sendJSON(w, 502, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}

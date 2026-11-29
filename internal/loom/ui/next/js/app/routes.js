@@ -50,7 +50,7 @@ export const ROUTES = [
   { id: 'machines', page: lazyPage(() => import('../features/machines/page.js').then(m => m.MachinesPage)) },
   { id: 'files', page: lazyPage(() => import('../features/files/page.js').then(m => m.FilesPage)) },
   { id: 'connections', page: lazyPage(() => import('../features/connections/page.js').then(m => m.ConnectionsPage)) },
-  { id: 'engine', page: lazyPage(() => import('../features/machines/panes.js').then(m => m.EnginePage)) },
+  { id: 'engines', page: lazyPage(() => import('../features/machines/panes.js').then(m => m.EnginePage)) },
   { id: 'workspaces', page: lazyPage(() => import('../features/machines/panes.js').then(m => m.WorkspacesPage)) },
   { id: 'settings', page: lazyPage(() => import('../features/settings/page.js').then(m => m.SettingsPage)) },
 ];

@@ -20,7 +20,7 @@ export const ownsVllm = (node, state) => node?.direct && node.kind === 'vllm'
 
 // Réglages enregistrés pour un modèle : le catalogue vient du serveur, les
 // valeurs vides laissent vLLM choisir.
-function Params({ model, onClose, onStart, kind }) {
+export function PythonParams({ model, onClose, onStart, kind, basicOnly = false }) {
   const [d, setD] = useState(null);
   const [v, setV] = useState({});
   const [more, setMore] = useState(false);
@@ -53,10 +53,10 @@ function Params({ model, onClose, onStart, kind }) {
   const row = p => html`<div class=${cls('prow', p.dangerous && 'danger')} key=${p.id}><div class="prow-l"><span>${tSource(p.label)}</span>${p.tip && html`<${Tip} text=${tSource(p.tip)} />`}${p.dangerous && html`<span class="tag red">${t('vllm.params.danger')}</span>`}</div><div class="prow-c">${control(p)}</div></div>`;
   const specs = d ? (d.params || []).filter(p => p.available !== false) : [];
   return html`<${Modal} wide title=${t('vllm.params.title')} sub=${model} onClose=${onClose}
-      foot=${html`<button class="btn" onClick=${() => setV({})}>${t('vllm.params.reset')}</button><span class="grow"></span><button class="btn" disabled=${saving || !d} onClick=${() => save(false)}>${t('vllm.params.save')}</button><button class="btn primary" disabled=${saving || !d} onClick=${() => save(true)}>${t('vllm.params.save_start')}</button>`}>
+      foot=${html`<button class="btn" onClick=${() => setV(basicOnly ? Object.fromEntries(Object.entries(v).filter(([key]) => !specs.some(p => p.key === key && p.tier === 'essential'))) : {})}>${t('vllm.params.reset')}</button><span class="grow"></span><button class="btn" disabled=${saving || !d} onClick=${() => save(false)}>${t('vllm.params.save')}</button><button class="btn primary" disabled=${saving || !d} onClick=${() => save(true)}>${t('vllm.params.save_start')}</button>`}>
     ${!d ? html`<div class="skeleton" style="height:160px"></div>` : html`
       <div class="vl-params">${specs.filter(p => p.tier === 'essential').map(row)}</div>
-      <button class="btn sm" onClick=${() => setMore(!more)}><${Icon} n=${more ? 'chevron' : 'right'} />${t('vllm.params.advanced')}</button>
+      ${!basicOnly && html`<button class="btn sm" onClick=${() => setMore(!more)}><${Icon} n=${more ? 'chevron' : 'right'} />${t('vllm.params.advanced')}</button>`}
       ${more && html`<div class="vl-params">${specs.filter(p => p.tier !== 'essential').map(row)}</div>`}
       <p class="note">${kind === 'sglang' ? t('engines.sglang.params_note') : t('vllm.params.note')}</p>`}
   </${Modal}>`;
@@ -273,7 +273,7 @@ export function VllmLibrary({ v, onHub, enginePicker, phone, defaultModel }) {
     </details>`}
     ${v.cache && html`<p class="models-row-meta">${t('vllm.lib.cache')} <code class="mono">${v.cache.replace(/^\/home\/[^/]+/, '~')}</code></p>`}
     ${phone && html`<a class="btn models-phone-download" href="#/local/hub">${t('local.page.telecharger_un_modele')}</a>`}
-    ${params && html`<${Params} kind=${v.kind} model=${params} onClose=${() => setParams(null)} onStart=${v.start} />`}`;
+    ${params && html`<${PythonParams} kind=${v.kind} model=${params} onClose=${() => setParams(null)} onStart=${v.start} />`}`;
 }
 
 // Local › Hub (vLLM) : recherche sur Hugging Face avec estimation de VRAM.

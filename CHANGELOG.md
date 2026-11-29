@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Engines in Discussions** opens guided setup for llama.cpp, vLLM, SGLang
+  and MLX on compatible machines. Choose the host and start a recommended
+  model with a saved connection. Paired Loom Nodes and eligible Linux SSH
+  machines use the existing node installation policy. See [Engines](docs/engines.md).
+- **Model-aware discussion settings** use GGUF metadata, managed engine
+  settings and the selected cloud model's reported parameters. Cloud
+  generation settings are saved per discussion and validated before sending.
 - **Previews follow the session**. The Preview bar ranks every file, edited
   file, local app and agent suggestion by its latest mention, keeps the ten
   most recent and moves the rest to a searchable history. Pills can be closed

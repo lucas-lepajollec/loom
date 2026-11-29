@@ -14,6 +14,8 @@ import { chat, open } from '../chat/engine.js';
 import { currentExec } from '../chat/picker.js';
 import { openTerminalWith } from '../terminals/page.js';
 import { LocalParams } from './params.js';
+import { ModelSettings } from './model-settings.js';
+import { executionKey } from '../chat/execution.js';
 import { panelState, DEFAULT_PANEL_WIDTH, clampPanelWidth, setLivePanelWidth, savePanelWidth } from '../agents/panel-state.js';
 
 import { PreviewTab } from '../previews/tab.js';
@@ -60,12 +62,15 @@ function lastTurn(s) { return s && (s.turns || []).at(-1); }
 function CloudPanel() {
   const s = useStore(chat, c => c.session);
   const ws = useStore(app, a => a.workspace);
+  const busy = useStore(chat, c => c.busy);
   if (!s) return null;
-  const p = ((ws && ws.providers) || []).find(x => x.id === s.provider_id);
+  const p = (ws?.providers || []).find(x => x.id === s.provider_id && x.endpoint === s.endpoint);
+  const features = p?.model_features?.[s.model];
+  const catalog = JSON.stringify([features, p?.context_windows?.[s.model]]);
   const localT = lastTurn(s), u = localT && localT.usage;
   return html`<div class="insp-body">
     <div class="insp-model"><b>${baseName(s.model)}</b><span>${s.provider_name}</span></div>
-    <p class="note insp-hint"><${Icon} n="globe" />${t('search.cloud_where')}<${Tip} text=${t('search.cloud_tip')} /></p>
+    ${p && (!features?.tools_known || features.tools) && html`<p class="note insp-hint"><${Icon} n="globe" />${t('search.cloud_where')}<${Tip} text=${t('search.cloud_tip')} /></p>`}
     <div class="card pad-sm">
       <${KV} k=${t('cloud.page.fournisseur')}>${s.provider_name}</${KV}>
       <${KV} k=${t('settings.page.cle')}>${p && p.ready ? html`<span class="tag green">${t("inspector.inspector.en_memoire")}</span>` : html`<span class="tag amber">${t("inspector.inspector.a_reconnecter")}</span>`}</${KV}>
@@ -77,7 +82,7 @@ function CloudPanel() {
         : html`<p class="note">${t("inspector.inspector.le_fournisseur_n_a_pas_communique_de_decompte")}</p>`}
       ${localT && localT.duration_seconds > 0 && html`<${KV} k=${t('bench.page.duree')}>${fmtSecs(localT.duration_seconds)}</${KV}>`}
     </div>
-    <p class="note">${t("inspector.inspector.texte_seulement_les_fichiers_outils_et_la_memoire_privee_ne_sont")}</p>
+    <${ModelSettings} key=${JSON.stringify([s.id, s.provider_id, s.endpoint, s.model])} session=${s} busy=${busy} catalog=${catalog} />
     <a class="btn" href="#/cloud">${t("inspector.inspector.gerer_les_fournisseurs")}</a>
   </div>`;
 }
@@ -85,7 +90,7 @@ function CloudPanel() {
 export function Inspector({ open, onClose, phone }) {
   useStore(app, a => a.status && a.status.model);
   // currentExec() dépend de la discussion et du registre des runtimes (chargé après).
-  useStore(chat, c => (c.mode || '') + ':' + ((c.session && c.session.runtime_id) || ''));
+  useStore(chat, executionKey);
   useStore(app, a => a.workspace && a.workspace.runtimes);
   const width = useStore(panelState, p => p.width);
   const dragRef = useRef(null);
@@ -97,7 +102,7 @@ export function Inspector({ open, onClose, phone }) {
   const settings = exec.kind === 'local' ? html`<${LocalParams} />` : exec.kind === 'cloud' ? html`<${CloudPanel} />` : html`<p class="note">${t('runtime.retired')}</p>`;
   const content = html`<div class="up-discussion-tabs"><${Seg} value=${preview ? 'preview' : 'settings'} label=${t('agents.insp.tabs')}
     options=${[{ value: 'settings', label: title }, { value: 'preview', label: t('agents.insp.preview') }]} onChange=${v => showPreview(v === 'preview')} /></div>
-    ${preview && open ? html`<${DiscussionPreview} key=${sid} onClose=${() => showPreview(false)} />` : settings}`;
+    ${!open ? null : preview ? html`<${DiscussionPreview} key=${sid} onClose=${() => showPreview(false)} />` : settings}`;
   if (phone) return open ? html`<${Modal} title=${title} onClose=${onClose} class="chat-inspector-sheet" focusField=${false}>${content}</${Modal}>` : null;
   const onResizeDown = e => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;

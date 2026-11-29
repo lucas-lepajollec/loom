@@ -73,11 +73,13 @@ export function PhoneDrawerMenu({ route, count }) {
     ['inbox', 'inbox', t('mobile.inbox'), sec === 'inbox', count],
     ['files', 'folder', t('files.title'), sec === 'files', 0],
     ['machines', 'server', t('settings.machines.machines'), sec === 'machines' || sec === 'terminals', 0],
-    ['quotas', 'chart', t('mobile.usage'), ['quotas', 'usage', 'market'].includes(sec), 0],
   ];
-  const secondary = [
-    ['local', 'chip', t('chat.picker.local'), ['local', 'voice', 'jarvis', 'engine'].includes(sec)],
+  const discussions = [
+    ['local', 'chip', t('chat.picker.local'), ['local', 'voice', 'jarvis'].includes(sec)],
     ['cloud', 'cloud', t('app.routes.cloud'), sec === 'cloud'],
+    ['quotas', 'chart', t('app.groups.activity'), ['quotas', 'usage', 'market'].includes(sec)],
+  ];
+  const settings = [
     ['agents', 'agent', t('agents.title'), sec === 'agents'],
     ['connections', 'plug', t('agents.links.title'), sec === 'connections'],
     ['settings', 'gear', t('app.palette.reglages'), sec === 'settings'],
@@ -91,12 +93,17 @@ export function PhoneDrawerMenu({ route, count }) {
         <button type="button" class="icon-btn" aria-label=${t('ui.dialog.fermer')} onClick=${closePhoneDrawer}><${Icon} n="close" /></button>
       </header>
       <div class="phone-drawer-body">
-        <a class="phone-drawer-engine" href="#/engine" onClick=${closePhoneDrawer}>
-          <i class=${cls('dot', tone)}></i>
-          <span><b>${engLabel}</b>${engSub && html`<small class="trunc">${engSub}</small>`}</span>
-          <${Icon} n="right" />
-        </a>
         <nav class="phone-drawer-nav" aria-label=${t('app.shell.navigation')}>
+          <a class="phone-drawer-engine" href="#/engines" aria-current=${sec === 'engines' ? 'page' : undefined} onClick=${closePhoneDrawer}>
+            <i class=${cls('dot', tone)}></i>
+            <span><b>${t('engines.title')}</b><small class="trunc">${[engLabel, engSub].filter(Boolean).join(' · ')}</small></span>
+            <${Icon} n="right" />
+          </a>
+          <div class="phone-drawer-group">
+            ${discussions.map(([href, icon, label, active]) => html`<a key=${href} class="phone-drawer-item" href=${'#/' + href} aria-current=${active ? 'page' : undefined} onClick=${closePhoneDrawer}>
+              <${Icon} n=${icon} /><span>${label}</span></a>`)}
+          </div>
+          <hr />
           <div class="phone-drawer-group">
             ${primary.map(([href, icon, label, active, badge]) => html`<a key=${href} class="phone-drawer-item" href=${'#/' + href} aria-current=${active ? 'page' : undefined} onClick=${closePhoneDrawer}>
               <${Icon} n=${icon} /><span>${label}</span>
@@ -105,7 +112,7 @@ export function PhoneDrawerMenu({ route, count }) {
           </div>
           <hr />
           <div class="phone-drawer-group">
-            ${secondary.map(([href, icon, label, active]) => html`<a key=${href} class="phone-drawer-item" href=${'#/' + href} aria-current=${active ? 'page' : undefined} onClick=${closePhoneDrawer}>
+            ${settings.map(([href, icon, label, active]) => html`<a key=${href} class="phone-drawer-item" href=${'#/' + href} aria-current=${active ? 'page' : undefined} onClick=${closePhoneDrawer}>
               <${Icon} n=${icon} /><span>${label}</span>
             </a>`)}
           </div>

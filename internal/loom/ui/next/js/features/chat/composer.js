@@ -47,6 +47,8 @@ export function Composer({ phone, dock } = {}) {
   const c = useStore(chat, s => ({ busy: s.busy, mode: s.mode, ctx: s.ctxUsed, session: s.session, context: s.context, notice: s.notice, starting: s.starting, engineError: s.engineError, localTarget: s.localTarget }));
   const status = useStore(app, s => s.status);
   const runtimes = useStore(app, s => s.workspace?.runtimes || EMPTY_RUNTIMES);
+  const cloudProvider = useStore(app, s => s.workspace?.providers?.find(p => p.id === c.session?.provider_id && p.endpoint === c.session?.endpoint));
+  const cloudFeatures = cloudProvider?.model_features?.[c.session?.model];
   const draft = useStore(app, s => phone && s.phoneDraft);
   const [text, setText] = useState(draft?.text || '');
   const dictation = useDictation(result => setText(current => [current.trimEnd(), result].filter(Boolean).join(' ')));
@@ -61,7 +63,8 @@ export function Composer({ phone, dock } = {}) {
   const kind = native ? 'native' : c.session ? runtimeKind(c.session.runtime_id) : '';
   const remote = !native && c.session && runtimeCaps(c.session.runtime_id).includes('remote');
   const canAttach = native || kind === 'local' || kind === 'cloud';
-  const toolList = native || kind === 'cloud' || kind === 'local' ? ['internet', 'mcp'] : [];
+  const canUseTools = native || kind === 'local' || kind === 'cloud' && cloudProvider && (!cloudFeatures?.tools_known || cloudFeatures.tools);
+  const toolList = canUseTools ? ['internet', 'mcp'] : [];
   const [webOn, setWebOn] = useState(null);
   useEffect(() => { get('/api/internet').then(r => setWebOn(r && r.ok !== false ? !!r.enabled : false)).catch(() => setWebOn(false)); }, []);
   const activeTools = toolList.filter(n => tools[n] && (n !== 'internet' || webOn !== false));
@@ -125,7 +128,7 @@ export function Composer({ phone, dock } = {}) {
     e.target.value = '';
   };
   const toggleTool = n => { const v = !tools[n]; setToolOn(n, v); setTools({ ...tools, [n]: v }); };
-  const talk = () => app.set({ voiceMode: { discussion: chat.get().sessionId || app.get().nav?.active || '', internet: tools.internet } });
+  const talk = () => app.set({ voiceMode: { discussion: chat.get().sessionId || app.get().nav?.active || '', internet: tools.internet && toolList.includes('internet') } });
   const canAdd = canAttach || toolList.length > 0;
   const hasDraft = !!text.trim() || files.length > 0;
   const disabled = !!blocked || !!c.starting || draft?.preparing || !hasDraft;

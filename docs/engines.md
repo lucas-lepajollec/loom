@@ -6,14 +6,54 @@ router-capable llama-server starts once and loads models through its API.
 The existing llama.cpp parameter/preset and automatic-update workflows are
 unchanged.
 
+## Install and start on any supported machine
+
+Open **Engines** in Discussions. Choose **This machine**, a paired Loom Node,
+or a saved Linux SSH machine. Loom reads the target OS, architecture, GPU and
+memory before offering guided installers. Keep the default llama.cpp for a
+CPU-only machine, or choose vLLM or SGLang on Linux with supported CUDA/ROCm
+drivers or MLX on Apple Silicon with Python or uv available.
+
+**Install and start** gets the engine and a public starter model, waits for
+the model to respond, and saves the connection. **Start a discussion** opens
+the selected model. **Local** remains the model library, including the Hub,
+and **Machines** links to Engines with the machine preselected. Existing
+`#/engine`, `#/local/engine` and `#/settings/engine` bookmarks redirect to
+`#/engines`.
+
+The starter uses Qwen2.5 Instruct. Loom grants extra headroom for the app,
+the GPU runtime and context. The guided defaults cap the context at 4,096
+tokens for llama.cpp, vLLM and SGLang unless model settings override it. The
+estimate uses the largest detected GPU on
+that host, system RAM for CPU, and unified memory for Apple Silicon. The
+target still needs free disk, network access to the release and model hosts,
+and working drivers. Existing binaries and completed weights can be reused.
+The guided path installs four engines. The catalog also offers native
+installation instructions and direct links for the other engines below.
+
+A Loom Node runs on Linux. A saved SSH machine must support the existing Node
+installer and its systemd user service. Confirming the action installs and pairs that service
+using the saved SSH connection. Both the main and the node must support the
+guided engine API. The main uses the existing machine approval rules for
+`node.install`. The node applies its own installation policy as well. The
+node's authenticated listener reaches loopback inference on that machine.
+See [Loom Node](engine-node.md#ssh-migration-api).
+
+The job shows the current phase and download progress where available. Cancel
+stops the guided operations in progress and keeps completed downloads and
+installs for retry. Cancellation during SSH provisioning can leave an installed
+service on the remote machine. On the target, switching to a managed Python
+engine can stop an existing Loom-managed engine before starting the new one.
+The native service transition can finish before the cancellation takes effect.
+The final selection write is atomic.
+
 ## Find and link an engine
 
-Open **Local › Engine** for the catalog. Loom reports the selected machine's
-OS, architecture and accelerator support. **Scan** checks the standard
-loopback ports for Ollama, LM Studio, SGLang, TabbyAPI, KoboldCpp, Lemonade and
-exo in parallel. exo is discovered on port `52415`. Start the engine on its host,
-then use **Link** to confirm its address and select a model. Install or link on your own Loom
-or, after selecting a paired Loom Node as your engine, on that node.
+The **Engine catalog** includes hardware compatibility and advanced setup.
+**Scan** checks the standard loopback ports for Ollama, LM Studio, SGLang,
+TabbyAPI, KoboldCpp, Lemonade and exo. exo is discovered on port `52415`.
+Start the server on its host, then use **Link** to confirm its address and
+select a model.
 
 | Engine | Setup | Common model formats |
 | --- | --- | --- |
@@ -38,7 +78,7 @@ Loom highlights the Basalt Blackwell build when the selected machine reports
 compute capability 12.0 or 12.1. Apple Silicon machines get the MLX installation
 guide. Check the selected upstream guide for driver and OS requirements.
 
-**Saved engines** remembers each direct server address and selected model.
+**Saved engines** remembers each direct server address and guided machine/model selection.
 Activating a saved link switches inference. Unlinking returns to the machine's
 native engine and keeps the saved profile. Removing the active profile unlinks
 it. Active direct links survive a restart. Loom-owned Python servers run on
@@ -57,6 +97,33 @@ and loaded state. **Download model** and **Unload** call the selected saved
 Ollama server via `POST /api/engines/ollama/pull` and `/unload`, with
 `{"model":"qwen3:8b"}`. Pull observes the machine's installation policy.
 LM Studio model rows show reported state, architecture and context length.
+
+GET `/api/engines/deploy/target?machine=<id>` returns the target hardware and
+each guided engine's recommendation or incompatibility code. GET
+`/api/engines/deploy` reports the latest job. POST accepts
+`{action:"start",machine:"local",kind:"llama.cpp",model:"…"}`, or
+`{action:"start",connection_id:"…"}` to restore a saved guided selection.
+Omitting the model picks the current hardware recommendation. Cancel with
+`{action:"cancel",job_id:"…"}`. The control-plane registry owns saved connections
+even when a node provides inference. Managed profiles store a machine ID and
+model. Use `GET /api/engines/connections?scope=main` to list those profiles
+while connected to a node. Node credentials remain in the encrypted machine connection.
+
+## Discussion inspector
+
+The inspector follows the selected model and engine, including an unloaded
+GGUF selected in the picker. llama.cpp uses the installed flags and GGUF
+metadata for the context limit, reasoning and vision. Managed vLLM and SGLang
+reuse their per-model context and memory settings. Linked servers report
+read-only metadata when their model list includes it.
+
+In **Cloud**, refresh the provider's model catalog explicitly to retrieve
+capabilities. Loom only offers generation parameters reported for the selected
+model by that provider. Output limits use the reported context. Reasoning effort
+requires both the parameter and its accepted levels. Saved settings apply to
+that discussion and are checked again when preparing a request. Providers
+without such metadata can still serve text. Image capabilities alone do not
+enable sending images through the Cloud discussion connector.
 
 ## SGLang and MLX
 
@@ -80,7 +147,7 @@ its Hugging Face ID in the MLX engine settings.
 
 ## External coding clients
 
-Open **Local › Engine › API › Connect an external coding client** to copy a
+Open **Engines › API › Connect an external coding client** to copy a
 configuration for OpenCode, Codex, Claude Code, Pi, Continue or a generic
 OpenAI client. `GET /api/engines/harness-snippets` returns the loopback
 address, any exposed LAN address, the model ID and the snippets. Use a Loom

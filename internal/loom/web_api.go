@@ -1389,7 +1389,7 @@ func handleModelCaps(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, map[string]any{
 		"ok": true, "native_ctx": c.NativeCtx, "n_layers": c.NLayers,
 		"thinks": c.Thinks, "has_effort": c.HasEffort, "effort": c.Effort,
-		"effort_default": c.EffortDefault, "vision": c.Vision, "mmproj": c.Mmproj,
+		"effort_default": c.EffortDefault, "vision": c.Vision, "tools": c.Tools, "mmproj": c.Mmproj,
 		"nextn": c.NextN, "arch": c.Arch,
 	})
 }

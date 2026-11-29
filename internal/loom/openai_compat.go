@@ -44,9 +44,10 @@ func estimatedCloudCost(input, output int64, inputPrice, outputPrice float64) fl
 // Compatibility for registry, discussions and benchmarks: Loom resolves a
 // provider/key snapshot before starting a turn and supplies the original client.
 type cloudRuntimeAdapter struct {
-	provider CloudProvider
-	key      string
-	client   *http.Client
+	provider   CloudProvider
+	key        string
+	client     *http.Client
+	generation map[string]string
 }
 
 func (cloudRuntimeAdapter) Descriptor() RuntimeDescriptor {
@@ -64,7 +65,11 @@ func (a cloudRuntimeAdapter) Run(ctx context.Context, turn RuntimeTurn, emit Cha
 		return nil, err
 	}
 	messages := modelMessages(turn.Messages)
-	cloudTurn := openai.Turn{MaxTokens: turn.MaxTokens}
+	features := a.provider.ModelFeatures[a.provider.Model]
+	cloudTurn := openai.Turn{MaxTokens: turn.MaxTokens, Generation: generationPayload(features, a.generation, a.provider.ContextWindows[a.provider.Model])}
+	if features.ToolsKnown && !features.Tools {
+		turn.Caps.Internet, turn.Caps.MCP = false, false
+	}
 	if turn.Caps.Internet || turn.Caps.MCP {
 		tools := cloudTools{web: turn.Caps.Internet, mcp: turn.Caps.MCP}
 		if turn.Caps.MCP {

@@ -51,7 +51,7 @@ const form = { required: strings, properties: value => value == null || isObject
 const event = { type: '', text: '', error: '', seq: 0, session: optional(session), context: optional(context), state: null, modes: rows, options, files: list(value => typeof value === 'string' || validShape(value, {})), commands: rows, entries: rows, request: optional({ questions: list({ options: rows }), schema: optional(form) }), approval: optional({ options: rows }), tool: optional({ diffs: rows, locations: rows }), provenance: optional({ events: rows }) };
 export const eventShape = value => validShape(value, event) && (value.type !== 'files' || changedFiles(value.files));
 const engineModel = { name: '', size: 0, remote: false, quantization: '', architecture: '', loaded: optional(false), max_context_length: 0 };
-const engineConnection = value => validShape(value, { id: '', name: '', url: '', kind: '', model: '', active: false, key_set: false })
+const engineConnection = value => validShape(value, { id: '', name: '', url: '', kind: '', model: '', machine: '', active: false, key_set: false })
   && typeof value.id === 'string' && typeof value.url === 'string' && typeof value.kind === 'string';
 const activeEngine = { kind: '', url: '', model: '', connection_id: '', managed: '' };
 const engineEntry = { id: '', name: '', status: '', compatible: false, installed: false, default_port: 0, formats: [''],
@@ -96,6 +96,12 @@ const shapes = {
     engines: [value => validShape(value, engineEntry) && typeof value.id === 'string' && typeof value.name === 'string' && Array.isArray(value.formats)
       && Array.isArray(value.capabilities) && Array.isArray(value.install_options) && Array.isArray(value.link_options)],
     connections: [engineConnection] },
+  '/api/engines/deploy/target': { ok: false, mode: '', host: { os: '', arch: '', accelerators: [''], vram_mib: 0, ram_mib: 0 },
+    options: [value => validShape(value, { model: '', installed: false, reason: '' }) && typeof value.kind === 'string' && typeof value.name === 'string'] },
+  '/api/engines/deploy': { ok: false, job: optional(value => validShape(value, { machine: '', kind: '', model: '', detail: '', running: false, percent: 0 })
+    && typeof value.id === 'string' && typeof value.phase === 'string') },
+  '/api/discussions/model-settings': { ok: false, model: '', context: 0, features: { vision: false, tools: false, reasoning: false },
+    controls: list(value => validShape(value, { min: 0, max: 0, step: 0, choices: [''] }) && typeof value.key === 'string'), values: stringValues },
   '/api/engines/connections': { connections: [engineConnection], active_engine: activeEngine },
   '/api/engines/harness-snippets': { url_local: '', url_lan: '', model: '', key_required: false, key_placeholder: '',
     snippets: value => isObject(value) && ['opencode', 'codex', 'claude', 'pi', 'continue', 'openai'].every(id => snippet(value[id])) },
@@ -119,7 +125,7 @@ export function validData(value, url = '') {
   if (['/api/engine/node', '/api/engines/connections'].includes(path) && isObject(value) && !('remote' in value) && typeof value.kind === 'string') return validShape(value.models, ['']);
   let shape = shapes[path] || {};
   const required = { '/api/workspace': ['models', 'runtimes', 'projects', 'providers', 'capabilities'], '/api/status': ['active'], '/api/ping': ['version'], '/api/engine/node': ['remote'], '/api/chat/history': ['conversations', 'projects'], '/api/usage': ['models', 'quotas'], '/api/usage/providers': ['providers'], '/api/engines/catalog': ['engines', 'connections', 'active_engine', 'host'],
-    '/api/engines/connections': ['connections', 'active_engine'], '/api/engines/harness-snippets': ['snippets', 'url_local'], '/api/engines/vllm/models': ['models', 'cache'], '/api/engines/vllm/download': ['download'] }[path];
+    '/api/engines/connections': ['connections', 'active_engine'], '/api/engines/deploy/target': ['host', 'options', 'mode'], '/api/engines/harness-snippets': ['snippets', 'url_local'], '/api/engines/vllm/models': ['models', 'cache'], '/api/engines/vllm/download': ['download'] }[path];
   if (required && (!isObject(value) || !required.every(k => k in value))) return false;
   if (path === '/api/runtime/sessions' && (!isObject(value) || !('session' in value || 'sessions' in value))) return false;
   if (/^\/api\/runtime\/sessions\/(create|select|local|configure|continue|compact|import)$/.test(path)) shape = shapes['/api/runtime/sessions'];

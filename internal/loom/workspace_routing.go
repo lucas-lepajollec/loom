@@ -60,6 +60,9 @@ func (m *runtimeSessions) selectModelContext(ctx context.Context, id, choiceID s
 		s.RuntimeID = "openai-compatible"
 	}
 	s.ReasoningEffort = ""
+	if s.ProviderID != choice.ProviderID || previousModel != choice.Model || s.Endpoint != choice.Endpoint {
+		s.Generation = nil
+	}
 	s.ProviderID = choice.ProviderID
 	s.ProviderName = choice.ProviderName
 	s.Endpoint = choice.Endpoint
