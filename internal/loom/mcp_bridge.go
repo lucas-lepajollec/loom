@@ -31,10 +31,7 @@ func cmdMCPBridge(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	sessionID := firstNonEmpty(
-		strings.TrimSpace(os.Getenv("LOOM_SESSION_ID")),
-		strings.TrimSpace(os.Getenv("CODEMAN_SESSION_ID")),
-	)
+	sessionID := bridgeSessionID()
 	target := firstNonEmpty(
 		strings.TrimSpace(*urlFlag),
 		strings.TrimSpace(os.Getenv("LOOM_MCP_URL")),
