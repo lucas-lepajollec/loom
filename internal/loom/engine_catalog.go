@@ -106,6 +106,8 @@ type catalogHost struct {
 	RAMMiB                                      int      `json:"ram_mib,omitempty"`
 	BasaltGPU                                   bool     `json:"-"`
 	NVIDIACap, NVIDIADriver, Glibc, MacOS, CUDA string   `json:"-"`
+	// CUDARuntimes lists the CUDA runtime majors installed (libcudart.so.N).
+	CUDARuntimes []string `json:"-"`
 }
 
 func (h catalogHost) supportsLinuxGPU() bool { return h.OS == "linux" && h.primaryGPU() != "" }

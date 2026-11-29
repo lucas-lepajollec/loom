@@ -27,6 +27,10 @@ function notificationURL(value) {
   return new URL(inboxURL, self.location.origin).href;
 }
 
+function agentRequestURL(url) {
+  try { return new URL(url).hash.startsWith('#/agents/s/'); } catch (_) { return false; }
+}
+
 self.addEventListener('push', function(e){
   e.waitUntil((async function(){
     let notices = [];
@@ -38,8 +42,13 @@ self.addEventListener('push', function(e){
       }
     } catch (_) {}
     if (!notices.length) notices = [{title:'Loom',body:'Open Loom to view updates',url:inboxURL,tag:'loom-updates'}];
+    // An agent's approval request waits in its conversation and in To do.
+    // While Loom is on screen, no system notification duplicates it.
+    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true}).catch(() => []);
+    const onScreen = windows.some(client => client.visibilityState === 'visible' && new URL(client.url).origin === self.location.origin);
     for (const notice of notices.slice(-64)) {
       const url = notificationURL(notice.url);
+      if (onScreen && agentRequestURL(url)) continue;
       await self.registration.showNotification(notice.title || 'Loom', {
         body: notice.body || 'Task update', tag: notice.tag || 'loom-tasks', renotify:false,
         icon:'/icons/loom-192.png', data:{url}, actions:[{action:'open',title:'Open'}]

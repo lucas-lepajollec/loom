@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,7 +72,7 @@ func deployGuidedHere(ctx context.Context, kind, model, directory string, progre
 	}
 	bin, dir, backend, err := installGuidedChild(ctx, kind, recipe, progress)
 	if err != nil {
-		return "", errors.New("install")
+		return "", errors.New(prismInstallCode(err))
 	}
 	var modelPath string
 	size := quickModelSize(kind, model)
@@ -144,6 +145,11 @@ func installGuidedChild(ctx context.Context, kind string, recipe guidedRecipe, p
 		return
 	}
 	bin = resolveGuidedBinary(dir, recipe.binary)
+	if backend == "cuda" && runtime.GOOS == "linux" && bin != "" {
+		if err = ensureCUDARuntime(ctx, bin, progress); err != nil {
+			return
+		}
+	}
 	if filepath.Dir(bin) != filepath.Dir(filepath.Join(dir, filepath.FromSlash(recipe.binary))) {
 		// For a wrapped release, use the packaged root for its resources.
 		dir = filepath.Dir(bin)

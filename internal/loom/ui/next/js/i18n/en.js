@@ -3585,6 +3585,7 @@ export default {
   "engines.deploy.error.policy": "Loom policy did not authorize this installation.",
   "engines.deploy.error.busy": "An engine operation is already running on this machine.",
   "engines.deploy.error.platform": "The selected engine is unavailable on this machine.",
+  "engines.deploy.error.cuda_runtime": "The CUDA runtime this engine needs was not found and could not be installed next to the engine. Check the NVIDIA driver and disk space, then try again.",
   "engines.deploy.error.install": "Engine installation failed. Check the engine prerequisites and free disk space.",
   "engines.deploy.error.download": "Model download failed. Check network access and free disk space on the target.",
   "engines.deploy.error.start": "The model did not start. Check available memory and engine status.",

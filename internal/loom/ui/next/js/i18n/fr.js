@@ -3585,6 +3585,7 @@ export default {
   "engines.deploy.error.policy": "La politique Loom n’a pas autorisé cette installation.",
   "engines.deploy.error.busy": "Une opération moteur est déjà en cours sur cette machine.",
   "engines.deploy.error.platform": "Le moteur choisi est indisponible sur cette machine.",
+  "engines.deploy.error.cuda_runtime": "Le runtime CUDA requis par ce moteur est introuvable et n’a pas pu être installé à côté du moteur. Vérifie le pilote NVIDIA et l’espace disque, puis relance.",
   "engines.deploy.error.install": "L’installation du moteur a échoué. Vérifie les prérequis du moteur et l’espace disque disponible.",
   "engines.deploy.error.download": "Le téléchargement du modèle a échoué. Vérifie le réseau et l’espace disque de la machine cible.",
   "engines.deploy.error.start": "Le modèle n’a pas démarré. Vérifie la mémoire disponible et l’état du moteur.",
