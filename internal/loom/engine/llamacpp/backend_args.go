@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -192,6 +193,17 @@ func BuildServerArgs(cfg map[string]string, in ArgumentInputs) ([]string, error)
 	// together so a path with spaces stays one argument.
 	llmArgs = append(llmArgs, SplitArgs(cfg["EXTRA_ARGS"])...)
 	llmArgs = in.AppendRuntimeArgs(llmArgs)
+	// MTP drafting needs the model's own MTP layers. A GGUF without them (a
+	// fine-tune or another export of the same model) refuses to start with
+	// --spec-type draft-mtp, so the option is dropped for that file.
+	if meta, err := ReadGGUFMeta(model); err == nil && meta.NextN == 0 {
+		if kept, dropped := dropMTPDraft(llmArgs); dropped {
+			llmArgs = kept
+			if in.Warnings != nil {
+				fmt.Fprintf(in.Warnings, "[info] %s has no MTP layers: MTP drafting is off for this model\n", filepath.Base(model))
+			}
+		}
+	}
 	// Après EXTRA_ARGS pour gagner sur un --host/--port collé dans le preset :
 	// llama-server reste local, le front Loom est l'écoute publique.
 	llmArgs = append(llmArgs,
@@ -215,4 +227,33 @@ func reasoningActive(v string) bool {
 		return false
 	}
 	return true
+}
+
+// dropMTPDraft removes MTP speculative decoding (--spec-type draft-mtp and its
+// --spec-draft-* tuning) from a llama-server argv.
+func dropMTPDraft(args []string) ([]string, bool) {
+	mtp := false
+	for i, a := range args {
+		if a == "--spec-type=draft-mtp" || (a == "--spec-type" && i+1 < len(args) && args[i+1] == "draft-mtp") {
+			mtp = true
+		}
+	}
+	if !mtp {
+		return args, false
+	}
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--spec-type" || strings.HasPrefix(a, "--spec-draft-"):
+			if !strings.Contains(a, "=") && i+1 < len(args) {
+				i++
+			}
+			continue
+		case strings.HasPrefix(a, "--spec-type="):
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, true
 }
