@@ -235,6 +235,7 @@ func localQuickTarget(mode string) engineDeployTarget {
 				host.CUDA = fields[0]
 			}
 		}
+		host.CUDARuntimes = localCUDARuntimeMajors(ctx)
 	}
 	var tools []string
 	for _, name := range []string{"git", "cmake", "tar", "zstd", "uv", "nvcc", "python3.12"} {
@@ -269,7 +270,7 @@ printf 'install_root=%s\n' "$HOME/.local/share/loom-node/engine-installs"
 getconf GNU_LIBC_VERSION 2>/dev/null | awk '$1 == "glibc" { print "glibc=" $2 }'
 nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | awk 'NR == 1 { print "driver=" $1 }'
 nvidia-smi 2>/dev/null | awk '/CUDA Version:/ { sub(/.*CUDA Version:[ ]*/, ""); print "cuda=" $1; exit }'
-`
+` + cudaRuntimeProbe
 	for _, q := range gpuQueries {
 		script += "printf '\\n%s\\n' " + shellQuote(machineMetricsMarker+q.id) + "\n"
 		script += shellQuote(q.name)
@@ -325,6 +326,9 @@ func parseSSHQuickTarget(output string) (engineDeployTarget, error) {
 		}
 		if value, ok := strings.CutPrefix(tool, "driver="); ok {
 			host.NVIDIADriver = value
+		}
+		if value, ok := strings.CutPrefix(tool, "cudart="); ok && value != "" {
+			host.CUDARuntimes = append(host.CUDARuntimes, value)
 		}
 	}
 	target := quickTarget(host, "ssh", slices.Contains(available, "python3"), slices.Contains(available, "uv"), slices.Contains(available, "python3.10"), available...)

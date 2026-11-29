@@ -393,7 +393,7 @@ func deployEngineOnNode(ctx context.Context, access nodeBridgeAccess, req engine
 
 func engineDeployErrorCode(code string) string {
 	switch code {
-	case "policy", "busy", "platform", "install", "download", "start", "selection_changed",
+	case "policy", "busy", "platform", "install", "download", "start", "selection_changed", "cuda_runtime",
 		"linux_gpu", "apple_silicon", "python", "rocm_uv", "rocm_python", "memory", "model", "save", "detect",
 		"directory", "directory_busy", "ik_tools", "tabby_cuda", "tabby_tools", "ollama_tools", "macos_14", "macos_15", "glibc_228", "glibc_235", "glibc_239":
 		return code

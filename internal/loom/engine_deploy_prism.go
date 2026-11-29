@@ -3,6 +3,7 @@ package loom
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,14 +21,7 @@ func prismRecipe(h catalogHost, tools []string) (guidedRecipe, string) {
 	}
 	cuda := ""
 	if h.VRAMMiB >= 4096 && versionAtLeast(h.NVIDIACap, 8, 0) {
-		switch {
-		case versionAtLeast(h.CUDA, 13, 3):
-			cuda = "13.3"
-		case versionAtLeast(h.CUDA, 12, 8) || h.CUDA == "" && versionAtLeast(h.NVIDIADriver, 570, 0):
-			cuda = "12.8"
-		case !versionAtLeast(h.NVIDIACap, 12, 0) && (versionAtLeast(h.CUDA, 12, 4) || h.CUDA == "" && versionAtLeast(h.NVIDIADriver, 550, 0)):
-			cuda = "12.4"
-		}
+		cuda = prismCUDAArchive(h)
 	}
 	switch h.OS {
 	case "linux":
@@ -68,6 +62,35 @@ func prismRecipe(h catalogHost, tools []string) (guidedRecipe, string) {
 		return guidedRecipe{}, "ik_tools"
 	}
 	return guidedRecipe{variant: prismRevision + "-" + backend, backend: backend}, ""
+}
+
+// prismCUDAArchive picks the CUDA build to download. nvidia-smi reports the
+// newest CUDA the driver supports, not the runtime installed, so an archive
+// matching an installed runtime comes first; otherwise the newest one the
+// driver accepts (its runtime is then fetched next to the engine on Linux).
+// CUDA minor version compatibility lets a 13.x build run on any 13.x driver.
+func prismCUDAArchive(h catalogHost) string {
+	driver := func(major, minor, version int) bool {
+		return versionAtLeast(h.CUDA, major, minor) || h.CUDA == "" && versionAtLeast(h.NVIDIADriver, version, 0)
+	}
+	cuda13, cuda128 := driver(13, 0, 580), driver(12, 8, 570)
+	cuda124 := !versionAtLeast(h.NVIDIACap, 12, 0) && driver(12, 4, 550)
+	has := func(major string) bool { return slices.Contains(h.CUDARuntimes, major) }
+	switch {
+	case has("13") && cuda13:
+		return "13.3"
+	case has("12") && cuda128:
+		return "12.8"
+	case has("12") && cuda124:
+		return "12.4"
+	case cuda13:
+		return "13.3"
+	case cuda128:
+		return "12.8"
+	case cuda124:
+		return "12.4"
+	}
+	return ""
 }
 
 func prismRecommendation(host catalogHost, backend string) (string, []string) {
@@ -123,11 +146,16 @@ func installPrism(ctx context.Context, host catalogHost, tools []string, progres
 	if len(recipe.assets) > 0 {
 		dir, err := installGuidedRelease(ctx, prismEngineKind, recipe, progress)
 		if err != nil {
-			return "", errors.New("install")
+			return "", fmt.Errorf("install: %w", err)
 		}
 		bin := resolveGuidedBinary(dir, recipe.binary)
+		if host.OS == "linux" && recipe.backend == "cuda" {
+			if err := ensureCUDARuntime(ctx, bin, progress); err != nil {
+				return "", err
+			}
+		}
 		if err := verifyGPUBuild(bin, recipe.backend); err != nil {
-			return "", errors.New("install")
+			return "", fmt.Errorf("install: %w", err)
 		}
 		return bin, nil
 	}

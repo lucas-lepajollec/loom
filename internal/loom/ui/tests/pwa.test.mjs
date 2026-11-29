@@ -56,6 +56,14 @@ test('push falls back to a generic notice when normal auth or networking is unav
   const {handlers,shown}=pushWorker({failure:true});let done;handlers.push({waitUntil:p=>done=p});await done;
   assert.equal(shown.length,1);assert.equal(shown[0].title,'Loom');assert.equal(shown[0].options.data.url,'https://loom.test/#/inbox');
 });
+test('an agent approval stays in its conversation while Loom is on screen, and notifies otherwise',async()=>{
+  const notices=[{title:'Approval',url:'https://loom.test/#/agents/s/session-1',tag:'policy'},{title:'Done',url:'https://loom.test/#/chat/d',tag:'task'}];
+  const visible=[{url:'https://loom.test/#/agents/s/session-1',visibilityState:'visible'}];
+  let run=pushWorker({notices,windows:visible});let done;run.handlers.push({waitUntil:p=>done=p});await done;
+  assert.deepEqual(run.shown.map(n=>n.title),['Done']);
+  run=pushWorker({notices,windows:[{url:'https://loom.test/',visibilityState:'hidden'}]});run.handlers.push({waitUntil:p=>done=p});await done;
+  assert.deepEqual(run.shown.map(n=>n.title),['Approval','Done']);
+});
 test('notification click opens the discussion with all tabs closed; foreign links are rejected',async()=>{
   for(const [target,expected] of [
     ['https://loom.test/#/chat/d','https://loom.test/#/chat/d'],

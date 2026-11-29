@@ -3,9 +3,11 @@ package loom
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -78,13 +80,14 @@ func deployLlama(ctx context.Context, kind, model, installDir string, target eng
 		}
 		bin, err = installPrism(ctx, target.Host, target.tools, progress)
 		if err != nil {
-			lcFail(errors.New("guided PrismML installation failed or was interrupted"))
+			// The build log keeps the real cause for Machines and support.
+			lcFail(fmt.Errorf("guided PrismML installation failed: %w", err))
 		} else {
 			lcDone("PrismML binaries installed")
 		}
 		finishLcJob()
 		if err != nil || bin == "" {
-			return errors.New("install")
+			return errors.New(prismInstallCode(err))
 		}
 		recipe, _ := prismRecipe(target.Host, target.tools)
 		backend = recipe.backend
@@ -403,4 +406,18 @@ func deployPython(ctx context.Context, engine *pythonEngine, model, installDir s
 		return errors.New("start")
 	}
 	return nil
+}
+
+// prismInstallCode (used by every guided install) keeps a specific cause (missing CUDA runtime, download)
+// for the interface; anything else is a generic install failure.
+func prismInstallCode(err error) string {
+	if err != nil {
+		switch msg := err.Error(); {
+		case msg == "cuda_runtime", msg == "download", msg == "busy", msg == "platform", msg == "ik_tools":
+			return msg
+		case strings.Contains(msg, "checksum"), strings.Contains(msg, "download"):
+			return "download"
+		}
+	}
+	return "install"
 }
