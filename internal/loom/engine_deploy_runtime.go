@@ -176,7 +176,14 @@ func deployLlamaReady(ctx context.Context, modelPath string) bool {
 	return err == nil && code == http.StatusOK && health.Model == ""
 }
 
-func deployGGUF(ctx context.Context, model string, progress engineDeployProgress) (string, error) {
+func deployGGUF(ctx context.Context, requested string, progress engineDeployProgress) (string, error) {
+	// Only a catalog model is downloaded, and under the catalog's own name:
+	// nothing from the request reaches the destination path or the URL.
+	size := quickModelSize("llama.cpp", requested)
+	if size == "" {
+		return "", errors.New("model")
+	}
+	model := quickEngineModel("llama.cpp", size)
 	dest, err := downloadDestPath(model, "")
 	if err != nil || os.MkdirAll(filepath.Dir(dest), 0o755) != nil {
 		return "", errors.New("download")
@@ -184,7 +191,6 @@ func deployGGUF(ctx context.Context, model string, progress engineDeployProgress
 	if regularFile(dest) {
 		return dest, nil
 	}
-	size := quickModelSize("llama.cpp", model)
 	source := "https://huggingface.co/Qwen/Qwen2.5-" + size + "-Instruct-GGUF/resolve/main/" + model
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

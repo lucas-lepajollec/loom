@@ -271,11 +271,7 @@ func saveDeployedEngine(kind, model string, m RemoteMachine, previous, n *engine
 
 func deployEngineOnNode(ctx context.Context, access nodeBridgeAccess, req engineDeployRequest, progress engineDeployProgress) (string, error) {
 	payload, _ := json.Marshal(engineDeployRequest{Kind: req.Kind, Model: req.Model})
-	base, _, err := cleanNodeURL(access.URL)
-	if err != nil {
-		return "", errors.New("node_access")
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+nodeDeployPath, bytes.NewReader(payload))
+	request, err := nodeControlRequest(ctx, http.MethodPost, access.URL, nodeDeployPath, bytes.NewReader(payload))
 	if err != nil {
 		return "", errors.New("node_access")
 	}

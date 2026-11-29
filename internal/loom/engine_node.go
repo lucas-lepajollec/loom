@@ -216,7 +216,19 @@ func nodeControlGet(ctx context.Context, n *engineNode, endpoint string) (*http.
 	if n == nil {
 		return nil, errors.New("missing engine node")
 	}
-	_, parsed, err := cleanNodeURL(n.URL)
+	req, err := nodeControlRequest(ctx, http.MethodGet, n.URL, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+n.WebKey)
+	return nodeControlClient(n).Do(req)
+}
+
+// nodeControlRequest builds a request to a fixed control endpoint of a node on
+// the local network: the saved address is resolved, checked and rebuilt, so
+// neither its host nor a path can lead elsewhere.
+func nodeControlRequest(ctx context.Context, method, rawURL, endpoint string, body io.Reader) (*http.Request, error) {
+	_, parsed, err := cleanNodeURL(rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +279,8 @@ func nodeControlGet(ctx context.Context, n *engineNode, endpoint string) (*http.
 		fixedPath = "/api/config"
 	case "/api/engine/execution-config":
 		fixedPath = "/api/engine/execution-config"
+	case nodeDeployPath:
+		fixedPath = nodeDeployPath
 	default:
 		return nil, errors.New("unsupported node control endpoint")
 	}
@@ -275,15 +289,14 @@ func nodeControlGet(ctx context.Context, n *engineNode, endpoint string) (*http.
 		Host:   net.JoinHostPort(resolvedIP.String(), strconv.Itoa(portNum)),
 		Path:   fixedPath,
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		return nil, err
 	}
 	if hostHeader != "" {
 		req.Host = hostHeader
 	}
-	req.Header.Set("Authorization", "Bearer "+n.WebKey)
-	return nodeControlClient(n).Do(req)
+	return req, nil
 }
 
 // engineCurrentModel names the model the engine serves, for attribution.
