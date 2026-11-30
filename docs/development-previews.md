@@ -1,7 +1,7 @@
 # Session previews
 
 Start the development server in a Loom terminal on the control-plane machine
-or a saved SSH machine. In the session inspector, choose **Preview → + Web preview**
+or a saved SSH machine. In the session inspector, choose **Preview → Preview menu → Add web preview**
 (or **Terminals → Application previews** for a separate browser tab). Select its
 machine and HTTP port, then confirm opening the preview. An application listening
 on `127.0.0.1:5173` on that machine becomes reachable through the preview's own
@@ -15,17 +15,23 @@ ports and existing preview listeners are rejected.
 
 ## Inside a session
 
-The Preview tab follows the whole session. Files cited in answers, files the
-agent edited, loopback URLs and agent suggestions are ranked by their latest
-mention. The bar keeps the ten most recent, and the rest go to the history
-(clock button), which is searchable and reopens any entry. Close a pill with
-its × button: it moves to the history and comes back only when it is cited
-again or reopened. **Close all** and **Clear history** live in the history
-menu. A file shown in the panel reloads when it is cited or edited again.
-Closed previews and explicit opens are remembered per session in this browser.
-Select a pill to inspect a file or confirm opening an app. The launcher also offers local Linux listening ports and accepts a manual
-machine and port on every platform. A listening port may belong to a service
-that does not speak HTTP.
+The preview menu groups **Favorites**, **Recent**, and **History**. Search by
+filename, title, or path. Use the star to keep a preview at the top of this
+session’s menu in this browser. Closing a preview moves it to the history.
+Clearing the history preserves favorites. Files follow the Codeman session’s
+workspace and machine. Opening an absolute path outside the workspace uses
+Codeman’s attachment permissions. Edited files can reload when cited again.
+
+In Local or Cloud Discussions, the **Preview** button next to an HTML, SVG or
+Markdown block opens it next to the conversation. These previews use the
+reply already in the discussion. Standalone HTML supports inline CSS and
+JavaScript inside an opaque iframe with a restrictive content policy. The
+**Source** view shows the original text, including any frontmatter.
+
+A public web link offers a text reader inside Loom and a link to the original
+page. The reader works with server-rendered pages. Live apps use the existing
+web preview flow on a local or SSH machine. The launcher offers detected local
+Linux listening ports and manual machine and port selection on every platform.
 
 **Expand** keeps the current viewer mounted. **Escape** returns it to the panel.
 Web and standalone HTML views have automatic sizing and four simulated widths
@@ -35,9 +41,7 @@ that app. **Open in new tab** creates a fresh ticket for the selected path.
 The app may embed only within the exact Loom origin that opened its listener.
 
 Select an image to inspect dimensions, size, transparency and zoom. Audio,
-video and PDFs use the browser's native players and available codecs. Standalone
-HTML runs in an opaque sandbox with external resources and inline scripts
-blocked. Markdown and HTML support both rendered and source views.
+video and PDFs use the browser's native players and available codecs.
 
 The offline mesh viewer reads OBJ, STL, PLY and glTF 2.0/GLB geometry. It
 supports binary and ASCII STL/PLY, triangulates polygons, and reads glTF

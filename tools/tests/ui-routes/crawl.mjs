@@ -108,14 +108,30 @@ try {
   async function checkSessionPreview(page, errors, label) {
     const tab = page.locator('.up-tab');
     await page.getByRole('tab', { name: dictionary['agents.insp.preview'], exact: true }).click();
-    await tab.getByRole('button', { name: 'fixture.obj', exact: true }).click();
+    const pick = async text => {
+      await tab.locator('.up-picker-button').click();
+      await tab.locator('.up-menu button').filter({ hasText: text }).click();
+    };
+    await pick('fixture.obj');
     await tab.locator('canvas[tabindex]').waitFor();
     await tab.getByRole('button', { name: dictionary['preview.wire'] }).click();
-    await tab.getByRole('button', { name: 'fixture.html', exact: true }).click();
+    await pick('fixture.html');
     await tab.frameLocator('iframe').getByRole('heading', { name: 'Preview fixture' }).waitFor();
     if (await tab.locator('iframe').getAttribute('sandbox') !== 'allow-scripts') throw new Error('HTML sandbox missing');
     await tab.getByRole('button', { name: dictionary['agents.preview.raw'] }).click();
     await tab.locator('pre').filter({ hasText: '<h1>Preview fixture</h1>' }).waitFor();
+
+    await tab.getByRole('button', { name: dictionary['preview.favorite'], exact: true }).click();
+    await tab.locator('.up-picker-button').click();
+    await tab.locator('.up-menu-section').first().getByRole('heading', { name: dictionary['preview.favorites'] }).waitFor();
+    await tab.locator('.up-picker-button').click();
+
+    await page.evaluate(async id => {
+      const { openPreview } = await import('/next/js/features/agents/panel-state.js');
+      openPreview(id, '/workspace/control/Outside note.md');
+    }, 'fixture-session-0');
+    await tab.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
+    if (await tab.getByText('status: active').count()) throw new Error('Rendered Markdown showed frontmatter');
 
     const upstream = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY' });
@@ -126,7 +142,7 @@ try {
       // Use the actual authenticated ticket, listener and frame policy.
       await page.route('**/api/previews', route => route.continue());
       await page.route('**/api/previews/ports?*', route => route.fulfill({ json: { ok: true, ports: [upstream.address().port] } }));
-      await tab.getByRole('button', { name: dictionary['preview.add_web'] }).click();
+      await pick(dictionary['preview.add_web']);
       await tab.getByRole('button', { name: ':' + upstream.address().port }).click();
       await tab.getByRole('button', { name: dictionary['previews.open'] }).click();
       const frame = tab.frameLocator('iframe');
@@ -278,12 +294,36 @@ try {
       if (r === 'chat') {
         if (scenario === 'phone-layout') {
           await checkTrigger(page.locator('.exec-btn'), page.locator('.picker'));
-          await page.locator('.chat-view .topbar .icon-btn').last().click();
-          const preview = page.getByRole('tab', { name: dictionary['agents.insp.preview'], exact: true });
-          await preview.click();
-          await page.locator('.up-tab').getByRole('button', { name: dictionary['preview.add_web'] }).click();
-          await page.locator('.up-tab').getByLabel(dictionary['previews.port']).waitFor();
+          const fence = '```';
+          const answer = [
+            fence + 'html',
+            '<title>Interactive fixture</title><button id="test">Try me</button><script>test.onclick=()=>{test.textContent="It works"}</script>',
+            fence, '', fence + 'svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>', fence, '',
+            fence + 'md', '---', 'status: active', '---', '# Markdown fixture', fence, '', '[Public documentation](https://example.org/)',
+          ].join('\n');
+          await page.evaluate(async text => {
+            const { chat } = await import('/next/js/features/chat/engine.js');
+            chat.set({ items: [{ k: 'assistant', text }], loading: false });
+          }, answer);
+          const tab = page.locator('.up-tab');
+          await page.locator('[data-preview-code="html"]').click();
+          const frame = tab.frameLocator('iframe');
+          await frame.getByRole('button', { name: 'Try me' }).click();
+          await frame.getByRole('button', { name: 'It works' }).waitFor();
+          await tab.locator('.up-picker-button').click();
+          await tab.locator('.up-menu button').filter({ hasText: 'Markdown fixture' }).click();
+          await tab.getByRole('heading', { name: 'Markdown fixture' }).waitFor();
+          await tab.locator('.up-picker-button').click();
+          await tab.locator('.up-menu button').filter({ hasText: 'SVG' }).click();
+          const image = tab.getByRole('img', { name: 'SVG' });
+          await image.waitFor();
+          if (!await image.evaluate(el => el.decode().then(() => el.naturalWidth === 10))) throw new Error('SVG preview failed');
           await inspect(page, errors, label + ' discussion preview');
+          if (phone) await page.keyboard.press('Escape');
+          else await page.locator('.insp-head .icon-btn').click();
+          await page.locator('[data-preview-link]').click();
+          await tab.getByRole('link', { name: dictionary['preview.external'] }).waitFor();
+          await tab.getByRole('heading', { name: 'Public documentation fixture' }).waitFor();
           if (phone) await page.keyboard.press('Escape');
           else await page.locator('.insp-head .icon-btn').click();
         }

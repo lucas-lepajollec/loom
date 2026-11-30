@@ -20,7 +20,8 @@ import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import { buildTurns, changedFiles, duration } from '../conversation/turns.js';
 import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom } from '../conversation/kit.js';
 import { Minimap } from '../conversation/minimap.js';
-import { openPreview, openPanelTab, notePreviewMentions, collectTurnMentions, normalizeSessionPath } from './panel-state.js';
+import { previewFromClick } from '../previews/interaction.js';
+import { openPreview, openPreviewItem, openPanelTab, notePreviewMentions, collectTurnMentions, normalizeSessionPath } from './panel-state.js';
 
 // Cache LRU par session (stale-while-revalidate) : revenir sur une conversation
 // déjà ouverte l'affiche immédiatement sans squelettes, puis la rafraîchit en
@@ -335,13 +336,9 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
   const onPreview = useCallback(path => openPreview(id, path), [id]);
   const onReview = useCallback(() => openPanelTab('changes'), []);
   const onThreadClick = useCallback(e => {
-    const a = e.target.closest('a');
-    if (a) {
-      const raw = a.getAttribute('data-file-href') || a.getAttribute('href') || '';
-      const rel = normalizeSessionPath(raw, session.workingDir);
-      if (rel) { e.preventDefault(); openPreview(id, rel); }
-      return;
-    }
+    const item = previewFromClick(e, session.workingDir);
+    if (item?.kind === 'file') { openPreview(id, item.path); return; }
+    if (item) { openPreviewItem(id, item); return; }
     const code = e.target.closest('code');
     if (code && !code.closest('pre')) {
       const rel = normalizeSessionPath(code.textContent, session.workingDir);
@@ -366,7 +363,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
     <div class="cv-wrap">
       ${!compact && !phone && html`<${Minimap} scroller=${scroller} />`}
       <div class="thread" ref=${scroller} onScroll=${onScroll}>
-        <div class="thread-in" onClick=${onThreadClick}>
+        <div class="thread-in up-inline-preview" onClick=${onThreadClick}>
           ${blocks === null && !failed && html`<div class="skeleton" style="height:64px"></div><div class="skeleton" style="height:120px;width:80%"></div>`}
           ${failed && html`<div class="msg-err"><${Icon} n="alert" /><span>${t('agents.conv.unavailable')} — ${failed}</span></div>`}
           ${blocks && !hasPrompt && !terminalVisible && session.mode !== 'shell' && html`<div class=${cls('cm-boot anim-rise', submitted && 'live')}>

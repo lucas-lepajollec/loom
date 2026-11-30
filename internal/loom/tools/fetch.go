@@ -107,7 +107,12 @@ func GoFetchMarkdown(client HTTPDoer, target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return PageMarkdown(body, contentType, finalURL)
+}
 
+// PageMarkdown extracts readable content from an already fetched response.
+func PageMarkdown(body []byte, contentType, finalURL string) (string, error) {
+	var err error
 	ct := strings.ToLower(contentType)
 	isHTML := strings.Contains(ct, "html") || strings.Contains(ct, "xml")
 	if ct == "" {

@@ -1,4 +1,5 @@
 import { t } from '../../core/i18n.js';
+import { formatOf, webPageItem } from '../previews/artifacts.js';
 // Markdown des réponses. Le HTML brut écrit par un modèle est ÉCHAPPÉ : une
 // réponse ne peut pas injecter de balises ou de scripts dans l'interface.
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -25,7 +26,9 @@ function setup() {
         const safe = safeUrl(href);
         const extra = local ? ` data-file-href="${esc(local)}"` : '';
         const target = local ? '' : ' target="_blank" rel="noopener noreferrer"';
-        return `<a href="${esc(safe)}"${target}${extra}${title ? ` title="${esc(title)}"` : ''}>${text}</a>`;
+        const preview = webPageItem(safe)
+          ? ` <button type="button" class="up-inline-link" data-preview-link="${esc(safe)}">${esc(t('agents.insp.preview'))}</button>` : '';
+        return `<a href="${esc(safe)}"${target}${extra}${title ? ` title="${esc(title)}"` : ''}>${text}</a>${preview}`;
       },
       image(href, title, text) {
         if (typeof href === 'object') { ({ href, title, text } = href); }
@@ -34,7 +37,8 @@ function setup() {
       code(code, lang) {
         if (typeof code === 'object') { lang = code.lang; code = code.text; }
         const l = String(lang || '').split(/\s/)[0];
-        return `<div class="code"><div class="code-h"><span>${esc(l || t('chat.md.text'))}</span><button type="button" class="btn sm" data-copy>${esc(t('chat.md.copier'))}</button></div><pre><code>${esc(code)}</code></pre></div>`;
+        const preview = formatOf(l) ? `<button type="button" class="btn sm" data-preview-code="${esc(l)}">${esc(t('agents.insp.preview'))}</button>` : '';
+        return `<div class="code"><div class="code-h"><span>${esc(l || t('chat.md.text'))}</span><div class="up-code-actions">${preview}<button type="button" class="btn sm" data-copy>${esc(t('chat.md.copier'))}</button></div></div><pre><code>${esc(code)}</code></pre></div>`;
       },
     },
   });
@@ -58,7 +62,7 @@ export function md(src) {
   if (!window.marked) return '<p>' + esc(src).replace(/\n/g, '<br>') + '</p>';
   const text = String(src);
   if (text.length <= MD_CACHE_MAX_LEN) {
-    const key = t('chat.md.copier') + '\0' + text;
+    const key = t('chat.md.copier') + '\0' + t('agents.insp.preview') + '\0' + text;
     const hit = mdCache.get(key);
     if (hit !== undefined) {
       mdCache.delete(key);

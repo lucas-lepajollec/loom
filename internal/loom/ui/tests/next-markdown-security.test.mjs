@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { formatOf, webPageItem } from '../next/js/features/previews/artifacts.js';
 
 function render(source) {
-  const env = { window: {}, document: { addEventListener() {} }, t: key => key };
+  const env = { formatOf, webPageItem, window: {}, document: { addEventListener() {} }, t: key => key };
   vm.createContext(env);
   vm.runInContext(fs.readFileSync(new URL('../marked.min.js', import.meta.url), 'utf8'), env);
   env.window.marked = env.marked;

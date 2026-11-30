@@ -3,6 +3,7 @@ package loom
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,13 +22,13 @@ func TestSearchSettingsDefaultPersistenceAndInvalidUpdate(t *testing.T) {
 	if w := request(http.MethodGet, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"duckduckgo"`) {
 		t.Fatal("fresh install search unavailable")
 	}
-	w := request(http.MethodPost, `{"provider":"searxng","url":"http://127.0.0.1:8080","key":"synthetic-secret-only"}`)
+	w := request(http.MethodPost, `{"provider":"searxng","url":"http://127.0.0.1:8080","engines":" bing, duckduckgo ","key":"synthetic-secret-only"}`)
 	if w.Code != 200 || bytes.Contains(w.Body.Bytes(), []byte("synthetic-secret-only")) {
 		t.Fatal("credential leak or save failed")
 	}
 	settings := readSearchSettings()
-	if settings.URL != "http://127.0.0.1:8080/search" {
-		t.Fatal("base URL not normalized")
+	if settings.URL != "http://127.0.0.1:8080/search" || settings.Engines != "bing,duckduckgo" {
+		t.Fatal("base URL or engines not normalized")
 	}
 	key, err := searchKey("searxng")
 	if err != nil || key != "synthetic-secret-only" {
@@ -83,5 +84,29 @@ func TestSearchEnabledWithoutPageRenderer(t *testing.T) {
 	}
 	if globalCaps().Internet {
 		t.Fatal("explicit opt-out ignored")
+	}
+}
+
+func TestDiscussionSearchUsesConfiguredSearXNGEngines(t *testing.T) {
+	testHome(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Get("engines") != "bing" || q.Has("categories") || q.Get("q") != "Go documentation" || q.Get("format") != "json" {
+			t.Errorf("unexpected search request: %v", q)
+		}
+		fmt.Fprint(w, `{"results":[{"title":"Documentation","url":"https://go.dev/doc/","content":"Go language"}]}`)
+	}))
+	defer server.Close()
+	cfg, err := validateSearchSettings(searchSettings{Provider: "searxng", URL: server.URL, Engines: "bing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := putStoreJSON(bkState, "web_search_settings", cfg); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"query": "Go documentation"}
+	local := toolWebSearch(args)
+	cloud, err := (cloudTools{web: true}).Execute(t.Context(), "web_search", args)
+	if err != nil || local != cloud || !strings.Contains(local, "https://go.dev/doc/") {
+		t.Fatalf("invalid search results: local=%q cloud=%q err=%v", local, cloud, err)
 	}
 }

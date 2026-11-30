@@ -1,16 +1,16 @@
 import { html, useState, useRef, useEffect, useLayoutEffect } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
-import { get, post } from '../../core/api.js';
+import { get, post, request } from '../../core/api.js';
 import { Icon } from '../../ui/icons.js';
 import { copyText } from '../../ui/clipboard.js';
 import { toast } from '../../ui/dialog.js';
+import { api } from '../agents/client.js';
 import { useOrchestrationLive } from '../agents/orchestration.js';
 import { matchRenderer } from './renderers.js';
-import { appPath, fileQuery } from './navigation.js';
-import { Popover } from '../../ui/controls.js';
-import { arrange, mergeMentions, previewKey, loadUserPrefs, saveUserPrefs, touchPref, closePref, closeAllPref, clearHistoryPref } from './deck.js';
+import { appPath, previewFileURL, useAgentFiles } from './navigation.js';
+import { arrange, mergeMentions, previewKey, loadUserPrefs, saveUserPrefs, touchPref, closePref, clearHistoryPref, toggleFavorite, favoriteEntries } from './deck.js';
 
-const identity = item => JSON.stringify([item.kind, item.target || '', item.port || 0, item.path || '']);
+const identity = previewKey;
 const file = (path, target) => ({ kind: 'file', path, target });
 const title = item => item.label || (item.kind === 'port' ? ':' + item.port : item.path.split('/').pop());
 
@@ -87,51 +87,68 @@ function useSuggestions(id) {
   return items;
 }
 
-function HistoryList({ entries, open, onReopen, onCloseAll, onClear }) {
-  const [q, setQ] = useState('');
-  const needle = q.trim().toLowerCase();
-  const shown = needle ? entries.filter(e => (title(e.item) + ' ' + (e.item.path || '') + ' ' + (e.item.port || '')).toLowerCase().includes(needle)) : entries;
-  return html`<div class="up-history">
-    ${entries.length > 8 && html`<label class="search up-history-search"><${Icon} n="search" /><input type="search" aria-label=${t('preview.history_search')} placeholder=${t('preview.history_search')} value=${q} onInput=${e => setQ(e.currentTarget.value)} /></label>`}
-    ${shown.length ? html`<ul class="up-history-list">${shown.map(e => html`<li key=${e.key}><button type="button" class="up-history-row" onClick=${() => onReopen(e)}
-      title=${[e.item.target, e.item.kind === 'port' ? ':' + e.item.port + (e.item.path || '/') : e.item.path].filter(Boolean).join(' · ')}>
-      <${Icon} n=${matchRenderer(e.item)?.icon || 'file'} /><span class="trunc">${title(e.item)}</span>
-      <small class="muted trunc">${e.reason === 'closed' ? t('preview.history_closed') : e.item.kind === 'port' ? (e.item.path || '/') : dirOf(e.item.path)}</small>
-    </button></li>`)}</ul>` : html`<p class="muted up-history-empty">${t(entries.length ? 'preview.history_none_match' : 'preview.history_empty')}</p>`}
-    <div class="up-history-foot">
-      ${open > 0 && html`<button type="button" class="btn sm" onClick=${onCloseAll}>${t('preview.close_all')}</button>`}
-      ${entries.length > 0 && html`<button type="button" class="btn sm" onClick=${onClear}>${t('preview.history_clear')}</button>`}
+function PreviewMenu({ favorites, recent, history, active, onSelect, onLaunch, onDismiss, onClear }) {
+  const [query, setQuery] = useState('');
+  const input = useRef();
+  useEffect(() => { if (matchMedia('(pointer:fine)').matches) input.current?.focus(); }, []);
+  const needle = query.trim().toLowerCase();
+  const filter = entries => needle ? entries.filter(e => (title(e.item) + ' ' + e.item.path).toLowerCase().includes(needle)) : entries;
+  const groups = [[t('preview.favorites'), filter(favorites)], [t('preview.recent'), filter(recent)], [t('preview.history'), filter(history)]];
+  const group = ([name, shown]) => {
+    if (!shown.length) return null;
+    return html`<section key=${name} class="up-menu-section"><h3>${name}</h3>
+      ${shown.map(({ key, item }) => {
+        const label = title(item);
+        const detail = item.kind === 'port' ? (item.target || 'local') + ' · ' + item.path
+          : item.kind === 'document' || item.path === label ? '' : item.path;
+        return html`<button key=${key} type="button" class="up-menu-row" aria-current=${key === active ? 'true' : undefined}
+          onClick=${() => onSelect(item)}>
+          <${Icon} n=${matchRenderer(item)?.icon || 'file'} />
+          <span><b class="trunc">${label}</b>${detail && html`<small class="trunc">${detail}</small>`}</span>
+          ${key === active && html`<${Icon} n="check" />`}
+        </button>`;
+      })}
+    </section>`;
+  };
+  return html`<div class="up-menu" role="dialog" aria-label=${t('preview.choose')}>
+    <label class="up-menu-search"><${Icon} n="search" /><input ref=${input} type="search" aria-label=${t('preview.history_search')}
+      placeholder=${t('preview.history_search')} value=${query} onInput=${e => setQuery(e.currentTarget.value)} /></label>
+    <div class="up-menu-items">
+      ${groups.map(group)}
+      ${groups.every(([, entries]) => !entries.length) && html`<p class="up-menu-empty">${t(needle ? 'preview.history_none_match' : 'preview.empty')}</p>`}
+    </div>
+    <div class="up-menu-foot">
+      <button type="button" class="up-menu-row" onClick=${onLaunch}><${Icon} n="globe" /><span>${t('preview.add_web')}</span></button>
+      ${active && html`<button type="button" class="up-menu-row" onClick=${onDismiss}><${Icon} n="close" /><span>${t('preview.remove_current')}</span></button>`}
+      ${history.length > 0 && html`<button type="button" class="up-menu-row" onClick=${onClear}><${Icon} n="history" /><span>${t('preview.history_clear')}</span></button>`}
     </div>
   </div>`;
 }
 
-const dirOf = path => { const i = (path || '').lastIndexOf('/'); return i > 0 ? path.slice(0, i) : ''; };
-
-export function PreviewTab({ session, preview, onClose, onFile }) {
+export function PreviewTab({ session, preview, onClose, panelClose = false }) {
   const pushed = useSuggestions(session.id);
   const [picked, setPicked] = useState(null), [grant, setGrant] = useState(null);
   const [launcher, setLauncher] = useState(null), [full, setFull] = useState(false), [revision, refresh] = useState(0);
-  const [target, setTarget] = useState(session.agent ? null : (session.target || 'local'));
-  const [livePorts, setLivePorts] = useState([]);
-  const [openingPort, setOpeningPort] = useState(0);
-  const [pillScroll, setPillScroll] = useState({ left: false, right: false });
-  const dialog = useRef(), expand = useRef(), pillsRef = useRef(), runningApps = useRef(new Map()), historyBtn = useRef();
+  const [target, setTarget] = useState(session.agent ? '' : (session.target || 'local'));
+  const [livePorts, setLivePorts] = useState([]), [openingPort, setOpeningPort] = useState(0);
+  const [menu, setMenu] = useState(false), [missing, setMissing] = useState({});
+  const [fileCheck, setFileCheck] = useState(null);
+  const dialog = useRef(), expand = useRef(), menuBox = useRef(), menuButton = useRef();
+  const runningApps = useRef(new Map()), selection = useRef(0);
   const [prefs, setPrefs] = useState(() => loadUserPrefs(session.id));
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const updatePrefs = fn => setPrefs(p => { const next = fn(p); saveUserPrefs(session.id, next); return next; });
+  const updatePrefs = fn => setPrefs(p => {
+    const next = fn(p); saveUserPrefs(session.id, next); return next;
+  });
 
   useEffect(() => {
+    if (!session.agent) return;
     let active = true;
-    if (session.agent) {
-      get('/api/machines/roles')
-        .then(r => { if (active) setTarget(typeof r.roles?.codeman === 'string' ? r.roles.codeman : ''); })
-        .catch(() => { if (active) setTarget(''); });
-    }
+    get('/api/machines/roles').then(r => {
+      if (active && typeof r.roles?.codeman === 'string') setTarget(r.roles.codeman);
+    }).catch(() => {});
     return () => { active = false; };
   }, [session.agent]);
-
-  const resolvedTarget = target || '';
-  const portTarget = resolvedTarget || 'local';
+  const portTarget = target || 'local';
 
   useEffect(() => {
     let active = true;
@@ -141,15 +158,6 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
     return () => { active = false; };
   }, [portTarget, revision]);
 
-  // Un lien de fichier ouvert depuis la conversation ou le terminal compte
-  // comme une ouverture explicite : il passe en tête de la barre.
-  const fileSelection = session.agent ? preview.recent : preview.active;
-  useEffect(() => {
-    if (!preview.active) return;
-    setPicked(null); setLauncher(null); setGrant(null);
-    updatePrefs(p => touchPref(p, file(preview.active)));
-  }, [preview.active, fileSelection]);
-
   useLayoutEffect(() => {
     const el = dialog.current;
     if (!el) return;
@@ -158,187 +166,155 @@ export function PreviewTab({ session, preview, onClose, onFile }) {
     return () => el.close();
   }, [full]);
 
+  useEffect(() => {
+    if (!menu) return;
+    const close = event => { if (!menuBox.current?.contains(event.target)) setMenu(false); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menu]);
+
   function reduce() { setFull(false); requestAnimationFrame(() => expand.current?.focus()); }
+  function closeMenu() { setMenu(false); menuButton.current?.focus({ preventScroll: true }); }
 
-  const normalizeItem = item => {
-    if (!item) return null;
-    if (item.explicitTarget) return item;
-    if (item.kind === 'port') return { ...item, target: item.target || portTarget };
-    return { ...item, target: item.target || resolvedTarget };
-  };
-
-  // Tout ce que la session a cité ou reçu d'un agent, rangé du plus récent au
-  // plus ancien : la barre en garde dix, le reste va dans l'historique.
   const mentions = mergeMentions(preview.mentions || {}, [
     ...[...(preview.recent || []), ...(preview.detected || [])].map(p => ({ item: file(p), at: 1 })),
     ...pushed.map(p => ({ item: { ...p, explicitTarget: true }, at: p.at || 1 })),
   ]);
-  const pickedKey = picked ? previewKey(picked.raw || picked) : '';
-  const { open: openEntries, history } = arrange(mentions, prefs, pickedKey);
-  // Une application ne s'affiche qu'une fois ouverte (ticket d'accès) : sans
-  // choix explicite, on montre le fichier le plus récent.
-  const fallback = preview.active ? file(preview.active) : openEntries.find(e => e.item.kind === 'file')?.item;
-  const activeRaw = picked ? (picked.raw || picked) : fallback;
-  const active = normalizeItem(activeRaw);
-  const activeKey = activeRaw ? previewKey(activeRaw) : '';
-  const activeAt = activeRaw && activeRaw.kind === 'file' ? (mentions[activeKey]?.at || 0) : 0;
-  const items = new Map(openEntries.map(e => [e.key, e.item]));
-  if (activeRaw && !items.has(activeKey) && !launcher) items.set(activeKey, activeRaw);
+  const pickedKey = picked ? previewKey(picked) : '';
+  const { open: recent, history } = arrange(mentions, prefs, pickedKey);
+  const favorites = favoriteEntries(mentions, prefs);
+  const favoriteKeys = new Set(favorites.map(e => e.key));
+  const fallback = recent.find(({ key, item }) => ['file', 'document'].includes(item.kind)
+    && (!missing[key] || missing[key] < (mentions[key]?.at || 0))
+    && (item.kind !== 'document' || typeof item.content === 'string'))?.item;
+  const active = picked?.kind === 'document' ? (mentions[pickedKey]?.item || picked) : picked || fallback;
+  const activeKey = active ? previewKey(active) : '';
+  const activeAt = active?.kind === 'file' ? (mentions[activeKey]?.at || 0) : 0;
+  const renderer = active && matchRenderer(active);
+  const fileURL = path => previewFileURL(active, session, path);
 
-  useLayoutEffect(() => {
-    const nav = pillsRef.current;
-    if (!nav) return;
-    const sync = () => {
-      const left = nav.scrollLeft > 4;
-      const right = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4;
-      setPillScroll(prev => (prev.left === left && prev.right === right ? prev : { left, right }));
-    };
-    sync();
-    const cur = nav.querySelector('.cm-preview-pill.on');
-    if (cur && typeof cur.scrollIntoView === 'function') cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    nav.addEventListener('scroll', sync, { passive: true });
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
-    ro?.observe(nav);
-    return () => { nav.removeEventListener('scroll', sync); ro?.disconnect(); };
-  }, [items.size, active ? identity(active) : '', full]);
-
-  const onPillsWheel = e => {
-    const nav = pillsRef.current;
-    if (!nav || nav.scrollWidth <= nav.clientWidth) return;
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      e.preventDefault();
-      nav.scrollLeft += e.deltaY;
+  async function select(raw, opened) {
+    const seq = ++selection.current;
+    setFileCheck(null);
+    let result = raw;
+    if (raw.kind === 'file' && raw.path.startsWith('/') && useAgentFiles(raw, session)) {
+      setOpeningPort(0);
+      setFileCheck({ pending: true });
+      try {
+        const probe = await request(previewFileURL(raw, session), { method: 'HEAD', timeout: 15000 });
+        if (seq !== selection.current) return;
+        if (probe.status === 404) {
+          const attachment = await api.registerPreviewAttachment(session.id, raw.path);
+          if (seq !== selection.current) return;
+          if (typeof attachment?.attachmentId !== 'string' || !attachment.attachmentId) throw new Error(t('preview.file_missing'));
+          result = { ...raw, attachmentId: attachment.attachmentId };
+        }
+        setFileCheck(null);
+      } catch (error) {
+        if (seq !== selection.current) return;
+        setFileCheck({ error: error.status === 404 ? t('preview.file_missing') : error.message });
+      }
     }
-  };
-  const nudgePills = dir => {
-    const nav = pillsRef.current;
-    if (nav) nav.scrollBy({ left: dir * 180, behavior: 'smooth' });
-  };
-
-  async function select(rawItem, opened) {
-    const item = normalizeItem(rawItem);
+    const item = raw.kind === 'port' ? { ...raw, target: raw.target || portTarget } : raw;
     if (item.kind === 'port') {
       const key = JSON.stringify([item.target, item.port]);
-      if (opened) {
-        runningApps.current.set(key, opened.preview);
-        if (session.id) {
-          post('/api/previews/session', { ...item, session_id: session.id }).then(result => {
-            if (!result.ok) toast(result.error, 'err');
-          });
-        }
-      } else {
+      if (!opened) {
         const info = runningApps.current.get(key);
         if (!info || info.expires * 1000 <= Date.now()) {
-          const cleanPath = appPath(item.path || '/') || '/';
           setOpeningPort(item.port);
-          const r = await post('/api/previews', { action: 'open', target: item.target, port: item.port, path: cleanPath, consent: true });
+          const r = await post('/api/previews', { action: 'open', target: item.target, port: item.port,
+            path: appPath(item.path || '/') || '/', consent: true });
+          if (r.ok) runningApps.current.set(key, r.preview);
+          if (seq !== selection.current) return;
           setOpeningPort(0);
           if (!r.ok) { setLauncher(item); toast(r.error, 'err'); return; }
-          runningApps.current.set(key, r.preview);
-          if (session.id) {
-            post('/api/previews/session', { ...item, path: cleanPath, session_id: session.id }).catch(() => {});
-          }
           opened = r;
         } else {
           opened = { preview: info, url: info.origin + (appPath(item.path || '/') || '/') };
         }
       }
+      runningApps.current.set(key, opened.preview);
+      if (session.id) post('/api/previews/session', { ...item, session_id: session.id }).catch(() => {});
     }
-    setLauncher(null); setGrant(opened || null);
-    updatePrefs(p => touchPref(p, rawItem));
-    if (item.kind === 'file' && !item.explicitTarget) onFile?.(item.path);
-    setPicked({ ...item, raw: rawItem });
+    setOpeningPort(0);
+    setLauncher(null); setGrant(opened || null); setPicked(result);
+    updatePrefs(p => touchPref(p, raw));
   }
 
-  // Fermer un aperçu de la barre : il rejoint l'historique et ne revient que
-  // s'il est cité de nouveau ou rouvert.
-  async function dismiss(key) {
-    if (key === activeKey) {
-      if (grant && active?.kind === 'port') {
-        post('/api/previews', { action: 'close', id: grant.preview.id }).catch(() => {});
-        runningApps.current.delete(JSON.stringify([active.target, active.port]));
-      }
-      const next = openEntries.find(e => e.key !== key && e.item.kind === 'file');
-      setGrant(null);
-      setPicked(next ? { ...normalizeItem(next.item), raw: next.item } : null);
-    }
-    updatePrefs(p => closePref(p, key));
+  // Explicit intent from a conversation link, a cited file or terminal.
+  const requested = preview.request?.item || (preview.active && file(preview.active));
+  const requestedKey = requested ? previewKey(requested) : '';
+  const requestStamp = preview.request?.seq ?? (session.agent ? preview.recent : undefined);
+  useEffect(() => {
+    if (requested) select(requested);
+  }, [requestedKey, requestStamp]);
+  useEffect(() => () => { selection.current++; }, []);
+
+  async function stopApp() {
+    if (!grant || active?.kind !== 'port') return true;
+    const result = await post('/api/previews', { action: 'close', id: grant.preview.id });
+    if (!result.ok) { toast(result.error, 'err'); return false; }
+    runningApps.current.delete(JSON.stringify([active.target || portTarget, active.port]));
+    return true;
+  }
+
+  async function dismiss() {
+    closeMenu();
+    selection.current++;
+    setFileCheck(null); setOpeningPort(0);
+    if (!await stopApp()) return;
+    updatePrefs(p => closePref(p, activeKey));
+    setPicked(null); setGrant(null);
   }
 
   async function close() {
-    if (grant && active?.kind === 'port') {
-      const result = await post('/api/previews', { action: 'close', id: grant.preview.id });
-      if (!result.ok) { toast(result.error, 'err'); return; }
-      runningApps.current.delete(JSON.stringify([active.target, active.port]));
-    }
-    setGrant(null); setPicked(null); setFull(false); onClose();
+    selection.current++;
+    if (!await stopApp()) return;
+    setMenu(false); setGrant(null); setPicked(null); setFull(false); onClose();
   }
 
-  const renderer = active && matchRenderer(active);
-  const fileURL = path => '/api/files/raw?' + fileQuery(active, session, path);
-  const waitingTarget = session.agent && target === null && active?.kind === 'file' && !active.explicitTarget && (!renderer?.readsText || active.path.startsWith('/'));
-  // Codeman may run outside any paired machine. Relative text still uses its
-  // official file-content endpoint. Never substitute the local binary file.
-  const missingMachine = !waitingTarget && active?.kind === 'file' && !active.target &&
-    (!renderer?.readsText || active.path.startsWith('/'));
-
   return html`<dialog ref=${dialog} aria-label=${t('agents.insp.preview')} class=${'cm-preview up-tab' + (full ? ' up-full' : '')}
-    onCancel=${e => { e.preventDefault(); reduce(); }} onKeyDown=${e => { if (full && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); reduce(); } }}>
+    onCancel=${e => { e.preventDefault(); if (menu) closeMenu(); else reduce(); }}
+    onKeyDown=${e => { if (e.key !== 'Escape') return; if (menu || full) { e.preventDefault(); e.stopPropagation(); if (menu) closeMenu(); else reduce(); } }}>
     <div class="cm-preview-bar">
-      ${items.size > 0 ? html`<div class="cm-preview-pills-wrap">
-        ${pillScroll.left && html`<button type="button" class="cm-ptab-scroll left" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(-1)}><${Icon} n="left" /></button>`}
-        <div class="cm-preview-pills" ref=${pillsRef} onWheel=${onPillsWheel}>${[...items].map(([key, item]) => html`<span key=${key}
-          class=${'cm-preview-pill' + (!launcher && key === activeKey ? ' on' : '')}><button type="button" class="cm-preview-pill-open"
-          title=${[item.target, item.kind === 'port' ? ':' + item.port + (item.path || '/') : item.path].filter(Boolean).join(' · ')}
-          aria-current=${!launcher && key === activeKey ? 'true' : undefined}
-          disabled=${openingPort > 0 && item.kind === 'port' && openingPort === item.port}
-          onClick=${() => select(item)}><${Icon} n=${matchRenderer(item)?.icon || 'file'} /><span class="trunc">${title(item)}</span></button><button type="button"
-          class="cm-preview-pill-x" aria-label=${t('preview.close_one', { name: title(item) })} title=${t('preview.close_one', { name: title(item) })}
-          onClick=${() => dismiss(key)}><${Icon} n="close" /></button></span>`)}</div>
-        ${pillScroll.right && html`<button type="button" class="cm-ptab-scroll right" tabIndex="-1" aria-hidden="true" onClick=${() => nudgePills(1)}><${Icon} n="right" /></button>`}
-      </div>` : html`<span class="grow"></span>`}
+      <div class="up-picker" ref=${menuBox}>
+        <button type="button" ref=${menuButton} class="up-picker-button" aria-haspopup="dialog" aria-expanded=${menu} onClick=${() => setMenu(v => !v)}>
+          <${Icon} n=${!launcher && renderer ? renderer.icon : 'eye'} /><b class="trunc">${!launcher && active ? title(active) : t('preview.choose')}</b><${Icon} n="chevron" />
+        </button>
+        ${menu && html`<${PreviewMenu} active=${activeKey} favorites=${favorites}
+          recent=${recent.filter(e => !favoriteKeys.has(e.key))} history=${history.filter(e => !favoriteKeys.has(e.key))}
+          onSelect=${item => { closeMenu(); select(item); }}
+          onLaunch=${() => { closeMenu(); selection.current++; setOpeningPort(0); setFileCheck(null); setLauncher({ target: portTarget }); }}
+          onDismiss=${dismiss} onClear=${() => updatePrefs(clearHistoryPref)} />`}
+      </div>
       <div class="cm-preview-bar-acts">
-        ${!launcher && active?.kind === 'file' && html`
-          <button type="button" class="icon-btn" aria-label=${t('agents.files.copy_path')} title=${active.path} onClick=${() => copyText(active.path).then(() => toast(t('agents.copied')))}><${Icon} n="copy" /></button>
-          <button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')} onClick=${() => refresh(n => n + 1)}><${Icon} n="refresh" /></button>
-          ${active.target && !renderer?.readsText && html`<a class="icon-btn" aria-label=${t('preview.external')} title=${t('preview.external')} href=${fileURL(active.path)} target="_blank" rel="noopener noreferrer"><${Icon} n="link" /></a>`}`}
-        <button type="button" ref=${historyBtn} class="icon-btn cm-preview-hist" aria-label=${t('preview.history_n', { n: history.length })} title=${t('preview.history')}
-          aria-expanded=${historyOpen} aria-haspopup="dialog" onClick=${() => setHistoryOpen(v => !v)}>
-          <${Icon} n="history" />${history.length > 0 && html`<em class="cm-ptab-n">${history.length > 99 ? '99+' : history.length}</em>`}
-        </button>
-        ${historyOpen && html`<${Popover} sheet anchor=${historyBtn.current} label=${t('preview.history')} width=${320} onClose=${() => setHistoryOpen(false)}>
-          <${HistoryList} entries=${history} open=${items.size}
-            onReopen=${e => { setHistoryOpen(false); select(e.item); }}
-            onCloseAll=${() => { setHistoryOpen(false); setPicked(null); setGrant(null); updatePrefs(p => closeAllPref(p, [...items.keys()])); }}
-            onClear=${() => updatePrefs(p => clearHistoryPref(p))} />
-        </${Popover}>`}
-        <button type="button" class="icon-btn" aria-label=${t('preview.add_web')} title=${t('preview.add_web')} aria-pressed=${!!launcher} onClick=${() => setLauncher(l => l ? null : { target: portTarget })}>
-          <${Icon} n="globe" />
-        </button>
-        <button type="button" ref=${expand} class="icon-btn" aria-label=${t(full ? 'preview.reduce' : 'preview.expand')} title=${t(full ? 'preview.reduce' : 'preview.expand')} aria-pressed=${full} onClick=${() => full ? reduce() : setFull(true)}>
+        ${!launcher && active && html`<button type="button" class="icon-btn up-favorite" aria-pressed=${favoriteKeys.has(activeKey)}
+          aria-label=${t(favoriteKeys.has(activeKey) ? 'preview.unfavorite' : 'preview.favorite')}
+          title=${t(favoriteKeys.has(activeKey) ? 'preview.unfavorite' : 'preview.favorite')} onClick=${() => updatePrefs(p => toggleFavorite(p, active))}><${Icon} n="star" /></button>`}
+        ${!launcher && active?.kind === 'file' && html`<button type="button" class="icon-btn up-copy-path" aria-label=${t('agents.files.copy_path')} title=${active.path}
+          onClick=${() => copyText(active.path).then(() => toast(t('agents.copied')))}><${Icon} n="copy" /></button>`}
+        ${!launcher && active && html`<button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')}
+          onClick=${() => { setMissing({}); if (fileCheck?.error && active) select(active); refresh(n => n + 1); }}><${Icon} n="refresh" /></button>`}
+        <button type="button" ref=${expand} class="icon-btn" aria-label=${t(full ? 'preview.reduce' : 'preview.expand')}
+          title=${t(full ? 'preview.reduce' : 'preview.expand')} aria-pressed=${full} onClick=${() => full ? reduce() : setFull(true)}>
           <${Icon} n=${full ? 'shrink' : 'expand'} />
         </button>
-        <button type="button" class="icon-btn" aria-label=${t('agents.preview.close')} title=${t('agents.preview.close')} onClick=${close}>
+        ${(!panelClose || full) && html`<button type="button" class="icon-btn" aria-label=${t('agents.preview.close')} title=${t('agents.preview.close')} onClick=${close}>
           <${Icon} n="close" />
-        </button>
+        </button>`}
       </div>
     </div>
     <div class="cm-preview-body">
-    ${launcher ? html`<${WebLauncher} key=${identity(launcher)} suggestion=${launcher} onOpen=${select} cancel=${() => setLauncher(null)} />`
-    : !active ? html`<div class="up-empty">
-        <p class="muted">${t('preview.empty')}</p>
-        ${livePorts.length > 0 && html`<div class="up-empty-ports">
-          <small class="muted">${t('preview.ports')}</small>
-          <div class="up-toolbar">${livePorts.map(port => html`<button type="button" class="btn sm" key=${port}
-            disabled=${openingPort === port}
-            onClick=${() => select({ kind: 'port', target: portTarget, port, path: '/' })}>
-            <${Icon} n="globe" /><span>:${port}</span></button>`)}</div>
-        </div>`}
-      </div>`
-    : waitingTarget ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
-    : missingMachine ? html`<p class="up-status" role="status">${t('preview.unknown_machine')}</p>`
-    : active.kind === 'port' && !grant ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
-    : html`<${RenderItem} key=${identity(active) + revision + ':' + activeAt} renderer=${renderer} grant=${grant}
-      item=${active} session=${session} select=${select} fileURL=${fileURL} />`}
+      ${launcher ? html`<${WebLauncher} key=${identity(launcher)} suggestion=${launcher} onOpen=${select} cancel=${() => setLauncher(null)} />`
+        : fileCheck?.error ? html`<p class="up-status" role="alert">${fileCheck.error}</p>`
+        : openingPort || fileCheck?.pending ? html`<p class="up-status" role="status">${t('connections.mcp.loading')}</p>`
+        : !active ? html`<div class="up-empty"><p class="muted">${t('preview.empty')}</p>
+          ${livePorts.length > 0 && html`<div class="up-empty-ports"><small class="muted">${t('preview.ports')}</small>
+            <div class="up-toolbar">${livePorts.map(port => html`<button type="button" class="btn sm" key=${port}
+              onClick=${() => select({ kind: 'port', target: portTarget, port, path: '/' })}><${Icon} n="globe" /><span>:${port}</span></button>`)}</div>
+          </div>`}</div>`
+        : renderer && html`<${RenderItem} key=${activeKey + ':' + revision + ':' + activeAt} renderer=${renderer} grant=${grant}
+          item=${active} session=${session} select=${select} fileURL=${fileURL}
+          onUnavailable=${() => { if (!picked) setMissing(m => ({ ...m, [activeKey]: Date.now() })); }} />`}
     </div></dialog>`;
 }

@@ -913,7 +913,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
         ${activeTab === 'changes' && html`<${ChangesTab} id=${s.id} workingDir=${s.workingDir} editsState=${editsState} refreshEdits=${refreshEdits} gitState=${gitState} refreshGit=${refreshGit} />`}
         ${activeTab === 'files' && html`<${FilesTab} id=${s.id} />`}
         ${activeTab === 'subagents' && html`<${SubagentsTab} session=${s} subState=${subState} refreshSub=${refreshSub} />`}
-        ${activeTab === 'preview' && html`<${PreviewTab} key=${s.id} session=${{ ...s, agent: true }} preview=${preview} onFile=${p => openPreview(s.id, p, { openPanel: false })} onClose=${() => closePreview(s.id)} />`}
+        ${activeTab === 'preview' && html`<${PreviewTab} key=${s.id} session=${{ ...s, agent: true }} preview=${preview} onClose=${() => closePreview(s.id)} />`}
       </div>`}
     </div>
   </aside>`;

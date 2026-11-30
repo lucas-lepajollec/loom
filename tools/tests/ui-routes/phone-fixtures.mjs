@@ -161,6 +161,19 @@ export function phoneFixtures(ws, remote) {
     if (path === '/api/files/raw' && new URL(route.request().url()).searchParams.get('path') === 'fixture.obj') {
       return route.fulfill({ contentType: 'model/obj', body: 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3' });
     }
+    if (path === '/api/previews/document') return route.continue();
+    if (path === '/api/previews/reader') return route.fulfill({ json: { ok: true, content: '# Public documentation fixture' } });
+    if (path === '/api/codeman/v1/sessions/fixture-session-0/file-raw'
+      && new URL(route.request().url()).searchParams.get('path') === '/workspace/control/Outside note.md') {
+      return route.fulfill({ status: 404, json: { success: false, errorCode: 'NOT_FOUND' } });
+    }
+    if (path === '/api/codeman/v1/sessions/fixture-session-0/attachments' && route.request().method() === 'POST') {
+      if (route.request().postDataJSON()?.path !== '/workspace/control/Outside note.md') throw new Error('Wrong attachment path');
+      return route.fulfill({ json: { success: true, data: { attachmentId: 'fixture-attachment' } } });
+    }
+    if (path === '/api/codeman/v1/sessions/fixture-session-0/attachments/fixture-attachment/raw') {
+      return route.fulfill({ contentType: 'text/plain', body: '---\nstatus: active\n---\n# Attachment fixture' });
+    }
     if (path === '/api/previews/session' && route.request().method() === 'POST') return route.fulfill({ json: { ok: true } });
     if (path === '/api/estimate') return route.fulfill({ json: { ok: true, gpu_mb: 1024, vram_total_mb: 8192, ram_offload_mb: 0 } });
     if (path === '/api/chat/reset') return route.fulfill({ json: { ok: true, initial_choice: { kind: 'local', model: localModel.path, name: localModel.name } } });

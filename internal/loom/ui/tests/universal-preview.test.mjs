@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchRenderer, registerPreviewRenderer } from '../next/js/features/previews/renderers.js';
-import { appPath, viewportSize, fileQuery } from '../next/js/features/previews/navigation.js';
+import { appPath, viewportSize, fileQuery, previewFileURL } from '../next/js/features/previews/navigation.js';
 import {
   extractPreviewPortsFromText,
   extractUrlsFromText,
   extractMentionedFiles,
+  normalizeSessionPath,
+  resolvePreviewFileLink,
 } from '../next/js/features/agents/panel-helpers.js';
+import { discussionDocuments, documentItem, renderedMarkdown, webPageItem } from '../next/js/features/previews/artifacts.js';
+import { toggleFavorite, favoriteEntries, touchPref, previewKey, clearHistoryPref } from '../next/js/features/previews/deck.js';
 import { parseOBJ, parseSTL, parsePLY } from '../next/js/features/previews/mesh.js';
 import { parseGLTF } from '../next/js/features/previews/gltf.js';
 
@@ -74,6 +78,39 @@ test('viewport rotation and navigation stay inside the selected app or session d
     scope: 'machine',
     dir: '/repo',
   });
+});
+
+test('discussion preview choices keep identity while storing only favorite metadata', () => {
+  const fence = '```';
+  const content = '<title>Prototype</title><h1>Example</h1>';
+  const { documents, prose } = discussionDocuments([
+    '[Notes](docs/note.md)', fence + 'html', content, fence,
+    fence + 'constructor', 'ignored content', fence,
+    fence + 'svg', '<svg>unfinished',
+  ].join('\n'));
+  assert.deepEqual(documents, [documentItem('html', content)]);
+  assert.equal(prose, '[Notes](docs/note.md)');
+  assert.equal(renderedMarkdown('---\nstatus: draft\n---\n# Document'), '# Document');
+  assert.equal(renderedMarkdown('---\n\n# Document'), '---\n\n# Document');
+  const [item] = documents;
+  const prefs = clearHistoryPref(touchPref(toggleFavorite({}, item), item));
+  assert.equal(JSON.stringify(prefs).includes(content), false);
+  assert.equal(favoriteEntries({ [previewKey(item)]: { item } }, prefs)[0].item, item);
+  assert.equal(webPageItem('https://example.org/guide').kind, 'webpage');
+  assert.equal(webPageItem('http://127.0.0.1:5173/docs').kind, 'port');
+  assert.equal(webPageItem('http://169.254.169.254/private'), null);
+});
+
+test('Codeman preview URLs preserve session scope, spaces, and guarded attachments', () => {
+  const session = { id: 'session', workingDir: '/workspace', agent: true };
+  const path = normalizeSessionPath('file:///workspace/docs/My%20note.md#L1', session.workingDir);
+  assert.equal(path, 'docs/My note.md');
+  assert.equal(resolvePreviewFileLink('../assets/A%20B.svg#diagram', '/workspace', 'docs/index.md'), 'assets/A B.svg');
+  assert.equal(resolvePreviewFileLink('../../secret.md', '/workspace', 'docs/index.md'), '');
+  const item = { path, kind: 'file' };
+  assert.match(previewFileURL(item, session), /^\/api\/codeman\/v1\/sessions\/session\/file-raw\?path=docs%2FMy\+note.md$/);
+  assert.match(previewFileURL({ ...item, attachmentId: 'fixture' }, session), /\/attachments\/fixture\/raw$/);
+  assert.match(previewFileURL({ ...item, explicitTarget: true, target: 'studio' }, session), /^\/api\/files\/raw.*machine=studio/);
 });
 
 test('OBJ triangulates negative-index polygons and rejects missing vertices', () => {

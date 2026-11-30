@@ -3,7 +3,7 @@ import { t, locale, tSource } from '../../core/i18n.js';
 // llama.cpp ; Cloud = fournisseur, usage, coût.
 import { html, useState, useEffect, useRef, useMemo, useStore, cls, fmtTok, fmtSecs, baseName } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
-import { Seg, Switch, Tip } from '../../ui/controls.js';
+import { Tip } from '../../ui/controls.js';
 import { ListPick } from '../../ui/listpick.js';
 import { Logo } from '../../ui/logo.js';
 import { WorkspacePicker } from '../workspaces/folders.js';
@@ -20,13 +20,13 @@ import { panelState, DEFAULT_PANEL_WIDTH, clampPanelWidth, setLivePanelWidth, sa
 
 import { PreviewTab } from '../previews/tab.js';
 import { mergeMentions, previewKey } from '../previews/deck.js';
-import { extractFilesFromText, extractUrlsFromText } from '../agents/panel-helpers.js';
+import { extractFilesFromText } from '../agents/panel-helpers.js';
+import { discussionDocuments } from '../previews/artifacts.js';
 
 const scanned = new WeakMap();
 
-function DiscussionPreview({ onClose }) {
-  const { id, workingDir, items } = useStore(chat, c => ({ id: c.sessionId || '', workingDir: c.session?.workdir || '', items: c.items }));
-  const [active, setActive] = useState('');
+function DiscussionPreview({ onClose, request }) {
+  const { id, workingDir, items } = useStore(chat, c => ({ id: c.sessionId || '', workingDir: c.session?.workdir || '', items: c.frozen || c.items }));
   // Une discussion n'horodate pas ses messages : chaque mention compte à la
   // première lecture, les plus récentes d'abord.
   const seen = useRef({ id: '', mentions: {} });
@@ -35,24 +35,22 @@ function DiscussionPreview({ onClose }) {
     const now = Date.now(), n = items.length, fresh = [];
     items.forEach((it, i) => {
       const text = it.text || '';
-      if (!text) return;
+      if (!text || it.k !== 'assistant') return;
       const at = now - (n - i);
       let found = scanned.get(it);
       if (!found || found.len !== text.length || found.dir !== workingDir) {
-        found = { len: text.length, dir: workingDir, files: extractFilesFromText(text, workingDir), urls: extractUrlsFromText(text) };
+        const { documents, prose } = discussionDocuments(text);
+        found = { len: text.length, dir: workingDir, documents, files: extractFilesFromText(prose, workingDir) };
         scanned.set(it, found);
       }
       for (const path of found.files) fresh.push({ item: { kind: 'file', path }, at });
-      for (const href of found.urls) {
-        const u = new URL(href);
-        fresh.push({ item: { kind: 'port', port: Number(u.port), path: u.pathname + u.search + u.hash }, at });
-      }
+      for (const item of found.documents) fresh.push({ item, at });
     });
     const known = seen.current.mentions;
     seen.current.mentions = mergeMentions(known, fresh.filter(m => !known[previewKey(m.item)]));
-    return { active, recent: [], detected: [], mentions: seen.current.mentions };
-  }, [active, id, items, workingDir]);
-  return html`<${PreviewTab} key=${id} preview=${preview} session=${{ id, workingDir }} onFile=${setActive} onClose=${onClose} />`;
+    return { mentions: seen.current.mentions };
+  }, [id, items, workingDir]);
+  return html`<${PreviewTab} key=${id} preview=${{ ...preview, request: request?.id === id ? request : null }} session=${{ id, workingDir }} panelClose=${true} onClose=${onClose} />`;
 }
 
 const KV = ({ k, children }) => html`<div class="kv"><span>${k}</span><span>${children}</span></div>`;
@@ -87,7 +85,7 @@ function CloudPanel() {
   </div>`;
 }
 
-export function Inspector({ open, onClose, phone }) {
+export function Inspector({ open, onClose, phone, mode, request }) {
   useStore(app, a => a.status && a.status.model);
   // currentExec() dépend de la discussion et du registre des runtimes (chargé après).
   useStore(chat, executionKey);
@@ -97,13 +95,12 @@ export function Inspector({ open, onClose, phone }) {
   useEffect(() => () => { document.body.classList.remove('cm-dragging'); }, []);
   const exec = currentExec();
   const title = exec.kind === 'local' ? t("inspector.inspector.parametres") : exec.kind === 'cloud' ? t("inspector.inspector.modele") : t("inspector.inspector.session");
-  const [preview, showPreview] = useState(false);
+  const preview = mode === 'preview';
   const sid = useStore(chat, c => c.sessionId);
   const settings = exec.kind === 'local' ? html`<${LocalParams} />` : exec.kind === 'cloud' ? html`<${CloudPanel} />` : html`<p class="note">${t('runtime.retired')}</p>`;
-  const content = html`<div class="up-discussion-tabs"><${Seg} value=${preview ? 'preview' : 'settings'} label=${t('agents.insp.tabs')}
-    options=${[{ value: 'settings', label: title }, { value: 'preview', label: t('agents.insp.preview') }]} onChange=${v => showPreview(v === 'preview')} /></div>
-    ${!open ? null : preview ? html`<${DiscussionPreview} key=${sid} onClose=${() => showPreview(false)} />` : settings}`;
-  if (phone) return open ? html`<${Modal} title=${title} onClose=${onClose} class="chat-inspector-sheet" focusField=${false}>${content}</${Modal}>` : null;
+  const content = !open ? null : preview
+    ? html`<${DiscussionPreview} key=${sid} request=${request} onClose=${onClose} />` : settings;
+  if (phone) return open ? html`<${Modal} title=${preview ? t('agents.insp.preview') : title} onClose=${onClose} class="chat-inspector-sheet" focusField=${false}>${content}</${Modal}>` : null;
   const onResizeDown = e => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
@@ -135,7 +132,7 @@ export function Inspector({ open, onClose, phone }) {
       onDblClick=${() => savePanelWidth(DEFAULT_PANEL_WIDTH)} onKeyDown=${onResizeKey}><i></i></div>`}
     <div class="insp-in" style=${open ? `width:${wPx}px` : undefined}>
       <header class="insp-head">
-        <b class="insp-title">${title}</b>
+        <b class="insp-title">${preview ? t('agents.insp.preview') : title}</b>
         <button class="icon-btn" aria-label="${t("inspector.inspector.fermer_le_panneau")}" onClick=${onClose}><${Icon} n="close" /></button>
       </header>
       <div class="insp-scroll" key=${exec.kind}>${content}</div>

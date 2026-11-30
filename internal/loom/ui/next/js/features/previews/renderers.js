@@ -1,4 +1,4 @@
-// A renderer owns matching, its pill symbol and its view. Load heavy viewers
+// A renderer owns matching, its menu icon and its view. Load heavy viewers
 // only when an artifact is selected. New registrations take precedence.
 const registry = [];
 export function registerPreviewRenderer(renderer) {
@@ -34,4 +34,12 @@ registerPreviewRenderer({
   icon: 'globe',
   matches: (item) => item.kind === 'port',
   load: () => import('./web-view.js').then((m) => m.WebView),
+});
+registerPreviewRenderer({
+  id: 'document', icon: 'file', matches: item => item.kind === 'document',
+  load: () => import('./documents.js').then(m => m.DocumentView),
+});
+registerPreviewRenderer({
+  id: 'reader', icon: 'globe', matches: item => item.kind === 'webpage',
+  load: () => import('./documents.js').then(m => m.ReaderView),
 });

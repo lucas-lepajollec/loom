@@ -14,10 +14,12 @@
 - **Model-aware discussion settings** use GGUF metadata, managed engine
   settings and the selected cloud model's reported parameters. Cloud
   generation settings are saved per discussion and validated before sending.
-- **Previews follow the session**. The Preview bar ranks every file, edited
-  file, local app and agent suggestion by its latest mention, keeps the ten
-  most recent and moves the rest to a searchable history. Pills can be closed
-  and come back when cited again; the shown file reloads when it changes.
+- **Preview menu** replaces file tabs with searchable favorites, recent
+  previews and history. Source files follow their Codeman session, including
+  remote workspaces and authorized attachments. Discussions can open HTML,
+  SVG, Markdown and public page previews from the reply.
+- **SearXNG** can use explicitly selected engines and reports unavailable
+  engines when a search returns zero results.
 - **Reliable quotas**. Each subscription account is read on its own in the
   background, so one slow or failing CLI no longer hides the others. The last
   known value stays visible with its age, readings survive a restart, a passed
