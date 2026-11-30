@@ -1,5 +1,12 @@
 # Discussion events and notifications
 
+## In Loom
+
+The bell displays pending requests, unread replies and available updates,
+including updates for paired nodes. While Loom is open, new notices appear in
+a banner with a link to the relevant screen. On mobile, open the bell in
+**To do**. Background delivery uses the individually configured channels below.
+
 Phase 4b adds [central Policy](policy.md) decisions for opt-in summaries and
 canonical capability approvals. Policy confirmations reuse these Tasks/request
 and phone action contracts. `capability.degraded` and `capability.restored` are

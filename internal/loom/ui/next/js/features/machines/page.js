@@ -12,6 +12,8 @@ import { Discovered, PairDialog } from '../settings/machines.js';
 import { MachineDialog } from './edit.js';
 import { MachineCard, MachineTerminals } from './cards.js';
 import { MachineDetail, MachinesBack } from './detail.js';
+import { UpdateAllNodes } from './node-updates.js';
+import { waitForUpdatedVersion } from '../settings/updates.js';
 
 function useMachines() {
   const [remote, setRemote] = useState(null);
@@ -139,6 +141,9 @@ export function MachinesPage({ route }) {
         <button class="btn primary" onClick=${() => setPair({})}>${t('machines.add.title')}</button>
       </div>
     </div>`}
+    ${remote?.some(m => m.node_id || m.node_url) && html`
+      <${UpdateAllNodes} machines=${remote} onDone=${reload} waitForVersion=${waitForUpdatedVersion} />
+    `}
     <div class="machine-grid">
       ${machines.map(machine => html`<${MachineCard} key=${machine.id} ...${observations(machine)} phone=${phone} />`)}
     </div>

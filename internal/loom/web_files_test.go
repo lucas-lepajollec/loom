@@ -19,6 +19,7 @@ func filesCall(t *testing.T, h http.HandlerFunc, method, target, body string) (i
 		r = httptest.NewRequest(method, target, nil)
 	} else {
 		r = httptest.NewRequest(method, target, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
 	}
 	w := httptest.NewRecorder()
 	h(w, r)
@@ -123,5 +124,25 @@ func TestFilesRenameAndTrash(t *testing.T) {
 	}
 	if code, _ := filesCall(t, handleFilesOp, "POST", "/api/files/op", `{"op":"mkdir","path":"journal"}`); code != 200 {
 		t.Fatal("mkdir failed")
+	}
+}
+
+func TestFilesStartingDirectoryIsIndependentOfSecondBrain(t *testing.T) {
+	dir := secondBrainFixture(t)
+	const local = "/api/files/home?machine=local"
+	if code, got := filesCall(t, handleFilesHome, "GET", local, ""); code != 200 || got["path"] != "." {
+		t.Fatalf("default starting directory: %d %v", code, got)
+	}
+	if code, got := filesCall(t, handleFilesHome, "POST", local, `{"path":"srv/work"}`); code != 200 || got["path"] != "srv/work" {
+		t.Fatalf("save starting directory: %d %v", code, got)
+	}
+	if code, _ := filesCall(t, handleFilesHome, "POST", local, `{"path":"../outside"}`); code == 200 {
+		t.Fatal("accepted parent traversal")
+	}
+	if code, got := filesCall(t, handleFilesHome, "GET", local, ""); code != 200 || got["path"] != "srv/work" {
+		t.Fatalf("persisted starting directory: %d %v", code, got)
+	}
+	if got := secondBrainDir(); got != dir {
+		t.Fatalf("explorer changed the second brain: %q, want %q", got, dir)
 	}
 }

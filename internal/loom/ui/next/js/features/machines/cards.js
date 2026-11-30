@@ -95,8 +95,9 @@ export function useMachineLoom(machine, metric, revision, detail = false) {
   const [update, setUpdate] = useState(undefined);
   const [ping, setPing] = useState(null);
   const [refresh, setRefresh] = useState(0);
-  const readNode = !isLocal && (detail || !!machine.node_id);
-  const linked = !!machine.node_id || !!node?.linked;
+  const paired = !!(machine.node_id || machine.node_url);
+  const readNode = !isLocal && (detail || paired);
+  const linked = paired || !!node?.linked;
   const endpoint = isLocal ? '/api/update' : linked ? base + '/update' : '';
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function useMachineLoom(machine, metric, revision, detail = false) {
     const controller = new AbortController();
     get(base, { signal: controller.signal, timeout: 8000 }).then(setNode).catch(() => {});
     return () => controller.abort();
-  }, [readNode, base, machine.node_id, revision]);
+  }, [readNode, base, paired, revision]);
 
   useEffect(() => {
     if (!endpoint) return;
@@ -156,7 +157,7 @@ export function MachineVersion({ machine, loom }) {
     ${loom.available && html`<span class="machine-update" title=${loom.available}>${t('settings.machines.update_available')}</span>
       <button type="button" class="btn sm" onClick=${() => setShow(true)}>${t('settings.page.mettre_a_jour')}</button>`}
     ${show && html`<${Modal} title=${updateTitle} sub=${machine.name} onClose=${() => { setShow(false); loom.refresh(); }}>
-      <div class="machine-dialog"><${LoomUpdates} node=${machine.id !== 'local'} endpoint=${loom.endpoint} compact=${loom.canApply} /></div>
+      <div class="machine-dialog"><${LoomUpdates} node=${machine.id !== 'local'} endpoint=${loom.endpoint} compact=${machine.id !== 'local' && loom.canApply} /></div>
     </${Modal}>`}
   </div>`;
 }

@@ -13,10 +13,17 @@ import { notifications, notifyChatReply, clearChatReply, clearAllChatReplies, di
 import { agents, attentionOf, stateOf, sessionList, markSeen, cliOf } from '../features/agents/store.js';
 import { api as agentsApi } from '../features/agents/client.js';
 import { openSession } from '../features/agents/nav.js';
+import { readNodeUpdates } from '../features/machines/node-updates.js';
+import { loomApprovals } from './approvals.js';
+import { toast } from '../ui/dialog.js';
 import { ago } from '../features/agents/rail.js';
 import { chat, open as openChat } from '../features/chat/engine.js';
 
 const pct = (a, b) => (b > 0 ? Math.min(100, Math.round(a * 100 / b)) : null);
+let announced;
+try { announced = new Set(JSON.parse(sessionStorage.getItem('loom.notifications.announced') || '[]')); }
+catch (_) { announced = new Set(); }
+
 const ACCOUNTS = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', copilot: 'Copilot' };
 
 async function readTasks() {
@@ -79,10 +86,11 @@ async function readQuotaAlerts() {
 
 async function readUpdates(codemanReady) {
   const updates = [];
-  const [loomUpd, lcStatus, cmUpd] = await Promise.all([
+  const [loomUpd, lcStatus, cmUpd, nodeChecks] = await Promise.all([
     get('/api/update', { timeout: 10000, retryAuth: false }).catch(() => null),
     get('/api/llamacpp', { timeout: 8000, retryAuth: false }).catch(() => null),
     codemanReady ? agentsApi.updateCheck().catch(() => null) : Promise.resolve(null),
+    readNodeUpdates().catch(() => []),
   ]);
   if (loomUpd?.available && loomUpd.latest) {
     updates.push({
@@ -91,6 +99,16 @@ async function readUpdates(codemanReady) {
       title: t('notif.update_loom', { v: shortVersion(loomUpd.latest) }),
       sub: t('notif.update_available'),
       to: () => go('settings', 'about'),
+    });
+  }
+  for (const { machine, info, error } of nodeChecks) {
+    if (error || !info?.available || !info.latest) continue;
+    updates.push({
+      id: 'upd:node:' + machine.id + ':' + info.latest,
+      icon: 'download',
+      title: t('notif.update_node', { name: machine.name, v: shortVersion(info.latest) }),
+      sub: t('notif.update_available'),
+      to: () => go('machines', machine.id),
     });
   }
   if (cmUpd?.updateAvailable && cmUpd.latestVersion) {
@@ -120,10 +138,11 @@ async function readUpdates(codemanReady) {
   return updates;
 }
 
-export function Activity() {
+export function Activity({ hidden = false, onUpdateCount }) {
   const [tasks, setTasks] = useState([]);
   const [quotas, setQuotas] = useState([]);
   const [updates, setUpdates] = useState([]);
+  const [updateRevision, setUpdateRevision] = useState(0);
   const [anchor, setAnchor] = useState(null);
   const btn = useRef();
 
@@ -136,6 +155,8 @@ export function Activity() {
     completed: s.completed,
     seen: s.seen,
     clis: s.clis,
+    approvals: s.approvals,
+    policy: s.policy,
     ready: s.conn.state === 'ready',
   }));
 
@@ -169,9 +190,15 @@ export function Activity() {
     const q = await readQuotaAlerts(); if (alive()) setQuotas(q);
   }, 60000), []);
 
+  useEffect(() => {
+    const refresh = () => setUpdateRevision(n => n + 1);
+    window.addEventListener('loom:updates-changed', refresh);
+    return () => window.removeEventListener('loom:updates-changed', refresh);
+  }, []);
+
   useEffect(() => visibleRefresh(async alive => {
     const u = await readUpdates(agentState.ready); if (alive()) setUpdates(u);
-  }, 300000), [agentState.ready]);
+  }, 300000), [agentState.ready, updateRevision]);
 
   const dismissedSet = useMemo(() => new Set(dismissed), [dismissed]);
 
@@ -229,8 +256,42 @@ export function Activity() {
     [quotas, dismissedSet],
   );
 
+  const externalApprovals = useStore(loomApprovals);
+  const approvals = useMemo(() => [
+    ...[...agentState.approvals.filter(a => a.kind !== 'idle'), ...agentState.policy].map(a => ({ id: a.id, target: a.id, title: a.sessionName })),
+    ...[...externalApprovals.items, ...externalApprovals.discussions].map(a => ({ id: a.request_id, target: a.request_id, title: a.discussion_title })),
+  ].filter(a => a.id), [agentState.approvals, agentState.policy, externalApprovals.items, externalApprovals.discussions]);
+  useEffect(() => { onUpdateCount?.(activeUpdates.length); }, [activeUpdates.length]);
+  useEffect(() => { if (hidden) setAnchor(null); }, [hidden]);
+  useEffect(() => {
+    const announce = () => {
+      if (document.hidden) return;
+      const notices = [
+        ...approvals.map(a => ({ id: 'approval:' + a.id, title: t('agents.attention.requests'), to: () => go('inbox', a.target) })),
+        ...chatReplies.map(a => ({ id: 'chat:' + a.id + ':' + a.at, title: a.title || t('notif.chat_done'), to: () => {
+          go('chat'); if (a.id !== 'native') openChat(a.id);
+        } })),
+        ...unseenAgents.map(a => ({ id: a.id + ':' + a.at, title: a.title + ' · ' + a.sub, to: () => openSession(a.sessionId) })),
+        ...activeUpdates,
+        ...activeQuotas.map(q => ({ id: q.id, title: t('notif.quota_title', { name: q.account, pct: q.used }), to: () => go('activity') })),
+      ];
+      const fresh = notices.filter(n => !announced.has(n.id));
+      for (const n of fresh) announced.add(n.id);
+      if (!fresh.length) return;
+      if (announced.size > 200) announced = new Set([...announced].slice(-200));
+      try { sessionStorage.setItem('loom.notifications.announced', JSON.stringify([...announced])); } catch (_) {}
+      if (fresh.length > 3) toast(t('notif.new_many', { n: fresh.length }), undefined, { label: t('notif.title'), run: () => {
+        if (hidden) go('inbox'); else if (btn.current) setAnchor(btn.current);
+      } });
+      else for (const n of fresh) toast(n.title, undefined, { label: t('notif.open'), run: n.to });
+    };
+    announce();
+    document.addEventListener('visibilitychange', announce);
+    return () => document.removeEventListener('visibilitychange', announce);
+  }, [approvals, chatReplies, unseenAgents, activeUpdates, activeQuotas, hidden]);
+
   const running = tasks.filter(i => !i.err).length;
-  const urgentCount = limitedAgents.length + activeQuotas.filter(q => q.critical).length;
+  const urgentCount = approvals.length + limitedAgents.length + activeQuotas.filter(q => q.critical).length;
   const repliesCount = chatReplies.length + unseenAgents.length;
   const totalCount = urgentCount + repliesCount + tasks.length + activeQuotas.filter(q => !q.critical).length + activeUpdates.length;
   const hasClearable = repliesCount > 0 || activeUpdates.length > 0 || activeQuotas.length > 0;
@@ -242,11 +303,12 @@ export function Activity() {
     for (const q of activeQuotas) dismissNotice(q.id);
   };
 
+  if (hidden) return null;
   return html`<button class=${cls('icon-btn act-btn', running && 'busy', urgentCount > 0 && 'waiting', totalCount > 0 && 'has-items')} ref=${btn}
       aria-label=${t("notif.title") + (totalCount ? ' · ' + totalCount : '')} title=${t("notif.title")}
       onClick=${() => setAnchor(anchor ? null : btn.current)}>
       <${Icon} n="bell" />
-      ${totalCount > 0 && html`<i class="act-dot"></i>`}
+      ${totalCount > 0 && html`<span class="act-dot" aria-hidden="true">${totalCount > 99 ? '99+' : totalCount}</span>`}
     </button>
     ${anchor && html`<${Popover} sheet anchor=${anchor} onClose=${() => setAnchor(null)} label=${t("notif.title")} width=${356} class="act-pop">
       <div class="act-head">
@@ -254,6 +316,14 @@ export function Activity() {
         ${hasClearable && html`<button type="button" class="act-clear" onClick=${markAllRead}>${t('notif.mark_read')}</button>`}
       </div>
       <div class="act-scroll">
+        ${approvals.length > 0 && html`<div class="act-group">
+          <div class="act-group-h">${t('agents.attention.requests')}</div>
+          ${approvals.map(a => html`<div class="act-row" key=${a.id}><${Icon} n="lock" />
+            <button type="button" class="act-main" onClick=${() => { setAnchor(null); go('inbox', a.target); }}>
+              <b>${a.title || t('approvals.other')}</b>
+            </button>
+          </div>`)}
+        </div>`}
         ${repliesCount > 0 && html`<div class="act-group">
           <div class="act-group-h">${t('notif.sec_replies')}</div>
           ${chatReplies.map(c => html`<div class="act-row" key=${'chat:' + c.id}>

@@ -1,8 +1,15 @@
 # Files (second brain)
 
-The Files page edits one folder of your own, the second brain, where agents
-work. Its path is the `SECOND_BRAIN_DIR` setting (`~/second-brain` by default)
-and can be changed from the page.
+Files opens one active Second Brain, a folder where agents can work. It defaults
+to the machine running the Loom interface, with `~/second-brain` as the suggested
+folder. Use the source menu to browse this machine or a paired node. In a
+folder's actions, **Use as Second Brain** changes the active location to that
+folder. Selecting a location leaves the previous folder on its original machine.
+
+Use **Set as starting folder** to save where an individual machine opens.
+**Parent folder** and **Root** let you reach directories outside the starting
+folder, and **Starting folder** takes you back. The source menu stays available
+while the Second Brain is unconfigured or its node is unreachable.
 
 ## Behavior
 
@@ -26,6 +33,7 @@ and pass the same-origin check.
 | Route | Purpose |
 | --- | --- |
 | `GET/POST /api/files/root` | Read or choose the folder (`{path, create}`) |
+| `GET/POST /api/files/home?machine=` | Read or save the machine’s starting directory (`{path}`, relative to the machine root) |
 | `GET /api/files/list?path=` | List a single directory in the selected scope |
 | `GET /api/files/tree` | Folder tree with sizes, times and the outside-change flag |
 | `GET /api/files/read?path=` | Text of a file (2 MiB at most) |

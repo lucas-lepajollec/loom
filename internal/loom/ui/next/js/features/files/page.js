@@ -2,46 +2,45 @@
 // Arborescence à gauche (comme Obsidian), la note au centre, éditée en rendu :
 // le Markdown n'apparaît que sur demande. Enregistrement automatique ; si un
 // agent a modifié la note entre-temps, Loom le signale au lieu d'écraser.
-// Deux portées : le second cerveau (#/files/n/<chemin>) ou toute la machine
-// qui fournit les fichiers (#/files/m/<chemin depuis la racine>). La machine
-// se choisit ici ; c'est la même brique que dans Machines.
+// Le second cerveau suit sa machine configurée. L’explorateur sélectionne
+// une machine indépendamment et garde ses liens vers cette machine.
+import { h as preactH } from 'preact';
 import { t } from '../../core/i18n.js';
-import { html, useState, useEffect, useRef, useStore, cls } from '../../core/lib.js';
+import { html, useState, useEffect, useRef, cls } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
-import { DropdownButton, Menu, Seg, Empty } from '../../ui/controls.js';
+import { DropdownButton, Menu, Empty } from '../../ui/controls.js';
 import { prompt, confirm, toast } from '../../ui/dialog.js';
 import { get, post } from '../../core/api.js';
 import { app, go } from '../../core/state.js';
 import { NoteEditor, isNote } from './editor.js';
 import { usePhone } from '../../core/viewport.js';
-import { BackButton, BurgerButton } from '../../app/phone-nav.js';
+import { BurgerButton } from '../../app/phone-nav.js';
 import { usePullRefresh } from '../../app/touch.js';
 import { ago } from '../agents/rail.js';
+import { FileLocation, fileQuery, machineFilesRoute, useFileLocation } from './location.js';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
 const parentOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const baseOf = p => p.slice(p.lastIndexOf('/') + 1);
 const isImage = p => /\.(png|jpe?g|gif|webp|avif)$/i.test(p);
-// Portée courante, partagée par tous les appels de la page.
-let scope = 'brain';
-export const scopeQuery = (sep = '?') => (scope === 'machine' ? sep + 'scope=machine' : '');
-const openPath = p => go('files', scope === 'machine' ? 'm' : 'n', p);
+const openPath = (location, p) => go('files', location.scope === 'machine' ? machineFilesRoute(location.machine) : 'n', p);
 
-async function op(body) {
-  const r = await post('/api/files/op' + scopeQuery(), body);
+async function op(location, body) {
+  const r = await post('/api/files/op' + fileQuery(location), body);
   if (r.ok === false) toast(r.error || t('files.failed'), 'err');
   return r.ok !== false;
 }
 
 function TreeRow({ n, depth, current, open, toggle, refresh, filter }) {
+  const location = useFileLocation();
   const [menu, setMenu] = useState(null);
   const isOpen = filter || open.has(n.path);
   const items = [
-    ...(n.dir ? [{ label: t('files.new_note'), icon: 'plus', run: () => newNote(n.path, refresh) }, { label: t('files.new_folder'), icon: 'folder', run: () => newFolder(n.path, refresh) }, '-'] : []),
-    { label: t('files.rename'), icon: 'edit', run: () => renameEntry(n, refresh, current) },
-    { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry(n, refresh, current) },
+    ...(n.dir ? [{ label: t('files.new_note'), icon: 'plus', run: () => newNote(location, n.path, refresh) }, { label: t('files.new_folder'), icon: 'folder', run: () => newFolder(location, n.path, refresh) }, '-'] : []),
+    { label: t('files.rename'), icon: 'edit', run: () => renameEntry(location, n, refresh, current) },
+    { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry(location, n, refresh, current) },
   ];
-  const activate = () => (n.dir ? toggle(n.path) : openPath(n.path));
+  const activate = () => (n.dir ? toggle(n.path) : openPath(location, n.path));
   return html`<div class="fl-node">
     <div class=${cls('fl-row', current === n.path && 'on', n.dir && 'dir')} role="treeitem" aria-expanded=${n.dir ? String(isOpen) : undefined} aria-selected=${current === n.path ? 'true' : undefined}
         tabindex="0" style=${`padding-left:${8 + depth * 14}px`} onClick=${activate} onKeyDown=${e => e.key === 'Enter' && activate()}>
@@ -55,33 +54,33 @@ function TreeRow({ n, depth, current, open, toggle, refresh, filter }) {
   </div>`;
 }
 
-async function newNote(dir, refresh) {
+async function newNote(location, dir, refresh) {
   const name = await prompt(t('files.new_note'), { placeholder: t('files.note_name'), ok: t('files.create') });
   if (!name) return;
   const file = (dir ? dir + '/' : '') + (/\.[a-z0-9]+$/i.test(name) ? name : name + '.md');
-  const r = await post('/api/files/write' + scopeQuery(), { path: file, content: '', create: true });
+  const r = await post('/api/files/write' + fileQuery(location), { path: file, content: '', create: true });
   if (r.ok === false) return toast(r.error || t('files.failed'), 'err');
-  await refresh(); openPath(r.path);
+  await refresh(); openPath(location, r.path);
 }
-async function newFolder(dir, refresh) {
+async function newFolder(location, dir, refresh) {
   const name = await prompt(t('files.new_folder'), { placeholder: t('files.folder_name'), ok: t('files.create') });
   if (!name) return;
-  if (await op({ op: 'mkdir', path: (dir ? dir + '/' : '') + name })) refresh();
+  if (await op(location, { op: 'mkdir', path: (dir ? dir + '/' : '') + name })) refresh();
 }
-async function renameEntry(n, refresh, current) {
+async function renameEntry(location, n, refresh, current) {
   const name = await prompt(t('files.rename'), { value: n.name });
   if (!name || name === n.name) return;
   const to = (parentOf(n.path) ? parentOf(n.path) + '/' : '') + name;
-  if (!await op({ op: 'rename', path: n.path, to })) return;
+  if (!await op(location, { op: 'rename', path: n.path, to })) return;
   await refresh();
-  if (current === n.path) openPath(to);
-  else if (current && current.startsWith(n.path + '/')) openPath(to + current.slice(n.path.length));
+  if (current === n.path) openPath(location, to);
+  else if (current && current.startsWith(n.path + '/')) openPath(location, to + current.slice(n.path.length));
 }
-async function deleteEntry(n, refresh, current) {
+async function deleteEntry(location, n, refresh, current) {
   if (!await confirm(t('files.delete'), t('files.delete_text', { name: n.name }), { ok: t('files.delete'), danger: true })) return;
-  if (!await op({ op: 'delete', path: n.path })) return;
+  if (!await op(location, { op: 'delete', path: n.path })) return;
   await refresh();
-  if (current === n.path || (current && current.startsWith(n.path + '/'))) go('files');
+  if (current === n.path || (current && current.startsWith(n.path + '/'))) openPath(location);
 }
 
 const filterTree = (nodes, q) => nodes.flatMap(n => {
@@ -89,88 +88,125 @@ const filterTree = (nodes, q) => nodes.flatMap(n => {
   return n.name.toLowerCase().includes(q) ? [n] : [];
 });
 
-// En-tête commun : la machine qui fournit les fichiers et la portée.
-function Source({ scopeNow, onScope, onRoot, refresh, rootLabel, rootPath, actions }) {
-  const [machines, setMachines] = useState([]);
-  const [roles, setRoles] = useState(null);
+function Source({ sources, scopeNow, onBrain, onMachine, onRoot, refresh, actions }) {
+  const { machine } = useFileLocation();
   const [menu, setMenu] = useState(null);
-  const loadSources = () => Promise.all([get('/api/machines').catch(() => null), get('/api/machines/roles').catch(() => null)])
-    .then(([m, r]) => { setMachines(((m && m.machines) || []).filter(x => (x.modules || []).includes('files'))); setRoles(r && r.roles); });
-  useEffect(() => { loadSources(); }, []);
-  const host = app.get().serverInfo?.hostname || t('app.shell.cette_machine');
-  const current = roles?.files || 'local';
-  const name = current === 'local' ? host : (machines.find(m => m.id === current) || {}).name || current;
-  const use = async id => { const r = await post('/api/machines/roles', { role: 'files', machine: id }); if (r.ok === false) return toast(r.error || t('files.failed'), 'err'); await loadSources(); refresh(); };
   const items = [
-    { label: host, icon: current === 'local' ? 'check' : 'server', run: () => use('local') },
-    ...machines.map(m => ({ label: m.name, icon: current === m.id ? 'check' : 'server', run: () => use(m.id) })),
+    { label: t('files.second_brain'), icon: scopeNow === 'brain' ? 'check' : 'star', run: onBrain },
+    '-',
+    ...sources.map(m => ({ label: m.name, icon: scopeNow === 'machine' && machine === m.id ? 'check' : 'server',
+      disabled: !m.available, note: m.available ? '' : t('settings.machines.files_root_unavailable'), run: () => onMachine(m.id) })),
     '-',
     ...(scopeNow === 'brain' ? [{ label: t('files.change_root'), icon: 'folder', run: onRoot }] : []),
     { label: t('common.refresh'), icon: 'refresh', run: refresh },
   ];
+  const name = sources.find(m => m.id === machine)?.name || machine;
   return html`<div class="fl-source">
     <div class="fl-tree-h">
-      <${DropdownButton} class="sm fit" open=${menu} title=${rootPath} onClick=${e => setMenu(e.currentTarget)}><${Icon} n="server" /><span class="trunc">${name}</span></${DropdownButton}>
+      <${DropdownButton} class="sm fit" open=${menu} title=${name} onClick=${e => setMenu(e.currentTarget)}>
+        <${Icon} n=${scopeNow === 'brain' ? 'star' : 'server'} /><span class="trunc">${scopeNow === 'brain' ? t('files.second_brain') : name}</span>
+      </${DropdownButton}>
       ${menu && html`<${Menu} anchor=${menu} onClose=${() => setMenu(null)} items=${items} />`}
       <span class="grow"></span>${actions}
     </div>
-    <${Seg} class="fl-scope" size="sm" label=${t('files.scope')} value=${scopeNow} onChange=${onScope}
-      options=${[{ value: 'brain', label: rootLabel }, { value: 'machine', label: t('files.whole_machine') }]} />
+    ${scopeNow === 'brain' && name && html`<p class="fl-root-path" title=${name}>${name}</p>`}
   </div>`;
 }
 
 // Toute la machine : chaque dossier se charge quand on l'ouvre.
-function LazyRow({ n, depth, current, refreshAll, onSetBrain }) {
+function LazyRow({ n, depth, current, refreshAll, onSetBrain, onSetHome, onBrowse }) {
+  const location = useFileLocation();
   const [open, setOpen] = useState(false);
   const [kids, setKids] = useState(null);
   const [menu, setMenu] = useState(null);
   const expand = async () => {
     if (open) return setOpen(false);
     setOpen(true);
-    try { const r = await get('/api/files/list?scope=machine&path=' + encodeURIComponent(n.path)); setKids(r.entries || []); }
+    try { const r = await get('/api/files/list?path=' + encodeURIComponent(n.path) + fileQuery(location, '&')); setKids(r.entries || []); }
     catch (e) { setKids([]); toast(e.message, 'err'); }
   };
   useEffect(() => { if (n.dir && current && current.startsWith(n.path + '/') && !open) expand(); }, [current]);
-  const items = n.dir ? [{ label: t('files.use_as_brain'), icon: 'star', run: () => onSetBrain(n.path) }, '-',
-    { label: t('files.new_note'), icon: 'plus', run: () => newNote(n.path, refreshAll) }, { label: t('files.new_folder'), icon: 'folder', run: () => newFolder(n.path, refreshAll) }, '-',
-    { label: t('files.rename'), icon: 'edit', run: () => renameEntry(n, refreshAll, current) }]
-    : [{ label: t('files.rename'), icon: 'edit', run: () => renameEntry(n, refreshAll, current) }, { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry(n, refreshAll, current) }];
+  const items = n.dir ? [
+    { label: t('files.open_folder'), icon: 'folder', run: () => onBrowse(n.path) },
+    { label: t('files.set_home'), icon: 'star', run: () => onSetHome(n.path) },
+    { label: t('files.use_as_brain'), icon: 'star', run: () => onSetBrain(n.path) }, '-',
+    { label: t('files.new_note'), icon: 'plus', run: () => newNote(location, n.path, refreshAll) }, { label: t('files.new_folder'), icon: 'folder', run: () => newFolder(location, n.path, refreshAll) }, '-',
+    { label: t('files.rename'), icon: 'edit', run: () => renameEntry(location, n, refreshAll, current) }]
+    : [{ label: t('files.rename'), icon: 'edit', run: () => renameEntry(location, n, refreshAll, current) }, { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry(location, n, refreshAll, current) }];
   return html`<div class="fl-node">
     <div class=${cls('fl-row', current === n.path && 'on', n.dir && 'dir')} role="treeitem" aria-expanded=${n.dir ? String(open) : undefined} tabindex="0"
-        style=${`padding-left:${8 + depth * 14}px`} onClick=${() => (n.dir ? expand() : openPath(n.path))} onKeyDown=${e => e.key === 'Enter' && (n.dir ? expand() : openPath(n.path))}>
+        style=${`padding-left:${8 + depth * 14}px`} onClick=${() => (n.dir ? expand() : openPath(location, n.path))} onKeyDown=${e => e.key === 'Enter' && (n.dir ? expand() : openPath(location, n.path))}>
       ${n.dir ? html`<${Icon} n=${open ? 'chevron' : 'right'} class="fl-caret" />` : html`<i class="fl-caret"></i>`}
       <span class="fl-name">${n.name}</span>
       <button class="icon-btn fl-more" aria-label=${t('files.actions')} onClick=${e => { e.stopPropagation(); setMenu(e.currentTarget); }}><${Icon} n="more" /></button>
     </div>
     ${menu && html`<${Menu} anchor=${menu} onClose=${() => setMenu(null)} items=${items} />`}
     ${open && (kids === null ? html`<div class="fl-row" style=${`padding-left:${22 + depth * 14}px`}><span class="spinner"></span></div>`
-      : kids.map(c => html`<${LazyRow} key=${c.path} n=${c} depth=${depth + 1} current=${current} refreshAll=${refreshAll} onSetBrain=${onSetBrain} />`))}
+      : kids.map(c => html`<${LazyRow} key=${c.path} n=${c} depth=${depth + 1} current=${current} refreshAll=${refreshAll} onSetBrain=${onSetBrain} onSetHome=${onSetHome} onBrowse=${onBrowse} />`))}
   </div>`;
 }
 
 function MachineTree({ current, onSetBrain, header }) {
+  const location = useFileLocation();
+  const { machine } = location;
+  const homeAPI = '/api/files/home?machine=' + encodeURIComponent(machine);
+  const [home, setHome] = useState('.');
+  const [dir, setDir] = useState(null);
   const [top, setTop] = useState(null);
-  const [rootDir, setRootDir] = useState('/');
+  const [rootDir, setRootDir] = useState('');
+  const [error, setError] = useState('');
   const [stamp, setStamp] = useState(0);
-  const load = async () => {
-    try { const r = await get('/api/files/list?scope=machine&path=.'); setTop(r.entries || []); setRootDir(r.root || '/'); }
-    catch (e) { setTop([]); toast(e.message, 'err'); }
+  useEffect(() => {
+    const controller = new AbortController();
+    get(homeAPI, { signal: controller.signal }).catch(() => null).then(result => {
+      if (controller.signal.aborted) return;
+      const start = result?.path || '.';
+      setHome(start);
+      setDir(current && start !== '.' && !current.startsWith(start + '/') ? '.' : start);
+    });
+    return () => controller.abort();
+  }, [homeAPI]);
+  useEffect(() => {
+    if (dir === null) return;
+    const controller = new AbortController();
+    setError('');
+    get('/api/files/list?path=' + encodeURIComponent(dir) + fileQuery(location, '&'), { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) { setTop(result.entries || []); setRootDir(result.root || '/'); } })
+      .catch(e => { if (!controller.signal.aborted) { setTop([]); setError(e.message); } });
+    return () => controller.abort();
+  }, [dir, stamp, machine]);
+  const browse = path => { setTop(null); setDir(path || '.'); setStamp(n => n + 1); };
+  const setMachineHome = async path => {
+    const r = await post(homeAPI, { path });
+    if (!r.ok) return toast(r.error || t('files.failed'), 'err');
+    setHome(r.path);
+    browse(r.path);
+    toast(t('files.home_saved'));
   };
-  useEffect(() => { load(); }, [stamp]);
   const refreshAll = async () => setStamp(x => x + 1);
   const pull = usePullRefresh(refreshAll);
-  return html`<nav class="fl-tree" aria-label=${t('files.tree')}>
+  return html`<nav class="fl-tree" aria-label=${t('files.whole_machine')}>
     ${header(null, refreshAll)}
-    <div class="fl-list" role="tree" key=${stamp} ...${pull}>
-      ${top === null ? html`<span class="spinner"></span>` : top.map(n => html`<${LazyRow} key=${n.path} n=${n} depth=${0} current=${current} refreshAll=${refreshAll} onSetBrain=${p => onSetBrain(rootDir, p)} />`)}
+    <div class="fl-directory">
+      <button type="button" class="icon-btn" disabled=${!dir || dir === '.'} title=${t('files.parent_folder')} aria-label=${t('files.parent_folder')} onClick=${() => browse(parentOf(dir))}><${Icon} n="left" /></button>
+      <button type="button" class="btn sm" onClick=${() => browse('.') }>${t('files.filesystem_root')}</button>
+      ${dir !== null && dir !== home && !error && top !== null && html`<button type="button" class="icon-btn" title=${t('files.set_home')} aria-label=${t('files.set_home')} onClick=${() => setMachineHome(dir)}><${Icon} n="star" /></button>`}
+      ${home !== '.' && html`<button type="button" class="btn sm" onClick=${() => browse(home)}>${t('files.home_folder')}</button>`}
     </div>
-    <p class="fl-root-path mono">${rootDir}</p>
+    <div class="fl-list" role="tree" key=${dir + ':' + stamp} ...${pull}>
+      ${error ? html`<p class="fl-empty" role="status">${error}</p>`
+        : top === null ? html`<span class="spinner"></span>`
+        : top.length ? top.map(n => html`<${LazyRow} key=${n.path} n=${n} depth=${0} current=${current} refreshAll=${refreshAll}
+          onSetBrain=${p => onSetBrain(rootDir, p)} onSetHome=${setMachineHome} onBrowse=${browse} />`) : html`<p class="fl-empty">${t('files.empty_folder')}</p>`}
+    </div>
+    <p class="fl-root-path mono">${dir && dir !== '.' ? rootDir.replace(/[\\/]+$/, '') + '/' + dir : rootDir}</p>
   </nav>`;
 }
 
 const recentlyModified = (nodes, since) => nodes.flatMap(n => n.dir ? recentlyModified(n.children || [], since) : n.modified > since ? [n] : []);
 
 function Tree({ data, current, refresh, header, phone }) {
+  const location = useFileLocation();
   const [open, setOpen] = useState(() => new Set(load('loom.files.open', [])));
   const [q, setQ] = useState('');
   // La note ouverte reste visible : ses dossiers parents s'ouvrent.
@@ -187,8 +223,8 @@ function Tree({ data, current, refresh, header, phone }) {
   const pull = usePullRefresh(refresh);
   return html`<nav class="fl-tree" aria-label=${t('files.tree')}>
     ${header(!phone && html`
-      <button class="icon-btn" aria-label=${t('files.new_note')} title=${t('files.new_note')} onClick=${() => newNote(current ? parentOf(current) : '', refresh)}><${Icon} n="edit" /></button>
-      <button class="icon-btn" aria-label=${t('files.new_folder')} title=${t('files.new_folder')} onClick=${() => newFolder(current ? parentOf(current) : '', refresh)}><${Icon} n="folder" /></button>`)}
+      <button class="icon-btn" aria-label=${t('files.new_note')} title=${t('files.new_note')} onClick=${() => newNote(location, current ? parentOf(current) : '', refresh)}><${Icon} n="edit" /></button>
+      <button class="icon-btn" aria-label=${t('files.new_folder')} title=${t('files.new_folder')} onClick=${() => newFolder(location, current ? parentOf(current) : '', refresh)}><${Icon} n="folder" /></button>`)}
     <label class="search fl-search"><${Icon} n="search" /><input placeholder=${t('files.search')} value=${q} onInput=${e => setQ(e.target.value)} aria-label=${t('files.search')} /></label>
     <div class="fl-list" role="tree" ...${pull}>
       ${recent.length > 0 && html`<section class="fl-recent">
@@ -206,19 +242,31 @@ function Tree({ data, current, refresh, header, phone }) {
 }
 
 // Choisir ou créer le dossier du second cerveau.
-function RootSetup({ data, done }) {
-  const [path, setPath] = useState(data.root || '');
+function RootSetup({ data, machine, sources, apply, onCancel }) {
+  const [target, setTarget] = useState(machine || 'local');
+  const [path, setPath] = useState(data?.root || '');
   const [busy, setBusy] = useState(false);
-  const apply = async create => {
+  useEffect(() => {
+    if (target === machine && data?.root) { setPath(data.root); return; }
+    const controller = new AbortController();
+    get('/api/files/root' + fileQuery({ machine: target }), { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setPath(value => value || result.root || ''); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [target, machine, data?.root]);
+  const choose = async create => {
     setBusy(true);
-    const r = await post('/api/files/root', { path, create });
-    setBusy(false);
-    if (r.ok === false) return toast(r.error || t('files.failed'), 'err');
-    done();
+    try { await apply(target, path, create); } finally { setBusy(false); }
   };
   return html`<div class="fl-setup"><${Empty} icon="folder" title=${t('files.setup_title')} text=${t('files.setup_text')}>
+    <label class="fl-setup-in"><span class="sr">${t('settings.machines.machines')}</span>
+      <select class="input" value=${target} disabled=${busy} onChange=${e => { setPath(''); setTarget(e.currentTarget.value); }}>
+        ${sources.map(m => html`<option value=${m.id} disabled=${!m.available} key=${m.id}>${m.name}</option>`)}
+        ${!sources.some(m => m.id === target) && html`<option value=${target}>${target}</option>`}
+      </select>
+    </label>
     <label class="fl-setup-in"><span class="sr">${t('files.root')}</span><input class="input mono" value=${path} onInput=${e => setPath(e.target.value)} /></label>
-    <div class="fl-setup-acts"><button class="btn" disabled=${busy} onClick=${() => apply(false)}>${t('files.use_folder')}</button><button class="btn primary" disabled=${busy} onClick=${() => apply(true)}>${t('files.create_folder')}</button></div>
+    <div class="fl-setup-acts">${onCancel && html`<button class="btn" disabled=${busy} onClick=${onCancel}>${t('ui.dialog.annuler')}</button>`}<button class="btn" disabled=${busy || !path.trim()} onClick=${() => choose(false)}>${t('files.use_folder')}</button><button class="btn primary" disabled=${busy || !path.trim()} onClick=${() => choose(true)}>${t('files.create_folder')}</button></div>
   </${Empty}></div>`;
 }
 
@@ -226,6 +274,7 @@ const allFiles = nodes => (nodes || []).flatMap(n => n.dir ? allFiles(n.children
 const hasFile = (nodes, target) => (nodes || []).some(n => n.dir ? hasFile(n.children || [], target) : n.path === target);
 
 function FilesHome({ data, refresh }) {
+  const location = useFileLocation();
   const recent = allFiles(data?.tree)
     .sort((a, b) => (b.modified || 0) - (a.modified || 0))
     .slice(0, 6);
@@ -235,13 +284,13 @@ function FilesHome({ data, refresh }) {
         <h1>${t('files.second_brain')}</h1>
         ${data?.root && html`<p class="mono fl-home-root" title=${data.root}>${data.root}</p>`}
         <div class="fl-home-acts">
-          <button type="button" class="btn primary sm" onClick=${() => newNote('', refresh)}><${Icon} n="edit" /><span>${t('files.new_note')}</span></button>
-          <button type="button" class="btn sm fl-ghost-btn" onClick=${() => newFolder('', refresh)}><${Icon} n="folder" /><span>${t('files.new_folder')}</span></button>
+          <button type="button" class="btn primary sm" onClick=${() => newNote(location, '', refresh)}><${Icon} n="edit" /><span>${t('files.new_note')}</span></button>
+          <button type="button" class="btn sm fl-ghost-btn" onClick=${() => newFolder(location, '', refresh)}><${Icon} n="folder" /><span>${t('files.new_folder')}</span></button>
         </div>
       </div>
       ${recent.length > 0 ? html`<div class="fl-home-sec">
         <h2>${t('mobile.files_recent')}</h2>
-        <div class="fl-home-grid">${recent.map(n => html`<button type="button" key=${n.path} class="fl-home-card" onClick=${() => openPath(n.path)}>
+        <div class="fl-home-grid">${recent.map(n => html`<button type="button" key=${n.path} class="fl-home-card" onClick=${() => openPath(location, n.path)}>
           <div class="fl-home-card-top">
             <${Icon} n="file" />
             <b class="trunc">${/\.md$/i.test(n.name) ? n.name.replace(/\.md$/i, '') : n.name}</b>
@@ -257,13 +306,14 @@ function FilesHome({ data, refresh }) {
 }
 
 function Viewer({ path, refresh, narrow }) {
+  const location = useFileLocation();
   const [file, setFile] = useState(null);
   const [raw, setRaw] = useState(false);
   const [state, setState] = useState('saved');
   const [menu, setMenu] = useState(null);
   const reload = async () => {
     try {
-      const r = await get('/api/files/read?path=' + encodeURIComponent(path) + scopeQuery('&'));
+      const r = await get('/api/files/read?path=' + encodeURIComponent(path) + fileQuery(location, '&'));
       setFile(r.ok === false ? { error: r.error || t('files.failed') } : r);
     } catch (e) { setFile({ error: e.message || t('files.failed') }); }
     setState('saved');
@@ -272,13 +322,13 @@ function Viewer({ path, refresh, narrow }) {
   const crumbs = path.split('/');
   const items = [
     ...(file && typeof file.content === 'string' && isNote(path) ? [{ label: raw ? t('files.view_rendered') : t('files.view_markdown'), icon: 'file', run: () => setRaw(!raw) }] : []),
-    { label: t('files.rename'), icon: 'edit', run: () => renameEntry({ path, name: baseOf(path) }, refresh, path) },
+    { label: t('files.rename'), icon: 'edit', run: () => renameEntry(location, { path, name: baseOf(path) }, refresh, path) },
     '-',
-    { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry({ path, name: baseOf(path) }, refresh, path) },
+    { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry(location, { path, name: baseOf(path) }, refresh, path) },
   ];
   return html`<section class="fl-view" aria-label=${path}>
     <header class="fl-head">
-      ${narrow ? html`<${BackButton} />` : html`<button type="button" class="icon-btn fl-home-btn" aria-label=${t('files.second_brain')} title=${t('files.second_brain')} onClick=${() => { save('loom.files.last.' + scope, ''); go('files'); }}><${Icon} n="folder" /></button>`}
+      ${narrow ? html`<button type="button" class="icon-btn phone-back" aria-label=${t('files.back')} onClick=${() => openPath(location)}><${Icon} n="left" /></button>` : html`<button type="button" class="icon-btn fl-home-btn" aria-label=${t('files.back')} title=${t('files.back')} onClick=${() => { if (location.scope === 'brain') save('loom.files.last.brain', ''); openPath(location); }}><${Icon} n="folder" /></button>`}
       <span class="fl-crumbs">${crumbs.map((c, i) => html`${i > 0 && html`<i>/</i>`}<span class=${i === crumbs.length - 1 ? 'here' : ''}>${i === crumbs.length - 1 ? c.replace(/\.md$/i, '') : c}</span>`)}</span>
       <span class="grow"></span>
       <span class=${cls('fl-state', state)}>${state === 'saving' ? t('files.saving') : state === 'dirty' ? t('files.unsaved') : state === 'conflict' ? t('files.conflict_short') : file && file.modified ? t('files.saved') : ''}</span>
@@ -287,7 +337,7 @@ function Viewer({ path, refresh, narrow }) {
     </header>
     ${!file ? html`<div class="fl-body"><div class="skeleton" style="height:28px;width:50%"></div><div class="skeleton" style="height:16px;margin-top:18px"></div></div>`
       : file.error ? html`<${Empty} icon="alert" title=${t('files.failed')} text=${file.error} />`
-      : isImage(path) ? html`<div class="fl-body fl-image"><img src=${'/api/files/raw?path=' + encodeURIComponent(path) + scopeQuery('&')} alt=${baseOf(path)} /></div>`
+      : isImage(path) ? html`<div class="fl-body fl-image"><img src=${'/api/files/raw?path=' + encodeURIComponent(path) + fileQuery(location, '&')} alt=${baseOf(path)} /></div>`
       : file.binary || file.too_large ? html`<${Empty} icon="file" title=${file.too_large ? t('files.too_large') : t('files.binary')} />`
       : html`<${NoteEditor} key=${path + (raw ? ':raw' : '')} path=${path} file=${file} raw=${raw || !isNote(path)} onState=${setState} onSaved=${m => { setFile(f => ({ ...f, modified: m })); refresh(); }} onReload=${reload} narrow=${narrow} />`}
   </section>`;
@@ -297,50 +347,104 @@ export function FilesPage({ route }) {
   const narrow = usePhone();
   const [data, setData] = useState(null);
   const [setup, setSetup] = useState(false);
-  const scopeNow = route.sub === 'm' ? 'machine' : route.sub === 'n' ? 'brain' : load('loom.files.scope', 'brain');
-  scope = scopeNow;
-  const current = route.sub === 'n' || route.sub === 'm' ? route.id || '' : '';
+  const [machines, setMachines] = useState([]);
+  const [brainMachine, setBrainMachine] = useState('');
   const [failed, setFailed] = useState('');
-  // Une lecture refusée (serveur injoignable, session expirée) laisse
-  // l'arborescence affichée et réessaie au prochain passage.
-  const refresh = async () => {
-    try { const r = await get('/api/files/tree'); if (r && r.ok !== false) { setData(r); setFailed(''); } else setFailed((r && r.error) || t('files.failed')); return r; }
-    catch (e) { setFailed(e.message || t('files.failed')); return null; }
+  const sourceRead = useRef(0);
+
+  const browsing = route.sub === 'm' || route.sub.startsWith('m:');
+  const scopeNow = browsing ? 'machine' : 'brain';
+  const browserMachine = route.sub.startsWith('m:') ? route.sub.slice(2) || 'local' : brainMachine || 'local';
+  const machine = browsing ? browserMachine : brainMachine;
+  const location = { scope: scopeNow, machine };
+  const current = route.id || '';
+  const host = app.get().serverInfo?.hostname || t('app.shell.cette_machine');
+  const sources = [{ id: 'local', name: host, available: true }, ...machines];
+
+  const loadSources = async () => {
+    const revision = ++sourceRead.current;
+    const [list, roles] = await Promise.all([get('/api/machines').catch(() => null), get('/api/machines/roles').catch(() => null)]);
+    if (revision !== sourceRead.current) return;
+    if (list) setMachines((list.machines || []).map(m => ({
+      id: m.id, name: m.name || m.hostname || m.id, available: (m.modules || []).includes('files'),
+    })));
+    if (roles) setBrainMachine(roles.roles?.files || 'local');
+    else setFailed(t('files.failed'));
   };
-  useEffect(() => { refresh(); const timer = setInterval(() => { if (!document.hidden) refresh(); }, 15000); return () => clearInterval(timer); }, []);
   useEffect(() => {
-    save('loom.files.scope', scopeNow);
-    const key = 'loom.files.last.' + scopeNow;
-    if (current) save(key, current);
-    else if (!narrow && scopeNow === 'brain' && data?.tree) {
-      const last = load(key, '');
-      if (last && hasFile(data.tree, last)) openPath(last);
+    loadSources();
+    window.addEventListener('loom:changed', loadSources);
+    return () => { sourceRead.current++; window.removeEventListener('loom:changed', loadSources); };
+  }, []);
+  const refresh = async (target = brainMachine, signal) => {
+    if (!target) return;
+    try {
+      const result = await get('/api/files/tree' + fileQuery({ machine: target }), { signal });
+      if (!signal?.aborted) { setData({ ...result, machine: target }); setFailed(''); }
+    } catch (e) {
+      if (!signal?.aborted) setFailed(e.message || t('files.failed'));
     }
-  }, [current, scopeNow, !!data]);
-  const setScope = v => { save('loom.files.scope', v); scope = v; const last = narrow ? '' : load('loom.files.last.' + v, ''); go('files', v === 'machine' ? 'm' : 'n', last || undefined); };
-  const setBrain = async (rootDir, rel) => {
-    const path = (rootDir.replace(/\/+$/, '') + '/' + rel).replace(/^\/\//, '/');
-    const r = await post('/api/files/root', { path });
-    if (r.ok === false) return toast(r.error || t('files.failed'), 'err');
-    toast(t('files.brain_set', { path })); await refresh(); setScope('brain');
   };
-  const phoneHeader = narrow && html`<header class="phone-title">
+  useEffect(() => {
+    if (browsing || !brainMachine) return;
+    const controller = new AbortController();
+    const reload = () => refresh(brainMachine, controller.signal);
+    reload();
+    const timer = setInterval(() => { if (!document.hidden) reload(); }, 15000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [browsing, brainMachine]);
+  const brain = data?.machine === brainMachine ? data : null;
+  useEffect(() => {
+    if (!browsing && current) save('loom.files.last.brain', current);
+    else if (!browsing && !narrow && route.sub === '' && brain?.tree) {
+      const last = load('loom.files.last.brain', '');
+      if (last && hasFile(brain.tree, last)) openPath(location, last);
+    }
+  }, [current, browsing, route.sub, !!brain]);
+
+  const openBrain = () => { setSetup(false); go('files', 'n'); };
+  const openMachine = id => { setSetup(false); go('files', machineFilesRoute(id)); };
+  const chooseBrain = async (target, path, create = false) => {
+    const root = await post('/api/files/root' + fileQuery({ machine: target }), { path, create });
+    if (!root.ok) return toast(root.error || t('files.failed'), 'err');
+    if (target !== brainMachine) {
+      const result = await post('/api/machines/roles', { role: 'files', machine: target });
+      if (!result.ok) return toast(result.error || t('files.failed'), 'err');
+      sourceRead.current++;
+      setBrainMachine(target);
+    }
+    setData(null);
+    openBrain();
+    void refresh(target);
+    toast(t('files.brain_set', { path: root.root || path }));
+  };
+  const setBrain = async (rootDir, rel) => {
+    const path = rootDir.replace(/[\\/]+$/, '') + '/' + rel;
+    if (await confirm(t('files.use_as_brain'), path, { ok: t('files.use_folder') })) await chooseBrain(machine, path);
+  };
+  const reload = () => { loadSources(); return refresh(); };
+  const header = (actions, reloadTree = reload) => html`<${Source} sources=${sources} scopeNow=${scopeNow} onBrain=${openBrain} onMachine=${openMachine}
+    onRoot=${() => setSetup(true)} refresh=${reloadTree} actions=${actions} />`;
+  const phoneHeader = narrow && !current && html`<header class="phone-title">
     <${BurgerButton} />
     <h1>${t('files.title')}</h1>
-    ${scopeNow === 'brain' && data?.exists && !setup && html`
-      <button type="button" class="icon-btn" aria-label=${t('files.new_folder')} title=${t('files.new_folder')} onClick=${() => newFolder('', refresh)}><${Icon} n="folder" /></button>
-      <button type="button" class="icon-btn phone-new" aria-label=${t('files.new_note')} title=${t('files.new_note')} onClick=${() => newNote('', refresh)}><${Icon} n="edit" /></button>
+    ${!browsing && brain?.exists && !setup && html`
+      <button type="button" class="icon-btn" aria-label=${t('files.new_folder')} onClick=${() => newFolder(location, '', reload)}><${Icon} n="folder" /></button>
+      <button type="button" class="icon-btn phone-new" aria-label=${t('files.new_note')} onClick=${() => newNote(location, '', reload)}><${Icon} n="edit" /></button>
     `}
   </header>`;
-  if (!data) return html`<div class=${cls('view files', narrow && 'narrow')}>${phoneHeader}<div class="fl-body">${failed ? html`<${Empty} icon="alert" title=${t('files.failed')} text=${failed}><button class="btn" onClick=${refresh}>${t('common.refresh')}</button></${Empty}>` : html`<span class="spinner"></span>`}</div></div>`;
-  const header = (actions, reload = refresh) => html`<${Source} scopeNow=${scopeNow} onScope=${setScope} onRoot=${() => setSetup(true)} refresh=${narrow ? reload : refresh} rootLabel=${t('files.second_brain')} rootPath=${data.root} actions=${actions} />`;
-  if (scopeNow === 'brain' && (!data.exists || setup)) return html`<div class=${cls('view files', narrow && 'narrow')}>${phoneHeader}<${RootSetup} data=${data} done=${async () => { setSetup(false); await refresh(); }} /></div>`;
-  const showTree = !narrow || !current;
-  return html`<div class=${cls('view files', narrow && 'narrow')}>
-    ${!current && phoneHeader}
-    ${showTree && (scopeNow === 'machine' ? html`<${MachineTree} key=${'m'} current=${current} onSetBrain=${setBrain} header=${header} />`
-      : html`<${Tree} data=${data} current=${current} refresh=${refresh} header=${header} phone=${narrow} />`)}
-    ${current ? html`<${Viewer} key=${scopeNow + current} path=${current} refresh=${refresh} narrow=${narrow} />`
-      : !narrow && html`<${FilesHome} data=${data} refresh=${refresh} />`}
-  </div>`;
+
+  const ready = brain?.exists && !setup;
+  return preactH(FileLocation.Provider, { value: location }, html`<div class=${cls('view files', narrow && 'narrow')}>
+    ${phoneHeader}
+    ${(!narrow || !current || (!browsing && !ready)) && (browsing
+      ? html`<${MachineTree} key=${machine} current=${current} onSetBrain=${setBrain} header=${header} />`
+      : ready ? html`<${Tree} key=${machine} data=${brain} current=${current} refresh=${reload} header=${header} phone=${narrow} />`
+      : html`<nav class="fl-tree fl-source-only" aria-label=${t('files.title')}>${header(null)}</nav>`)}
+    ${browsing || ready ? current
+      ? html`<${Viewer} key=${scopeNow + ':' + machine + ':' + current} path=${current} refresh=${reload} narrow=${narrow} />`
+      : !narrow && (browsing ? html`<${Empty} icon="folder" title=${t('files.pick')} />` : html`<${FilesHome} data=${brain} refresh=${reload} />`)
+      : brain || setup ? html`<${RootSetup} key=${machine} data=${brain} machine=${machine} sources=${sources} apply=${chooseBrain} onCancel=${setup && brain?.exists ? openBrain : undefined} />`
+      : html`<div class="fl-body">${failed ? html`<${Empty} icon="alert" title=${t('files.failed')} text=${failed}><button class="btn" onClick=${reload}>${t('common.refresh')}</button></${Empty}>` : html`<span class="spinner"></span>`}</div>`}
+  </div>`);
 }

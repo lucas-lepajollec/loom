@@ -5,6 +5,7 @@ import { app, go, refreshEngineNode, refreshLibrary, refreshStatus, refreshWorks
 import { Icon } from '../../ui/icons.js';
 import { OverflowMenu, Switch } from '../../ui/controls.js';
 import { Modal, confirm, prompt, toast } from '../../ui/dialog.js';
+import { machineFilesRoute } from '../files/location.js';
 import { FolderPicker } from '../../ui/folder.js';
 import { api as codemanAPI } from '../agents/client.js';
 import { ConnectionPanel } from '../agents/connection.js';
@@ -55,8 +56,7 @@ function Bricks({ machine, roles, revision, onChange, codemanStatus, phone }) {
     try {
       const [path, body] = role === 'engine'
         ? ['/api/engine/node', isLocal || unlink ? { unlink: true } : { machine: target }]
-        : role === 'voice' ? ['/api/voice/node', { machine: target }]
-          : ['/api/machines/roles', { role: 'files', machine: target }];
+        : ['/api/voice/node', { machine: target }];
       const result = await post(path, body);
       if (!result.ok) return toast(result.error || t('settings.machines.liaison_impossible'), 'err');
       if (role === 'engine') {
@@ -73,7 +73,7 @@ function Bricks({ machine, roles, revision, onChange, codemanStatus, phone }) {
   return html`<${MachineSection} title=${t('settings.machines.bricks')}>
     ${machineBricks(machine, roles).map(brick => {
       const actions = [];
-      if (brick.id === 'files') actions.push({ href: '#/files', label: t('settings.machines.open_files') });
+      if (brick.id === 'files' && !brick.reason) actions.push({ href: '#/files/' + encodeURIComponent(machineFilesRoute(target)), label: t('settings.machines.open_files') });
       if (brick.id === 'codeman' && brick.provided) actions.push({ href: '#/agents', label: t('agents.setup.open_agents') });
       if (brick.id === 'engine' && brick.provided) {
         actions.push({ href: '#/engines', label: t('settings.machines.reglages_du_moteur') });
@@ -82,7 +82,7 @@ function Bricks({ machine, roles, revision, onChange, codemanStatus, phone }) {
       if (brick.id === 'engine' && !brick.provided && !isLocal && machine.host) {
         actions.push({ label: t('settings.machines.link_server'), run: () => setDirect(true) });
       }
-      const use = brick.provided ? !phone && html`<span class="state"><i class="dot green"></i>${t('settings.machines.machine_used')}</span>`
+      const use = brick.id === 'files' && !brick.provided ? null : brick.provided ? !phone && html`<span class="state"><i class="dot green"></i>${t('settings.machines.machine_used')}</span>`
         : html`<button class="btn sm" disabled=${!!brick.reason || !!busy} onClick=${() => assign(brick.id)}>
           ${busy === brick.id ? t('settings.machines.verification') : phone ? t('resources.sem.use') : t('settings.machines.use_machine')}
         </button>`;
@@ -93,7 +93,7 @@ function Bricks({ machine, roles, revision, onChange, codemanStatus, phone }) {
             ? phone ? t('settings.machines.machine_used') : t('settings.machines.brick_provides')
             : brick.reason ? t('settings.machines.brick_unavailable') : t('settings.machines.brick_available')}</small>
           ${brick.reason && html`<small>${brick.reason}</small>`}
-          ${brick.id === 'files' && html`<${FilesRoot} machine=${target} available=${!brick.reason} revision=${revision} />`}
+          ${brick.id === 'files' && brick.provided && html`<${FilesRoot} machine=${target} available=${!brick.reason} revision=${revision} />`}
           ${brick.id === 'codeman' && brick.provided && codemanStatus?.auth !== 'ok' && codemanStatus
             && html`<small>${t('agents.conn.unreachable')}</small>`}
         </div>

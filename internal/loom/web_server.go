@@ -302,6 +302,7 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	api("/api/files/raw", handleFilesRaw)          // octets (images des notes)
 	api("/api/files/write", handleFilesWrite)      // enregistre une note
 	api("/api/files/op", handleFilesOp)            // dossier, renommer, corbeille
+	api("/api/files/home", handleFilesHome)        // dossier de départ de l’explorateur
 	api("/api/files/list", handleFilesList)        // un dossier (parcours de toute la machine)
 	api("/api/machines/roles", handleMachineRoles) // quelle machine fournit chaque brique
 	api("/api/chat/compact", handleChatCompact)    // compaction manuelle du contexte
