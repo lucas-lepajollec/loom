@@ -95,7 +95,7 @@ function App() {
   const phone = usePhone();
   const [updates, setUpdates] = useState(0);
   const waiting = useStore(loomApprovals, s => s.items.length + s.discussions.length);
-  const count = waiting + updates + useStore(agents, s => {
+  const count = waiting + useStore(agents, s => {
     const { approvals, replies } = inboxItems(s);
     return approvals.length + replies.length;
   });
@@ -106,7 +106,7 @@ function App() {
     ${!phone && html`<${Sidebar} />`}
     <${Main} route=${route} phone=${phone} />
     ${phone && html`<div class="phone-activity"><${Activity} hidden=${route.section !== 'inbox'} onUpdateCount=${setUpdates} /></div>`}
-    ${phone && html`<${PhoneTabs} route=${route} count=${count} />`}
+    ${phone && html`<${PhoneTabs} route=${route} count=${count} updates=${updates} />`}
     ${phone && html`<${PhoneDrawerMenu} route=${route} count=${count} />`}
     <${Palette} />
     <${NewSessionHost} phone=${phone} />

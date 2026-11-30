@@ -568,5 +568,6 @@
   .up-tab .up-path{width:100%}
 }
 
+.phone-update-dot{position:absolute;top:3px;right:9px;width:7px;height:7px;border-radius:50%;background:var(--text)}
 .phone-activity{position:absolute;top:calc(10px + var(--phone-top));right:var(--phone-right);z-index:5}
 .attention-page .phone-title{padding-inline-end:calc(var(--phone-right) + 40px)}
