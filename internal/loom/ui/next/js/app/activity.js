@@ -267,28 +267,24 @@ export function Activity({ hidden = false, onUpdateCount }) {
     const announce = () => {
       if (document.hidden) return;
       const notices = [
-        ...approvals.map(a => ({ id: 'approval:' + a.id, title: t('agents.attention.requests'), to: () => go('inbox', a.target) })),
-        ...chatReplies.map(a => ({ id: 'chat:' + a.id + ':' + a.at, title: a.title || t('notif.chat_done'), to: () => {
-          go('chat'); if (a.id !== 'native') openChat(a.id);
-        } })),
-        ...unseenAgents.map(a => ({ id: a.id + ':' + a.at, title: a.title + ' · ' + a.sub, to: () => openSession(a.sessionId) })),
+        ...approvals.map(a => ({ id: 'approval:' + a.id, title: t('agents.attention.requests') })),
+        ...chatReplies.map(a => ({ id: 'chat:' + a.id + ':' + a.at, title: a.title || t('notif.chat_done') })),
+        ...unseenAgents.map(a => ({ id: a.id + ':' + a.at, title: a.title + ' · ' + a.sub })),
         ...activeUpdates,
-        ...activeQuotas.map(q => ({ id: q.id, title: t('notif.quota_title', { name: q.account, pct: q.used }), to: () => go('activity') })),
+        ...activeQuotas.map(q => ({ id: q.id, title: t('notif.quota_title', { name: q.account, pct: q.used }) })),
       ];
       const fresh = notices.filter(n => !announced.has(n.id));
       for (const n of fresh) announced.add(n.id);
       if (!fresh.length) return;
       if (announced.size > 200) announced = new Set([...announced].slice(-200));
       try { sessionStorage.setItem('loom.notifications.announced', JSON.stringify([...announced])); } catch (_) {}
-      if (fresh.length > 3) toast(t('notif.new_many', { n: fresh.length }), undefined, { label: t('notif.title'), run: () => {
-        if (hidden) go('inbox'); else if (btn.current) setAnchor(btn.current);
-      } });
-      else for (const n of fresh) toast(n.title, undefined, { label: t('notif.open'), run: n.to });
+      if (fresh.length > 3) toast(t('notif.new_many', { n: fresh.length }), 'notice');
+      else for (const n of fresh) toast(n.title, 'notice');
     };
     announce();
     document.addEventListener('visibilitychange', announce);
     return () => document.removeEventListener('visibilitychange', announce);
-  }, [approvals, chatReplies, unseenAgents, activeUpdates, activeQuotas, hidden]);
+  }, [approvals, chatReplies, unseenAgents, activeUpdates, activeQuotas]);
 
   const running = tasks.filter(i => !i.err).length;
   const urgentCount = approvals.length + limitedAgents.length + activeQuotas.filter(q => q.critical).length;

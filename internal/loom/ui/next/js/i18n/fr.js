@@ -2465,7 +2465,6 @@ export default {
   "updates.nodes_with_main": "Mettre à jour les nodes avec Loom",
   "updates.nodes_version_changed": "La version disponible diffère de celle choisie pour Loom.",
   "notif.update_node": "{name} · Node Loom {v}",
-  "notif.open": "Ouvrir",
   "notif.new_many": "{n} nouvelles notifications",
   "files.scope": "Portée",
   "files.second_brain": "Second cerveau",
