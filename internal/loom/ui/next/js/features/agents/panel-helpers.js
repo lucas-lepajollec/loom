@@ -1,3 +1,4 @@
+import { discussionDocuments } from '../previews/artifacts.js';
 // Fonctions pures du panneau latéral : bornage de largeur et extraction des
 // chemins de documents/fichiers cités par un agent (conversation ou terminal CLI).
 
@@ -25,8 +26,8 @@ export function normalizeSessionPath(raw, workingDir = '') {
   if (!s) return '';
   if (/^(?:https?:|mailto:|data:|javascript:|ftp:)/i.test(s) || s.startsWith('#')) return '';
   if (/^file:\/\//i.test(s)) {
-    const stripped = s.replace(/^file:\/\/(?:localhost)?/i, '');
-    try { s = decodeURIComponent(stripped); } catch (_) { s = stripped; }
+    if (!/^file:\/\/(?:localhost)?\//i.test(s)) return '';
+    s = s.replace(/^file:\/\/(?:localhost)?/i, '');
   }
   // Retire les ancres de lignes (#L12-L45, :12:3) et guillemets/ponctuation.
   s = s
@@ -34,12 +35,33 @@ export function normalizeSessionPath(raw, workingDir = '') {
     .replace(/#L?\d+(?:-L?\d+)?$/i, '')
     .replace(/:\d+(?::\d+)?$/, '')
     .replace(/^['"`(\[<]+|['"`)\]>,.;:!?]+$/g, '');
-  if (!s || s.includes('..') || /\s/.test(s)) return '';
+  try { s = decodeURIComponent(s); } catch { /* A real filename may contain a literal percent. */ }
+  s = s.replaceAll('\\', '/');
+  if (!s || /[\u0000-\u001f]/.test(s) || s.startsWith('//') || s.split('/').includes('..')) return '';
   const root = String(workingDir || '').replace(/\/+$/, '');
   if (root && s.startsWith(root + '/')) s = s.slice(root.length + 1);
   s = s.replace(/^\.\//, '');
   if (!DOC_EXT.test(s) && !SPECIAL_NAMES.test(s)) return '';
   return s;
+}
+
+// Resolve links relative to the open document and keep relative paths inside
+// their session. Absolute paths still go through the attachment permissions.
+export function resolvePreviewFileLink(href, workingDir, source = '') {
+  const link = String(href || '').split('#', 1)[0];
+  if (!link) return '';
+  if (!source || /^(?:\/|[a-z]+:)/i.test(link)) return normalizeSessionPath(link, workingDir);
+  const parts = source.split('/').slice(0, -1);
+  if (source.startsWith('/') && parts.length === 0) parts.push('');
+  for (const part of link.split('/')) {
+    if (part === '..') {
+      if (parts.length <= (source.startsWith('/') ? 1 : 0)) return '';
+      parts.pop();
+    } else if (part && part !== '.') {
+      parts.push(part);
+    }
+  }
+  return normalizeSessionPath(parts.join('/'), workingDir);
 }
 
 // Extrait les URI d'hyperliens terminaux OSC 8 (\x1b]8;params;URI\x07 ou ST).
@@ -207,16 +229,22 @@ export function collectTurnMentions(turns, workingDir = '') {
     let found = turnCache.get(sig);
     if (!found) {
       const files = [], says = [turn.answer, ...(turn.items || []).filter(x => x && x.k === 'say').map(x => x.text)].filter(Boolean);
-      for (const text of says) filesInText(text, workingDir, files);
+      const documents = [];
+      for (const text of says) {
+        const parsed = discussionDocuments(text);
+        documents.push(...parsed.documents);
+        filesInText(parsed.prose, workingDir, files);
+      }
       for (const e of turn.edits || []) {
         const p = normalizeSessionPath(e.relPath || e.path || '', workingDir);
         if (p && !files.includes(p)) files.push(p);
       }
       const urls = extractUrlsFromText([turn.prompt, ...says, ...(turn.items || []).map(x => x?.full || '')].filter(Boolean).join('\n'));
-      found = { files, urls };
+      found = { files, urls, documents };
       if (turnCache.size > 2000) turnCache.clear();
       turnCache.set(sig, found);
     }
+    for (const item of found.documents) out.push({ item, at });
     for (const path of found.files) out.push({ item: { kind: 'file', path }, at });
     for (const href of found.urls) {
       const u = new URL(href);

@@ -17,6 +17,7 @@ import (
 type SearchConfig struct {
 	Provider string
 	URL      string
+	Engines  string
 	Key      string
 }
 
@@ -47,7 +48,11 @@ func Search(ctx context.Context, client HTTPDoer, cfg SearchConfig, query string
 		target = cfg.URL
 		params.Set("q", query)
 		params.Set("format", "json")
-		params.Set("categories", "general")
+		if cfg.Engines == "" {
+			params.Set("categories", "general")
+		} else {
+			params.Set("engines", cfg.Engines)
+		}
 	case "brave":
 		target = "https://api.search.brave.com/res/v1/web/search"
 		params.Set("q", query)
@@ -101,7 +106,8 @@ func Search(ctx context.Context, client HTTPDoer, cfg SearchConfig, query string
 		return nil, errors.New("search response unreadable or too large")
 	}
 	var wire struct {
-		Results []struct {
+		Unavailable []json.RawMessage `json:"unresponsive_engines"`
+		Results     []struct {
 			Title   string `json:"title"`
 			URL     string `json:"url"`
 			Content string `json:"content"`
@@ -145,6 +151,9 @@ func Search(ctx context.Context, client HTTPDoer, cfg SearchConfig, query string
 		for _, r := range wire.Results {
 			add(r.Title, r.URL, r.Content)
 		}
+	}
+	if cfg.Provider == "searxng" && len(results) == 0 && len(wire.Unavailable) > 0 {
+		return nil, errors.New("SearXNG returned no results and reported unavailable engines; check the instance or select other engines in Settings → Internet")
 	}
 	return results, nil
 }

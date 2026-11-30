@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,8 +20,10 @@ import (
 type searchSettings struct {
 	Provider string `json:"provider"`
 	URL      string `json:"url,omitempty"`
+	Engines  string `json:"engines,omitempty"`
 }
 
+var engineName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,39}$`)
 var searchMu sync.Mutex
 var searchHTTP = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -32,8 +35,22 @@ func readSearchSettings() searchSettings {
 func validateSearchSettings(p searchSettings) (searchSettings, error) {
 	switch p.Provider {
 	case "duckduckgo", "brave", "tavily":
-		p.URL = ""
+		p.URL, p.Engines = "", ""
 	case "searxng":
+		p.Engines = strings.TrimSpace(p.Engines)
+		if p.Engines != "" {
+			engines := strings.Split(p.Engines, ",")
+			if len(engines) > 8 {
+				return p, errors.New("select up to eight SearXNG engines")
+			}
+			for i, name := range engines {
+				engines[i] = strings.TrimSpace(name)
+				if !engineName.MatchString(engines[i]) {
+					return p, errors.New("enter valid SearXNG engine names separated by commas")
+				}
+			}
+			p.Engines = strings.Join(engines, ",")
+		}
 		u, err := url.Parse(strings.TrimSpace(p.URL))
 		if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(p.URL) > 2048 || u.Opaque != "" || (u.Scheme != "https" && !(u.Scheme == "http" && localNetworkHost(u.Hostname()))) {
 			return p, errors.New("SearXNG needs an HTTPS URL, or HTTP on your LAN, without credentials/query/fragment")
@@ -59,7 +76,7 @@ func configuredWebSearch(ctx context.Context, query string, limit int) ([]search
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return tools.Search(ctx, searchHTTP, tools.SearchConfig{Provider: p.Provider, URL: p.URL, Key: key}, query, limit)
+	return tools.Search(ctx, searchHTTP, tools.SearchConfig{Provider: p.Provider, URL: p.URL, Engines: p.Engines, Key: key}, query, limit)
 }
 func searchKey(provider string) (string, error) {
 	if provider == "duckduckgo" {
@@ -79,12 +96,13 @@ func handleSearchSettings(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Provider string  `json:"provider"`
 			URL      string  `json:"url"`
+			Engines  string  `json:"engines"`
 			Key      *string `json:"key"`
 		}
 		if !workspaceDecode(w, r, &req) {
 			return
 		}
-		p, err := validateSearchSettings(searchSettings{req.Provider, req.URL})
+		p, err := validateSearchSettings(searchSettings{Provider: req.Provider, URL: req.URL, Engines: req.Engines})
 		if err != nil {
 			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -120,7 +138,7 @@ func handleSearchSettings(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 500, map[string]any{"ok": false, "error": "search credential unavailable"})
 		return
 	}
-	sendJSON(w, 200, map[string]any{"ok": true, "provider": p.Provider, "url": p.URL, "key_set": key != ""})
+	sendJSON(w, 200, map[string]any{"ok": true, "provider": p.Provider, "url": p.URL, "engines": p.Engines, "key_set": key != ""})
 }
 func handleSearchTest(w http.ResponseWriter, r *http.Request) {
 	if !workspaceMethod(w, r, http.MethodPost) || !usageVaultAccess(w) {

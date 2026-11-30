@@ -35,3 +35,14 @@ export function fileQuery(item, session, path = item.path) {
   if (!absolute && session.workingDir) q.set('dir', session.workingDir);
   return q;
 }
+
+export const useAgentFiles = (item, session) => !!(session.agent && !item.explicitTarget);
+
+export function previewFileURL(item, session, path = item.path) {
+  if (useAgentFiles(item, session)) {
+    const base = '/api/codeman/v1/sessions/' + encodeURIComponent(session.id);
+    if (item.attachmentId && path === item.path) return base + '/attachments/' + encodeURIComponent(item.attachmentId) + '/raw';
+    return base + '/file-raw?' + new URLSearchParams({ path });
+  }
+  return '/api/files/raw?' + fileQuery(item, session, path);
+}

@@ -26,9 +26,11 @@ an explicit connection test; consult the provider's current plan.
 3. Select SearXNG and enter the base URL or `/search` endpoint. HTTPS is supported;
    HTTP is accepted for local-network instances. Credentials/query parameters
    must not be embedded in the URL. Enter a proxy token separately, if needed.
-4. Save, then test a query. A 403 can mean JSON format is disabled or the instance
-   access rules reject the caller. Loom reports the error rather than returning
-   an empty successful result.
+4. Optionally enter a comma-separated list of enabled engines. Leave it blank
+   to use the instance’s General category.
+5. Save, then test a query. A 403 can mean JSON format is disabled or the
+   instance access rules reject the caller. If SearXNG returns zero results
+   and reports unavailable engines, Loom displays a provider error.
 
 See the [SearXNG search API](https://docs.searxng.org/dev/search_api.html).
 Brave uses its [Web Search API](https://api-dashboard.search.brave.com/app/documentation/web-search/get-started);

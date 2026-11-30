@@ -10,12 +10,13 @@ import { Messages, Starting } from './messages.js';
 import { Composer } from './composer.js';
 import { Picker, currentExec } from './picker.js';
 import { Inspector } from '../inspector/inspector.js';
+import { previewFromClick } from '../previews/interaction.js';
 import { BackButton } from '../../app/phone-nav.js';
 import { usePhone } from '../../core/viewport.js';
 import { Minimap } from '../conversation/minimap.js';
 import { JumpBottom } from '../conversation/kit.js';
 
-function Thread({ phone }) {
+function Thread({ phone, onPreview }) {
   const { items, gen, loading, compacting } = useStore(chat, s => s.frozen ? { items: s.frozen, gen: null, loading: false, compacting: false } : { items: s.items, gen: s.gen, loading: s.loading, compacting: s.compacting });
   const starting = useStore(chat, s => s.starting);
   useStore(chat, s => s.localTarget);
@@ -31,7 +32,8 @@ function Thread({ phone }) {
   useEffect(() => { if (!loading) { stick.current = true; const el = box.current; if (el) el.scrollTop = el.scrollHeight; } }, [loading]);
   const empty = !loading && !items.length;
   const exec = currentExec();
-  return html`<div class="cv-wrap">${!phone && !loading && !empty && html`<${Minimap} scroller=${box} />`}<div class="thread" ref=${box} onScroll=${onScroll}>
+  return html`<div class="cv-wrap">${!phone && !loading && !empty && html`<${Minimap} scroller=${box} />`}<div class="thread up-inline-preview" ref=${box} onScroll=${onScroll}
+    onClick=${event => { const item = previewFromClick(event, root); if (item) onPreview(sessionId, item); }}>
     ${loading ? html`<div class="thread-in"><div class="skeleton" style="height:44px;width:46%;margin-left:auto"></div><div class="skeleton" style="height:16px;width:80%;margin-top:26px"></div><div class="skeleton" style="height:16px;width:64%;margin-top:10px"></div></div>`
       : empty ? html`<div class="welcome anim-rise"><div class="welcome-in"><div class="welcome-mark"><${LoomMark} /></div><h1>${exec.name ? t("chat.view.que_veux_tu_faire") : t("chat.view.bienvenue_dans_loom")}</h1>
           <p>${exec.name ? html`${t("chat.view.la_discussion_part_avec")} <b>${exec.name}</b>${t("chat.view.tu_pourras_changer_de_modele_en_cours_de_route")}` : t("chat.view.choisis_un_modele_local_cloud_ou_un_harness_en_haut_pour_commence")}</p></div></div>`
@@ -56,7 +58,14 @@ export function ChatView({ route }) {
   const phone = usePhone();
   const phoneRevision = useStore(app, s => phone && s.phoneChatRevision);
   const insp = useStore(app, s => s.inspector);
-  const toggle = () => { const v = !app.get().inspector; if (innerWidth > 1100) { try { localStorage.setItem('loom.next.insp', v ? '1' : '0'); } catch (_) {} } app.set({ inspector: v }); };
+  const [pane, setPane] = useState('settings'), [request, setRequest] = useState(null);
+  const setOpen = v => { if (innerWidth > 1100) { try { localStorage.setItem('loom.next.insp', v ? '1' : '0'); } catch (_) {} } app.set({ inspector: v }); };
+  const show = mode => { setPane(mode); setOpen(!insp || pane !== mode); };
+  const showItem = (id, item) => {
+    setRequest(prev => ({ id, seq: (prev?.seq || 0) + 1, item }));
+    setPane('preview');
+    setOpen(true);
+  };
   const voice = useStore(app, s => s.voiceMode);
   const empty = useStore(chat, s => !s.loading && !(s.frozen || s.items || []).length);
   const hasTitle = !!useChatTitle();
@@ -66,11 +75,12 @@ export function ChatView({ route }) {
       ${empty && !phone && html`<${AmbientField} variant="calm" />`}
       <header class=${cls('topbar', phone && 'phone-session-head')}>
         ${phone ? html`<${BackButton} /><div class=${cls('phone-chat-model', hasTitle && 'has-title')}><${Picker} phone /><${ChatTitle} phone /></div>` : html`<${ChatTitle} /><span class="grow"></span>`}
-        <button class=${cls('icon-btn', insp && 'on')} aria-label="${t("chat.view.panneau")}" title="${t("chat.view.parametres_et_contexte")}" onClick=${toggle}><${Icon} n=${phone ? 'more' : 'panel'} /></button>
+        <button class=${cls('icon-btn', insp && pane === 'preview' && 'on')} aria-label=${t('agents.insp.preview')} title=${t('agents.insp.preview')} onClick=${() => show('preview')}><${Icon} n="eye" /></button>
+        <button class=${cls('icon-btn', insp && pane === 'settings' && 'on')} aria-label="${t("chat.view.panneau")}" title="${t("chat.view.parametres_et_contexte")}" onClick=${() => show('settings')}><${Icon} n=${phone ? 'more' : 'panel'} /></button>
       </header>
-      <${Thread} phone=${phone} />
+      <${Thread} phone=${phone} onPreview=${showItem} />
       <${Composer} phone=${phone} dock=${!phone && html`<${Picker} place="above" />`} key=${phone ? route?.sub + '/' + phoneRevision : undefined} />
     </div>
-    <${Inspector} open=${insp} onClose=${toggle} phone=${phone} />
+    <${Inspector} open=${insp} onClose=${() => setOpen(false)} phone=${phone} mode=${pane} request=${request} />
   </div>`;
 }

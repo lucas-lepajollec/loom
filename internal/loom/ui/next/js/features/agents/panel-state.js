@@ -74,7 +74,7 @@ export function openPreview(sessionId, rawPath, { openPanel = true } = {}) {
   const st = panelState.get();
   const cur = st.previews[sessionId] || EMPTY_PREVIEW;
   const recent = [path, ...cur.recent.filter(p => p !== path)].slice(0, 12);
-  const next = { ...st.previews, [sessionId]: { ...cur, active: path, recent } };
+  const next = { ...st.previews, [sessionId]: { ...cur, active: path, recent, request: null } };
   const width = st.width < 460 ? clampPanelWidth(480) : st.width;
   if (width !== st.width) {
     try { localStorage.setItem(WIDTH_KEY, String(width)); } catch (_) {}
@@ -87,10 +87,19 @@ export function openPreview(sessionId, rawPath, { openPanel = true } = {}) {
   });
 }
 
+export function openPreviewItem(sessionId, item) {
+  if (!sessionId || !item) return;
+  const st = panelState.get();
+  const cur = previewFor(st, sessionId);
+  const seq = st.openRequest + 1;
+  panelState.set({ tab: 'preview', openRequest: seq,
+    previews: { ...st.previews, [sessionId]: { ...cur, request: { item, seq } } } });
+}
+
 export function closePreview(sessionId) {
   const st = panelState.get();
   const cur = st.previews[sessionId];
-  const next = cur ? { ...st.previews, [sessionId]: { ...cur, active: '' } } : st.previews;
+  const next = cur ? { ...st.previews, [sessionId]: { ...cur, active: '', request: null } } : st.previews;
   panelState.set({
     tab: st.tab === 'preview' ? 'session' : st.tab,
     previews: next,

@@ -59,3 +59,14 @@ func TestSearchFailuresDoNotExposeUpstreamBodies(t *testing.T) {
 		}
 	}
 }
+
+func TestSearXNGUnresponsiveEnginesAreAnExplicitFailureWithoutResults(t *testing.T) {
+	client := &http.Client{Transport: searchTransport(func(r *http.Request) (*http.Response, error) {
+		body := `{"results":[],"unresponsive_engines":[["fixture","CAPTCHA"]]}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	_, err := Search(context.Background(), client, SearchConfig{Provider: "searxng", URL: "http://127.0.0.1/search"}, "query", 3)
+	if err == nil || !strings.Contains(err.Error(), "unavailable engines") {
+		t.Fatalf("SearXNG failure was hidden: %v", err)
+	}
+}
