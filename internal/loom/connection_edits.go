@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,7 +26,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/lucas-lepajollec/loom/internal/loom/resources"
-	"github.com/lucas-lepajollec/loom/internal/loom/web"
 )
 
 // Modifier les skills et les serveurs MCP sans risque d'accident : chaque
@@ -633,7 +634,15 @@ func handleConnLogo(w http.ResponseWriter, r *http.Request) {
 		Data string `json:"data"` // data URL ou base64 ; vide retire le logo
 	}
 	// Base64 and the JSON envelope are larger than the checked image bytes.
-	if !web.DecodeJSONLimit(w, r, &req, (connLogoMax+2)/3*4+4096) {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaType != "application/json" {
+		sendJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "Content-Type application/json required"})
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, (connLogoMax+2)/3*4+4096))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil || decoder.Decode(new(any)) != io.EOF {
+		sendJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid or oversized logo upload"})
 		return
 	}
 	data, err := decodeLogoData(req.Data)
