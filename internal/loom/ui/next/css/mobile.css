@@ -284,7 +284,7 @@
   .phone-app:has(.phone-tabs) .phone-scroll,
   .phone-app:has(.phone-tabs) .activity-in,
   .phone-app:has(.phone-tabs) .mc-page,
-  .phone-app:has(.phone-tabs) .view.files.narrow .fl-tree{padding-bottom:var(--phone-tabs-space)}
+  .phone-app:has(.phone-tabs) .view.files.narrow .fl-tree:not(.fl-source-only){padding-bottom:var(--phone-tabs-space)}
 
   /* Barre du bas : 5 onglets dans une bulle flottante unie */
   .phone-tabs{
@@ -567,3 +567,7 @@
   .up-tab .cm-preview-body{padding:10px}
   .up-tab .up-path{width:100%}
 }
+
+.phone-update-dot{position:absolute;top:3px;right:9px;width:7px;height:7px;border-radius:50%;background:var(--text)}
+.phone-activity{position:absolute;top:calc(10px + var(--phone-top));right:var(--phone-right);z-index:5}
+.attention-page .phone-title{padding-inline-end:calc(var(--phone-right) + 40px)}

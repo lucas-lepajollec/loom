@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-30
+
+> Back up `LOOM_HOME` before updating. Existing Second Brain settings and files are preserved. Paired nodes can be updated from Machines. For a binary rollback, use the saved previous binary and restore data from the pre-update backup if needed.
+
+- **Files** remembers a starting directory for each machine. The source menu
+  switches between the file explorer and one Second Brain hosted on Loom or
+  a paired node. Changing the Second Brain location leaves the existing files
+  in place.
+- **Node updates** can be installed from a machine's card or together from
+  Machines. The Loom update dialog can install the paired nodes first.
+- **Notifications** show a count and in-app banners for new requests, replies
+  and updates. Node updates link to their machine.
+
 - **Scheduled tasks** now put the next run, pause switch, edit and delete
   controls in each row. Search by name, agent or workspace and filter by
   status. Capability-folder tasks and run history have their own sections.

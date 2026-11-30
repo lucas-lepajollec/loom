@@ -23,7 +23,7 @@ export function PhoneBackLink({ parent }) {
   return html`<a class="phone-back-link" href=${'#/' + parent}><${Icon} n="left" />${label}</a>`;
 }
 
-export function PhoneTabs({ route, count }) {
+export function PhoneTabs({ route, count, updates = 0 }) {
   const active = phoneTab(route);
   if (!active) return null;
   const tabs = [
@@ -37,6 +37,7 @@ export function PhoneTabs({ route, count }) {
     ${tabs.map(([id, href, icon, label]) => html`<a key=${id} href=${'#/' + href} aria-current=${id === active ? 'page' : undefined}>
       <${Icon} n=${icon} /><span>${label}</span>
       ${id === 'inbox' && count > 0 && html`<span class="phone-badge" aria-label=${t('mobile.attention_count', { n: count })}>${count}</span>`}
+      ${id === 'inbox' && !count && updates > 0 && html`<span class="phone-update-dot" aria-label=${t('notif.update_available')}></span>`}
     </a>`)}
   </nav>`;
 }

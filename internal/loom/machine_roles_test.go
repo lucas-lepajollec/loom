@@ -67,6 +67,12 @@ func TestFilesBrickOnAnotherMachine(t *testing.T) {
 	if w.Code != 200 || !strings.HasPrefix(seen, "/api/files/root") {
 		t.Fatalf("machine query not proxied: %d %s", w.Code, seen)
 	}
+	if code, got := filesCall(t, handleFilesHome, "POST", "/api/files/home?machine=tower", `{"path":"srv/work"}`); code != 200 || got["path"] != "srv/work" {
+		t.Fatalf("remote starting folder: %d %v", code, got)
+	}
+	if code, got := filesCall(t, handleFilesHome, "GET", "/api/files/home?machine=local", ""); code != 200 || got["path"] != "." {
+		t.Fatalf("remote setting changed local start: %d %v", code, got)
+	}
 }
 
 // A node that gained modules after pairing (an update, voice enabled) is

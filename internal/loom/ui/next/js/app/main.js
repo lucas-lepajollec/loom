@@ -1,5 +1,5 @@
 import { t } from '../core/i18n.js';
-import { html, render, useStore, useEffect, cls } from '../core/lib.js';
+import { html, render, useStore, useEffect, useState, cls } from '../core/lib.js';
 import { visibleRefresh } from '../core/poll.js';
 import { loomApprovals, refreshLoomApprovals } from './approvals.js';
 import { Component } from 'preact';
@@ -8,6 +8,7 @@ import { AmbientField } from '../ui/ambient.js';
 import { app, phoneParent, phoneDrawerSection, phoneTab, startPolling, setTheme } from '../core/state.js';
 import { usePhone } from '../core/viewport.js';
 import { Layers } from '../ui/dialog.js';
+import { Activity } from './activity.js';
 import { Sidebar, useShortcuts } from './shell.js';
 import { init as initChat } from '../features/chat/engine.js';
 import { Placeholder } from './placeholder.js';
@@ -92,6 +93,7 @@ function Main({ route, phone }) {
 function App() {
   const route = useStore(app, s => s.route);
   const phone = usePhone();
+  const [updates, setUpdates] = useState(0);
   const waiting = useStore(loomApprovals, s => s.items.length + s.discussions.length);
   const count = waiting + useStore(agents, s => {
     const { approvals, replies } = inboxItems(s);
@@ -103,7 +105,8 @@ function App() {
   return html`<div class=${cls('app', phone && 'phone-app')}>
     ${!phone && html`<${Sidebar} />`}
     <${Main} route=${route} phone=${phone} />
-    ${phone && html`<${PhoneTabs} route=${route} count=${count} />`}
+    ${phone && html`<div class="phone-activity"><${Activity} hidden=${route.section !== 'inbox'} onUpdateCount=${setUpdates} /></div>`}
+    ${phone && html`<${PhoneTabs} route=${route} count=${count} updates=${updates} />`}
     ${phone && html`<${PhoneDrawerMenu} route=${route} count=${count} />`}
     <${Palette} />
     <${NewSessionHost} phone=${phone} />

@@ -24,7 +24,7 @@ export function toast(text, kind, action) {
   const id = ++seq;
   const drop = () => layers.set(s => ({ toasts: s.toasts.filter(localT => localT.id !== id) }));
   layers.set(s => ({ toasts: [...s.toasts.slice(-2), { id, text, kind, action: action && { label: action.label, run: () => { drop(); action.run(); } } }] }));
-  setTimeout(drop, action ? 8000 : kind === 'err' ? 4200 : 2200);
+  setTimeout(drop, action ? 8000 : kind === 'err' || kind === 'notice' ? 4200 : 2200);
 }
 
 // Rendu directement dans <body> : un dialogue ouvert depuis une section animée

@@ -581,3 +581,6 @@ html.touch .access-screen{top:var(--app-top,0);height:var(--app-h,100dvh);bottom
   .access-eye{width:40px;height:40px}
   .access-submit{min-height:46px}
 }
+
+.act-btn.has-items .act-dot{top:0;right:-4px;display:grid;place-items:center;min-width:16px;width:auto;height:16px;padding:0 3px;background:var(--text);color:var(--panel);font:700 10px/1 var(--font);font-variant-numeric:tabular-nums}
+.act-btn.waiting.has-items .act-dot{background:var(--amber);color:#171717}

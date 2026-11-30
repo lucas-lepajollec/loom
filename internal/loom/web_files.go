@@ -542,6 +542,47 @@ func handleFilesOp(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, map[string]any{"ok": true})
 }
 
+// The explorer starts at a saved directory on each machine. Its paths remain
+// relative to the machine root, so the preference does not change file scope.
+func handleFilesHome(w http.ResponseWriter, r *http.Request) {
+	machine := strings.TrimSpace(r.URL.Query().Get("machine"))
+	if machine == "" {
+		machine = "local"
+	}
+	if machine != "local" {
+		if _, err := nodeMachineAccessForModule(machine, "files"); err != nil {
+			sendJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+	}
+	key := "files_home:" + machine
+	if r.Method != http.MethodGet {
+		if !workspaceMethod(w, r, http.MethodPost) {
+			return
+		}
+		var req struct {
+			Path string `json:"path"`
+		}
+		if !workspaceDecode(w, r, &req) {
+			return
+		}
+		rel, err := cleanRel(req.Path)
+		if err != nil {
+			filesError(w, err)
+			return
+		}
+		if err := putStr(bkState, key, rel); err != nil {
+			sendJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+	}
+	dir := getStr(bkState, key)
+	if dir == "" {
+		dir = "."
+	}
+	sendJSON(w, http.StatusOK, map[string]any{"ok": true, "path": dir})
+}
+
 // handleFilesList lists one directory (dot entries and node_modules hidden),
 // for browsing a whole machine without walking it.
 func handleFilesList(w http.ResponseWriter, r *http.Request) {

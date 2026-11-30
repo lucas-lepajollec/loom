@@ -8,7 +8,7 @@ import { Icon } from '../../ui/icons.js';
 import { DropdownButton, Menu } from '../../ui/controls.js';
 import { prompt } from '../../ui/dialog.js';
 import { post } from '../../core/api.js';
-import { scopeQuery } from './page.js';
+import { fileQuery, useFileLocation } from './location.js';
 
 export const isNote = p => /\.(md|markdown)$/i.test(p);
 let lib = null;
@@ -16,7 +16,7 @@ const loadLib = () => (lib = lib || import('/next/vendor/editor/editor.mjs'));
 
 // Les images d'une note sont lues dans le second cerveau, relativement à la
 // note ; les images externes ne sont pas chargées (rien ne sort de Loom).
-function resolveSrc(src, notePath) {
+function resolveSrc(src, notePath, location) {
   const s = String(src || '');
   if (!s || /^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith('//')) return '';
   const base = notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/')).split('/') : [];
@@ -24,7 +24,7 @@ function resolveSrc(src, notePath) {
   for (const seg of s.replace(/^\/+/, '').split('/')) {
     if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(decodeURIComponent(seg));
   }
-  return '/api/files/raw?path=' + encodeURIComponent(parts.join('/')) + scopeQuery('&');
+  return '/api/files/raw?path=' + encodeURIComponent(parts.join('/')) + fileQuery(location, '&');
 }
 
 // Blocs proposés par « / » et par le menu de style.
@@ -131,7 +131,7 @@ function SlashMenu({ editor, slash, pick, setIndex }) {
 
 // Enregistrement : 0,9 s après la dernière frappe. Un conflit (la note a
 // changé ailleurs) arrête l'enregistrement jusqu'au choix de l'utilisateur.
-function useSaver({ path, file, onState, onSaved }) {
+function useSaver({ path, file, location, onState, onSaved }) {
   const modified = useRef(file.modified);
   const timer = useRef(0), pending = useRef(null), blocked = useRef(false);
   const flush = async force => {
@@ -139,7 +139,7 @@ function useSaver({ path, file, onState, onSaved }) {
     if (pending.current === null) return;
     const content = pending.current;
     onState('saving');
-    const r = await post('/api/files/write' + scopeQuery(), { path, content, modified: force ? 0 : modified.current });
+    const r = await post('/api/files/write' + fileQuery(location), { path, content, modified: force ? 0 : modified.current });
     if (r.conflict) { blocked.current = true; onState('conflict'); return; }
     if (r.ok === false) { onState('dirty'); return; }
     if (pending.current === content) pending.current = null;
@@ -169,7 +169,8 @@ export function NoteEditor({ path, file, raw, onState, onSaved, onReload, narrow
   const slashRef = useRef(null);
   const setSlash = s => { slashRef.current = s; setSlashState(s); };
   const state = s => { setConflict(s === 'conflict'); onState(s); };
-  const saver = useSaver({ path, file, onState: state, onSaved });
+  const location = useFileLocation();
+  const saver = useSaver({ path, file, location, onState: state, onSaved });
 
   // Menu « / » : un paragraphe qui ne contient que « /mot » avant le curseur.
   const updateSlash = ed => {
@@ -202,7 +203,7 @@ export function NoteEditor({ path, file, raw, onState, onSaved, onReload, narrow
     let ed = null, alive = true;
     loadLib().then(m => {
       if (!alive || !host.current) return;
-      const NoteImage = m.Image.extend({ renderHTML({ HTMLAttributes }) { return ['img', { ...HTMLAttributes, src: resolveSrc(HTMLAttributes.src, path) }]; } });
+      const NoteImage = m.Image.extend({ renderHTML({ HTMLAttributes }) { return ['img', { ...HTMLAttributes, src: resolveSrc(HTMLAttributes.src, path, location) }]; } });
       ed = new m.Editor({
         element: host.current,
         extensions: [
