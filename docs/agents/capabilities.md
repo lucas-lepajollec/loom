@@ -49,8 +49,10 @@ and `POST /api/capabilities/link` (`{ client: "claude" | "agents" }`, or empty
 for every client). Both answer with the folder state: `dir`, `skills`, `tasks`,
 `clients`.
 
-## Tasks
+Open a skill in Connections to add, change or remove its logo. Loom displays
+the logo on the skill detail and in its family or card.
 
+## Tasks
 A task file looks like this:
 
 ```yaml
@@ -66,9 +68,13 @@ enabled: false
 Instructions for an agent task.
 ```
 
-Agents › Tasks lists the folder's tasks above the Codeman jobs, with their
-state: up to date, changed, not in Codeman yet, cannot be scheduled, or
-file removed. **Apply** creates or updates the matching Codeman jobs:
+Agents › Tasks lists the scheduled Codeman jobs with search and a status
+filter. **Edit** opens the schedule and launch settings. **Delete task** is in
+the row's actions menu and asks for confirmation.
+
+The **From folder** section shows the source files and their sync status.
+**Apply** creates or updates the matching Codeman jobs. Deleting a job keeps its
+source file available in that section.
 
 - A `shell` task types `run` into a shell session, then `exit`. It spends no
   model tokens.

@@ -151,3 +151,8 @@
 .cx-history-what{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .cx-history-what b{font-size:13px;font-weight:500;overflow-wrap:anywhere}
 .cx-history-what small{font-size:11.5px}
+
+.cx-row.cx-family-member{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"tile name ico" "tile desc ico"}
+.cx-family-member>.cx-tile{grid-area:tile}
+.cx-logo-compact{min-width:0}
+.cx-detail-head>.cx-lead{margin:0}

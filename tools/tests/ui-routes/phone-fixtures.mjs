@@ -27,6 +27,12 @@ export function phoneFixtures(ws, remote) {
     scheduleType: 'daily', dailyTime: '09:00', nextRunAt: at + 3600000, lastStatus: 'prompt_sent',
     concurrencyPolicy: 'skip_if_same_agent_running',
   };
+  let jobs = [job, { ...job, id: 'fixture-paused-job', name: 'Paused fixture task', enabled: false, nextRunAt: null }];
+  const logoName = 'fixture-Review WIP';
+  const skill = { name: logoName, family: 'fixture', description: 'Fixture skill with a logo' };
+  const skillLogo = 'skill:' + logoName;
+  const logos = {};
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1C8AAAAASUVORK5CYII=', 'base64');
   const runs = [{ id: 'fixture-run', cronJobId: job.id, sessionId: sessions[0].id, startedAt: at, status: 'prompt_sent', triggerType: 'scheduled' }];
   let approvals = [
     { id: 'fixture-approval', sessionId: sessions[0].id, kind: 'permission', createdAt: at, message: 'Review the generated report.',
@@ -52,7 +58,6 @@ export function phoneFixtures(ws, remote) {
     '/cases': [{ name: 'Fixture case', path: workingDir }],
     '/status': { version: '1.51.1' },
     '/settings': { runMode: 'claude', defaultWorkingDir: workingDir, cliManagementEnabled: true, voiceSettings: { provider: 'deepgram', apiKeySet: true } },
-    '/cron/jobs': [job],
     '/cron/runs': runs,
     '/cron/jobs/fixture-job/runs': runs,
     '/system/update/check': { currentVersion: '1.51.1', updateAvailable: true, latestVersion: '1.52.0', selfUpdateEnabled: true, installKind: 'git' },
@@ -149,10 +154,40 @@ export function phoneFixtures(ws, remote) {
     },
     '/api/usage': { ok: true, quotas: [], models: [{ runtime_id: 'openai-compatible', name: model, provider: 'Fixture cloud', turns: 2, reported_turns: 2, usage: { prompt_tokens: 1000, completion_tokens: 200 }, price: { input: 1, output: 2 } }] },
     '/api/usage/providers': { ok: true, providers: [] },
+    '/api/capabilities/folder': { ok: true, dir: '/workspace/capabilities', clients: [], skills: [skill], tasks: [] },
+    '/api/capabilities/skill': { ok: true, skill, path: '/workspace/capabilities/skills/fixture/Review WIP/SKILL.md', files: [], raw: '# Review', body: '# Review' },
     '/api/runtime/sessions': { ok: true, sessions: [{ message_count: 1, id: 'synthetic', title: 'Discussion with a long title for phone checks', runtime_id: 'openai-compatible', model, updated_at: 1767225600000 }] },
   };
   return async route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/connections/logo') {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON();
+        if (body.key !== skillLogo) return route.fulfill({ status: 400, json: { ok: false, error: 'Wrong logo fixture key' } });
+        if (body.data) logos[skillLogo] = Date.now();
+        else delete logos[skillLogo];
+        return route.fulfill({ json: { ok: true, logos } });
+      }
+      if (new URL(route.request().url()).searchParams.get('key') === skillLogo && logos[skillLogo]) {
+        return route.fulfill({ contentType: 'image/png', body: png });
+      }
+      return route.fulfill({ json: { ok: true, logos } });
+    }
+    if (path === '/api/codeman/v1/cron/jobs' && route.request().method() === 'GET') {
+      return route.fulfill({ json: { success: true, data: jobs } });
+    }
+    if (path === '/api/codeman/v1/cron/jobs/fixture-job') {
+      const method = route.request().method();
+      if (method === 'PUT') {
+        const updated = { ...jobs.find(j => j.id === job.id), ...route.request().postDataJSON() };
+        jobs = jobs.map(j => j.id === job.id ? updated : j);
+        return route.fulfill({ json: { success: true, data: { job: updated } } });
+      }
+      if (method === 'DELETE') {
+        jobs = jobs.filter(j => j.id !== job.id);
+        return route.fulfill({ json: { success: true, data: {} } });
+      }
+    }
     if (path === '/api/policy/pending') return route.fulfill({ json: { ok: true, requests: loomRequests } });
     if (path === '/api/workspace/sessions/fixture-policy/requests/fixture-loom-approval' && route.request().method() === 'POST') {
       loomRequests = loomRequests.filter(item => item.request_id !== 'fixture-loom-approval');

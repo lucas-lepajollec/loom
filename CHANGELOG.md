@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Scheduled tasks** now put the next run, pause switch, edit and delete
+  controls in each row. Search by name, agent or workspace and filter by
+  status. Capability-folder tasks and run history have their own sections.
+- **Connections and Machines** use the Loom mark for its MCP. Skill logo
+  uploads accept the advertised size and imported skill names. Machine cards
+  and details use text labels for their identity, services and agents.
+
 - **Engines in Discussions** adds one-click setup for Ollama, KoboldCpp,
   ik_llama.cpp, TabbyAPI, mistral.rs and Lemonade alongside llama.cpp, vLLM,
   SGLang and MLX. Pick an installation folder on the target. Loom creates and

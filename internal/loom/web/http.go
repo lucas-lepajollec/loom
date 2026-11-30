@@ -48,12 +48,16 @@ func RequireMethod(w http.ResponseWriter, r *http.Request, method string) bool {
 }
 
 func DecodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	return DecodeJSONLimit(w, r, target, 128<<10)
+}
+
+func DecodeJSONLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaType != "application/json" {
 		SendJSON(w, 415, map[string]any{"ok": false, "error": "Content-Type application/json required"})
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
 	if err := d.Decode(target); err != nil {

@@ -136,7 +136,7 @@ export function MachinesPage({ route }) {
     : html`${!phone && html`<div class="page-head">
       <h1>${t('settings.machines.machines')}</h1>
       <div class="acts">
-        <button class="btn primary" onClick=${() => setPair({})}><${Icon} n="plus" />${t('machines.add.title')}</button>
+        <button class="btn primary" onClick=${() => setPair({})}>${t('machines.add.title')}</button>
       </div>
     </div>`}
     <div class="machine-grid">
@@ -146,7 +146,7 @@ export function MachinesPage({ route }) {
       <b>${t('settings.machines.load_failed')}</b><small>${error}</small></div><button class="btn sm" onClick=${reload}>${t('agents.retry')}</button>
     </div>`}
     ${(phone ? terminals : open.length > 0) && html`<${MachineTerminals} terminals=${open} names=${names} fold=${phone} />`}
-    ${!pair && html`<${Discovered} onPair=${setPair} extra=${html`<button class="btn sm" title=${t('settings.machines.ssh_add_tip')} onClick=${() => setEdit({ machine: null })}><${Icon} n="terminal" />${t('settings.machines.ssh_add_plain')}</button>`} />`}`}
+    ${!pair && html`<${Discovered} onPair=${setPair} extra=${html`<button class="btn sm" title=${t('settings.machines.ssh_add_tip')} onClick=${() => setEdit({ machine: null })}>${t('settings.machines.ssh_add_plain')}</button>`} />`}`}
     ${pair && html`<${PairDialog} start=${pair} onClose=${result => {
       setPair(null);
       if (result?.id) { saveMachine(result); reload(); go('machines', result.id); }

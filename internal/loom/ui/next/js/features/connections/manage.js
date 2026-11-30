@@ -5,7 +5,7 @@
 import { html, useState, useEffect, useRef, createStore, useStore } from '../../core/lib.js';
 import { t, locale } from '../../core/i18n.js';
 import { get, post } from '../../core/api.js';
-import { Icon } from '../../ui/icons.js';
+import { Icon, LoomMark } from '../../ui/icons.js';
 import { Modal, confirm, toast } from '../../ui/dialog.js';
 
 const msg = (key, values) => t(`connections.manage.${key}`, values);
@@ -30,7 +30,7 @@ export function ConnTile({ logoKey, icon }) {
   const at = logoKey && logos[logoKey];
   return html`<span class=${'cx-tile' + (at ? ' has-logo' : '')} aria-hidden="true">${at
     ? html`<img src=${logoURL(logoKey, at)} alt="" loading="lazy" decoding="async" />`
-    : html`<${Icon} n=${icon} />`}</span>`;
+    : icon === 'loom' ? html`<${LoomMark} size=${22} />` : html`<${Icon} n=${icon} />`}</span>`;
 }
 
 const readAsDataURL = file => new Promise((resolve, reject) => {
@@ -40,36 +40,39 @@ const readAsDataURL = file => new Promise((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
-export function LogoField({ logoKey, name }) {
+export function LogoField({ logoKey, name, compact = false }) {
   const logos = useLogos();
   const input = useRef();
   const [busy, setBusy] = useState(false);
   const has = !!logos[logoKey];
-  const send = async data => {
+  const send = async file => {
     setBusy(true);
-    const r = await post('/api/connections/logo', { key: logoKey, data }).catch(e => ({ ok: false, error: e.message }));
-    setBusy(false);
-    if (!r.ok) return toast(r.error || msg('logo_failed'), 'err');
-    logoStore.set({ logos: r.logos || {}, loaded: true });
+    try {
+      const data = file ? await readAsDataURL(file) : '';
+      const r = await post('/api/connections/logo', { key: logoKey, data });
+      if (!r.ok) return toast(r.error || msg('logo_failed'), 'err');
+      logoStore.set({ logos: r.logos || {}, loaded: true });
+    } catch (e) { toast(e.message || msg('logo_failed'), 'err'); }
+    finally { setBusy(false); }
   };
   const pick = async e => {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
     if (file.size > 256 * 1024) return toast(msg('logo_too_big'), 'err');
-    send(await readAsDataURL(file));
+    send(file);
   };
   const remove = async () => {
     if (await confirm(msg('logo_remove_title'), msg('logo_remove_text', { name }), { ok: msg('logo_remove'), danger: true })) send('');
   };
-  return html`<div class="cx-logo-field">
-    <${ConnTile} logoKey=${logoKey} icon="upload" />
+  return html`<div class=${compact ? 'cx-logo-compact' : 'cx-logo-field'}>
+    ${!compact && html`<${ConnTile} logoKey=${logoKey} icon="upload" />`}
     <div class="cx-logo-acts">
-      <button type="button" class="btn sm" disabled=${busy} onClick=${() => input.current?.click()}>${has ? msg('logo_change') : msg('logo_add')}</button>
+      <button type="button" class=${compact ? 'btn' : 'btn sm'} title=${msg('logo_hint')} disabled=${busy} onClick=${() => input.current?.click()}>${has ? msg('logo_change') : msg('logo_add')}</button>
       ${has && html`<button type="button" class="btn sm" disabled=${busy} onClick=${remove}>${msg('logo_remove')}</button>`}
       <input ref=${input} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden onChange=${pick} />
     </div>
-    <small class="muted">${msg('logo_hint')}</small>
+    ${!compact && html`<small class="muted">${msg('logo_hint')}</small>`}
   </div>`;
 }
 
