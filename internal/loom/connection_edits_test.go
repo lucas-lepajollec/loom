@@ -2,6 +2,9 @@ package loom
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,5 +119,39 @@ func TestConnectionLogosAcceptOnlyImages(t *testing.T) {
 	}
 	if logos := listConnLogos(); len(logos) != 2 || logos["skill:deploy"] == 0 || logos["mcp:tools"] == 0 {
 		t.Fatalf("logos: %v", logos)
+	}
+}
+
+func TestSkillLogoHTTPAcceptsAdvertisedSizeAndQualifiedName(t *testing.T) {
+	testHome(t)
+	key := "skill:outils-équipe-Revue doc"
+	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", connLogoMax-8)
+	upload := func(data string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(map[string]string{
+			"key": key, "data": "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(data)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/connections/logo", strings.NewReader(string(body)))
+		req.Header.Set("Content-Type", "application/json")
+		r := httptest.NewRecorder()
+		handleConnLogo(r, req)
+		return r
+	}
+	if w := upload(png); w.Code != http.StatusOK {
+		t.Fatalf("valid logo failed: %d %s", w.Code, w.Body)
+	}
+	if w := upload(png + "x"); w.Code != http.StatusBadRequest {
+		t.Fatalf("oversized logo accepted: %d", w.Code)
+	}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/connections/logo", nil)
+	q := req.URL.Query()
+	q.Set("key", key)
+	req.URL.RawQuery = q.Encode()
+	handleConnLogo(w, req)
+	if w.Code != http.StatusOK || w.Body.String() != png || w.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("stored logo failed: status %d, bytes %d", w.Code, w.Body.Len())
 	}
 }

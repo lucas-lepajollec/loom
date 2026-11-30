@@ -2,14 +2,17 @@ package loom
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -423,8 +426,9 @@ func listConnRevisions() []connRevisionView {
 // ---- Logos ----
 
 type connLogo struct {
-	Type string `json:"type"`
-	At   int64  `json:"at"`
+	Type      string `json:"type"`
+	At        int64  `json:"at"`
+	Versioned bool   `json:"versioned,omitempty"`
 }
 
 var connLogos struct {
@@ -449,8 +453,26 @@ func connLogosLoadLocked() {
 	}
 }
 
+func validConnLogoKey(key string) bool {
+	if connLogoKeyRe.MatchString(key) {
+		return true
+	}
+	// A capabilities folder can contain qualified skill names and spaces.
+	name, skill := strings.CutPrefix(key, "skill:")
+	return skill && utf8.ValidString(name) && len(name) > 0 && len(name) <= 511 &&
+		!strings.ContainsAny(name, "/\\\x00\r\n")
+}
+
 func connLogoFile(key string, l connLogo) string {
-	return filepath.Join(connLogoDir(), strings.ReplaceAll(key, ":", "_")+connLogoTypes[l.Type])
+	name := strings.ReplaceAll(key, ":", "_")
+	if !connLogoKeyRe.MatchString(key) {
+		sum := sha256.Sum256([]byte(key))
+		name = "skill-" + hex.EncodeToString(sum[:])
+	}
+	if l.Versioned {
+		name = fmt.Sprintf("%s-%d", name, l.At)
+	}
+	return filepath.Join(connLogoDir(), name+connLogoTypes[l.Type])
 }
 
 // detectLogoType reconnaît l'image par son contenu, jamais par ce qui est annoncé.
@@ -469,7 +491,7 @@ func detectLogoType(b []byte) (string, error) {
 }
 
 func setConnLogo(key string, data []byte) error {
-	if !connLogoKeyRe.MatchString(key) {
+	if !validConnLogoKey(key) {
 		return errors.New("invalid logo key")
 	}
 	typ := ""
@@ -482,22 +504,37 @@ func setConnLogo(key string, data []byte) error {
 	connLogos.Lock()
 	defer connLogos.Unlock()
 	connLogosLoadLocked()
-	if old, ok := connLogos.list[key]; ok {
-		_ = os.Remove(connLogoFile(key, old))
-		delete(connLogos.list, key)
+	old, existed := connLogos.list[key]
+	if len(data) == 0 && !existed {
+		return nil
 	}
+	next := maps.Clone(connLogos.list)
+	var filename string
 	if len(data) > 0 {
-		l := connLogo{Type: typ, At: time.Now().UnixMilli()}
+		logo := connLogo{Type: typ, At: max(time.Now().UnixMilli(), old.At+1), Versioned: true}
 		if err := os.MkdirAll(connLogoDir(), 0700); err != nil {
 			return err
 		}
-		if err := memWriteFileAtomic(connLogoFile(key, l), data, 0600); err != nil {
+		filename = connLogoFile(key, logo)
+		if err := memWriteFileAtomic(filename, data, 0600); err != nil {
 			return err
 		}
-		connLogos.list[key] = l
+		next[key] = logo
+	} else {
+		delete(next, key)
 	}
-	b, _ := json.Marshal(connLogos.list)
-	return memWriteFileAtomic(filepath.Join(connLogoDir(), "index.json"), b, 0600)
+	b, _ := json.Marshal(next)
+	if err := memWriteFileAtomic(filepath.Join(connLogoDir(), "index.json"), b, 0600); err != nil {
+		if filename != "" {
+			_ = os.Remove(filename)
+		}
+		return err
+	}
+	connLogos.list = next
+	if existed && connLogoFile(key, old) != filename {
+		_ = os.Remove(connLogoFile(key, old))
+	}
+	return nil
 }
 
 func listConnLogos() map[string]int64 {
@@ -569,12 +606,13 @@ func handleConnLogo(w http.ResponseWriter, r *http.Request) {
 		connLogos.Lock()
 		connLogosLoadLocked()
 		l, ok := connLogos.list[key]
-		connLogos.Unlock()
-		if !ok || !connLogoKeyRe.MatchString(key) {
+		if !ok || !validConnLogoKey(key) {
+			connLogos.Unlock()
 			http.NotFound(w, r)
 			return
 		}
 		b, err := os.ReadFile(connLogoFile(key, l))
+		connLogos.Unlock()
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -595,7 +633,16 @@ func handleConnLogo(w http.ResponseWriter, r *http.Request) {
 		Key  string `json:"key"`
 		Data string `json:"data"` // data URL ou base64 ; vide retire le logo
 	}
-	if !workspaceDecode(w, r, &req) {
+	// Base64 and the JSON envelope are larger than the checked image bytes.
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaType != "application/json" {
+		sendJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "Content-Type application/json required"})
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, (connLogoMax+2)/3*4+4096))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil || decoder.Decode(new(any)) != io.EOF {
+		sendJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid or oversized logo upload"})
 		return
 	}
 	data, err := decodeLogoData(req.Data)

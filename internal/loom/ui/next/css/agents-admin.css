@@ -143,7 +143,24 @@
 .cm-job-t b,.cm-runs b{font-size:14px;font-weight:500}
 .cm-job-t small,.cm-run-info,.cm-editor-row>span{color:var(--text-3);font-size:12.5px}
 .cm-cron-recent{display:grid;gap:8px;padding-top:6px}
-/* Tasks from the capabilities folder: read-only rows, applied together */
+.cm-cron-toolbar,.cm-job-main,.cm-job-actions{display:flex;align-items:center;gap:8px;min-width:0}
+.cm-cron-toolbar{justify-content:space-between;flex-wrap:wrap}
+.cm-cron-toolbar .input{flex:0 1 250px;min-width:0}
+.cm-job-list>li.cm-job-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 14px}
+.cm-job-main{justify-content:space-between}
+.cm-job-main .cm-job-t{flex:1}
+.cm-job-schedule{min-width:0;display:grid;gap:2px;font-size:13px;overflow-wrap:anywhere}
+.cm-job-schedule>small{font-size:12px;color:var(--text-3)}
+.cm-job-schedule>small.cm-run-err{color:var(--red)}
+.cm-job-actions{justify-content:flex-end;flex-wrap:wrap;gap:4px}
+.cm-cron.editing .cm-job-list>li.cm-job-row{grid-template-columns:minmax(0,1fr) auto}
+.cm-cron.editing .cm-job-main{grid-column:1/-1}
+.cm-cron.editing .cm-job-schedule{grid-column:1}
+.cm-cron-folder>summary{display:flex;align-items:center;gap:8px;min-height:36px;font-weight:550;cursor:pointer}
+.cm-cron-folder>summary small{color:var(--text-3);font-weight:400}
+.cm-cron-folder-body{display:grid;gap:8px;padding-top:6px}
+.cm-cron-folder .cm-cron-h p{flex:1 1 240px}
+
 .cm-cron-folder{display:grid;gap:8px}
 .cm-cron-folder h2{margin:0;font-size:15px;line-height:1.4;font-weight:600}
 .cm-cron-folder .cm-job-t:hover b{text-decoration:none}
@@ -246,7 +263,10 @@
   .cm-cron.editing,.cm-cfg{grid-template-columns:minmax(0,1fr);gap:18px}
   .cm-cron-h h2{margin:0;font-size:20px;line-height:1.25}
   .cm-job{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:start;gap:2px 8px;padding:8px}
-  .cm-job-run{grid-column:2;justify-self:start;margin-left:30px}
+  .cm-job-list>li.cm-job-row{grid-template-columns:minmax(0,1fr);gap:7px;padding:9px 12px}
+  .cm-job-actions{justify-content:flex-start}
+  .cm-job-actions>.btn,.cm-job-actions>.icon-btn{min-height:44px}
+  .cm-cron-toolbar .input{flex:1 1 100%;width:100%}
   .cm-cron-folder .cm-job{grid-template-columns:minmax(0,1fr)}
   .cm-cron-folder .cm-job>.btn{justify-self:start;margin-left:34px}
   .cm-runs li{padding:10px 0}

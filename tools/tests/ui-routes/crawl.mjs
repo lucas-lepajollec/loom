@@ -246,7 +246,7 @@ try {
       if (r === 'connections' && scenario === 'phone-layout') {
         const mcp = key => dictionary['connections.mcp.' + key];
         const snapshot = await page.evaluate(async () => (await fetch('/api/mcp')).json());
-        await page.locator('.cx-mcp-add').click();
+        await page.getByRole('button', { name: mcp('add'), exact: true }).click();
         const dialog = page.getByRole('dialog', { name: mcp('add') });
         await dialog.getByRole('button', { name: mcp('paste') }).click();
         await dialog.getByLabel('mcpServers').fill(JSON.stringify({ mcpServers: { 'paste-fixture': { command: 'fixture', args: ['a value'] } } }));
@@ -287,6 +287,23 @@ try {
         const patch = (await saved).postDataJSON();
         if (patch.url !== 'https://mcp.example.test/updated' || patch.headers !== undefined) throw new Error('MCP partial edit must send the new URL and omit unchanged credentials');
         await page.getByText(mcp('code_mode_on'), { exact: true }).waitFor();
+        await edit.waitFor({ state: 'detached' });
+        await drawer.locator('.dialog-head .icon-btn, .insp-head .icon-btn').click();
+        await drawer.waitFor({ state: 'detached' });
+        await page.locator('.cx-card').filter({ has: page.getByText('Loom', { exact: true }) }).locator('.loom-mark').waitFor();
+        const family = page.locator('.cx-card').filter({ has: page.getByText('fixture', { exact: true }) });
+        await family.click();
+        const member = page.locator('.cx-family-member').filter({ hasText: 'Review WIP' });
+        await member.click();
+        const skillDrawer = page.getByRole('dialog', { name: dictionary['connections.kind.skill'] });
+        const upload = skillDrawer.getByRole('button', { name: dictionary['connections.manage.logo_add'], exact: true });
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.click()]);
+        await chooser.setFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('fixture') });
+        await skillDrawer.locator('.cx-detail-head .cx-tile img').waitFor();
+        await skillDrawer.getByRole('button', { name: dictionary['connections.manage.logo_change'], exact: true }).waitFor();
+        await skillDrawer.locator('.cx-back').click();
+        await member.locator('.cx-tile img').waitFor();
+        await inspect(page, errors, label + ' skill logo');
         await page.keyboard.press('Escape');
       }
       // Exercise the collection consumer that triggered the iPhone
@@ -457,7 +474,13 @@ try {
         await page.locator('.dialog-head .icon-btn').click();
       }
       if (scenario === 'phone-layout' && r === 'agents/cron') {
-        await page.locator('.cm-job-t').first().click();
+        const search = page.getByRole('searchbox', { name: dictionary['agents.cron.search'] });
+        await search.fill('Paused fixture');
+        await page.getByText('Paused fixture task', { exact: true }).waitFor();
+        if (await page.locator('.cm-job-row').count() !== 1) throw new Error('Task search did not filter rows');
+        await search.clear();
+        const task = page.locator('.cm-job-row').filter({ hasText: 'A scheduled dependency review' });
+        await task.getByRole('button', { name: dictionary['agents.cron.edit'], exact: true }).click();
         const schedule = page.locator('#cm-cron-schedule');
         await checkTrigger(schedule, page.getByRole('listbox'));
         await schedule.click();
@@ -465,11 +488,29 @@ try {
         await page.locator('.cm-job-editor input[aria-describedby="cm-cron-expression-hint"]').fill('0 9 * * MON-FRI');
         const submit = page.locator(phone ? '.cm-job-sheet .dialog-foot button[type=submit]' : '.cm-editor-foot button[type=submit]');
         if (await submit.isDisabled()) throw new Error('A supported cron expression could not be saved');
-        if (phone) {
-          await inspect(page, errors, label + ' schedule editor sheet');
-          await page.keyboard.press('Escape');
-          await page.locator('.cm-job-sheet').waitFor({ state: 'detached' });
-        }
+        await page.locator('.cm-job-editor').getByLabel(dictionary['agents.cron.name'], { exact: true }).fill('Updated review schedule');
+        await inspect(page, errors, label + ' schedule editor');
+        const [write] = await Promise.all([
+          page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith('/cron/jobs/fixture-job')),
+          submit.click(),
+        ]);
+        if (write.postDataJSON().scheduleType !== 'weekly') throw new Error('Edited weekly schedule lost its schedule');
+        const updated = page.locator('.cm-job-row').filter({ hasText: 'Updated review schedule' });
+        await updated.waitFor();
+        await updated.locator('button[aria-haspopup="menu"]').click();
+        await page.getByRole('menuitem', { name: dictionary['agents.cron.delete'], exact: true }).click();
+        const confirmation = page.getByRole('dialog', { name: dictionary['agents.cron.delete'], exact: true });
+        await confirmation.getByRole('button', { name: dictionary['agents.cron.delete'], exact: true }).click();
+        await updated.waitFor({ state: 'detached' });
+        await page.getByText('Paused fixture task', { exact: true }).waitFor();
+      }
+      if (scenario === 'phone-layout' && r === 'machines') {
+        await page.locator('.machine-card').first().waitFor();
+        if (await page.locator('.machine-card-head .ico,.machine-chip .ico,.machine-agent .logo-mark').count()) throw new Error('Decorative machine card icons are still visible');
+      }
+      if (scenario === 'phone-layout' && r === 'machines/local') {
+        await page.locator('.machine-detail-identity h1').waitFor();
+        if (await page.locator('.machine-detail-identity .ico,.machine-brick-row .machine-icon').count()) throw new Error('Decorative machine detail icons are still visible');
       }
       if (phone && scenario === 'phone-layout' && r === 'machines') {
         await page.locator('.machine-add').click();

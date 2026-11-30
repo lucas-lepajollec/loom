@@ -81,8 +81,8 @@ function SkillDetail({ name, onBack, onChanged, onClose }) {
     <div class="cx-mcp-actions">
       <button type="button" class="btn" onClick=${() => setEditing(true)}><${Icon} n="edit" />${t('connections.manage.edit')}</button>
       <button type="button" class="btn danger" onClick=${() => deleteSkill(d.skill.name, { onDeleted: r => { onChanged?.(r); onClose?.(); }, reload: () => onChanged?.() })}><${Icon} n="trash" />${t('connections.manage.delete')}</button>
+      <${LogoField} logoKey=${'skill:' + d.skill.name} name=${d.skill.name} compact />
     </div>
-    <${LogoField} logoKey=${'skill:' + d.skill.name} name=${d.skill.name} />
     ${editing && html`<${SkillEditor} name=${d.skill.name} raw=${d.raw || ''} onClose=${() => setEditing(false)}
       onSaved=${r => { setEditing(false); setRev(n => n + 1); onChanged?.(r); }} />`}
     <dl class="cx-facts">
@@ -101,7 +101,8 @@ function FamilyDetail({ card, onOpen }) {
       <div class="cx-detail-head"><${Tile} icon="grid" /><div class="cx-detail-title"><h2>${card.name}</h2><span class="tag">${t('agents.links.skills', { n: card.members.length })}</span></div></div>
       <p class="cx-lead">${t('connections.family_lead', { family: card.name })}</p>
     </div>
-    <div class="cx-rows">${card.members.map(m => html`<button type="button" key=${m.name} class="cx-row" onClick=${() => onOpen(m.name)}>
+    <div class="cx-rows">${card.members.map(m => html`<button type="button" key=${m.name} class="cx-row cx-family-member" onClick=${() => onOpen(m.name)}>
+      <${ConnTile} icon="tool" logoKey=${'skill:' + m.name} />
       <span class="cx-row-name">${m.name.slice(card.name.length + 1)}</span><span class="cx-row-desc">${m.description}</span><${Icon} n="right" />
     </button>`)}</div>
   </div>`;
@@ -113,7 +114,7 @@ function Detail({ open, onClose, onMCPModeChanged, onChanged }) {
   const title = open.kind === 'mcp' ? 'Loom MCP' : t('connections.kind.skill');
   return html`<${Drawer} title=${title} class="cx-drawer" onClose=${onClose}>
     ${open.kind === 'mcp' ? html`<div class="cx-detail">
-        <p class="cx-lead">${t('connections.loom_lead')}</p>
+        <div class="cx-detail-head"><${ConnTile} icon="loom" /><p class="cx-lead">${t('connections.loom_lead')}</p></div>
         <div class="set-body cx-access"><${AgentAccess} onMCPModeChanged=${onMCPModeChanged} /></div>
       </div>`
       : open.kind === 'family' && !inner ? html`<${FamilyDetail} card=${open} onOpen=${setInner} />`
@@ -194,7 +195,7 @@ export function ConnectionsPage() {
       ${servers.length > 0 && html`<${MCPBudget} budget=${mcpData.token_budget} />`}
       ${mcpError && html`<p class="cx-note msg-err" role="status">${mcpError}</p>`}
       <div class="cx-grid">
-        ${matches(mcp, needle) && html`<${Card} icon="plug" name=${mcp.name} description=${mcp.description} meta=${t('connections.loom_meta')} onOpen=${() => setOpen(mcp)} />`}
+        ${matches(mcp, needle) && html`<${Card} icon="loom" name=${mcp.name} description=${mcp.description} meta=${t('connections.loom_meta')} onOpen=${() => setOpen(mcp)} />`}
         ${visibleServers.map(server => html`<${Card} key=${server.name} icon="plug" logoKey=${'mcp:' + server.name} name=${server.name} description=${server.description || serverStatus(server)}
           meta=${html`<span class="cx-mcp-tags"><span class="tag">${transportBadge(server)}</span><span class="tag">${exposureBadge(server, mode)}</span>
             ${server.description && html`<span>${serverStatus(server)}</span>`}</span>`}

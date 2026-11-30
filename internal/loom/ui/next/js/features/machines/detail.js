@@ -87,7 +87,6 @@ function Bricks({ machine, roles, revision, onChange, codemanStatus, phone }) {
           ${busy === brick.id ? t('settings.machines.verification') : phone ? t('resources.sem.use') : t('settings.machines.use_machine')}
         </button>`;
       return html`<div class="machine-row machine-brick-row" key=${brick.id}>
-        ${!phone && html`<span class="logo-mark sm machine-icon" aria-hidden="true"><${Icon} n=${brick.icon} /></span>`}
         <div class="machine-row-text">
           <b>${brick.label}</b>
           <small class=${cls(brick.provided && 'machine-provides')}>${brick.provided
@@ -169,7 +168,7 @@ function MachineAgents({ machine, clis, onChange }) {
         <${AgentName} cli=${cli} />
         ${cli.installCommand && (cli.updateAvailable || next) ? html`<div class="machine-actions">
           <button class="btn sm" disabled=${!!busy} onClick=${() => install(cli)}>${t('settings.page.mettre_a_jour')}${next ? ' · ' + next : ''}</button>
-        </div>` : cli.latestVersion && html`<span class="machine-agents-state ok"><${Icon} n="check" />${t('settings.machines.agents_uptodate')}</span>`}
+        </div>` : cli.latestVersion && html`<span class="machine-agents-state ok">${t('settings.machines.agents_uptodate')}</span>`}
       </div>`;
     })}
     ${!installed.length && html`<p class="machine-section-note muted">${t('settings.machines.no_agents')}</p>`}
@@ -211,7 +210,7 @@ function MachineConnection({ machine, node, onChange }) {
       </div>`}`}
     <div class="machine-row">
       <div class="machine-row-text"><b>${t('startup.title')}</b></div>
-      <div class="machine-actions"><a class="btn sm" href="#/settings/startup"><${Icon} n="power" />${t('settings.machines.startup_settings')}</a></div>
+      <div class="machine-actions"><a class="btn sm" href="#/settings/startup">${t('settings.machines.startup_settings')}</a></div>
     </div>
     ${pairing && html`<${PairDialog} start=${{ address, machine_id: machine.id }} onClose=${result => { setPairing(false); if (result) onChange(); }} />`}
   </${MachineSection}>`;
@@ -248,14 +247,14 @@ function WorkingFolders({ machine, onChange }) {
   return html`<${MachineSection} title=${t('settings.machines.dossiers_de_travail')}>
     ${!folders.length && html`<p class="machine-section-note muted">${t('settings.machines.no_folders')}</p>`}
     ${folders.map(folder => html`<div class="machine-row machine-folder" key=${folder}>
-      <${Icon} n="folder" />
+
       <div class="machine-row-text mono" title=${folder}>${home(folder)}</div>
       <div class="machine-actions">
         <${MachineTerminalButton} machine=${machine} dir=${folder} small />
         <button class="icon-btn" aria-label=${t('settings.machines.retirer_2') + ' ' + home(folder)} disabled=${busy} onClick=${() => save(folders.filter(path => path !== folder))}><${Icon} n="close" /></button>
       </div>
     </div>`)}
-    <div class="machine-row"><button class="btn sm" disabled=${busy} onClick=${add}><${Icon} n="plus" />${t('settings.machines.ajouter_un_dossier')}</button></div>
+    <div class="machine-row"><button class="btn sm" disabled=${busy} onClick=${add}>${t('settings.machines.ajouter_un_dossier')}</button></div>
     ${pick && html`<${FolderPicker} start="" onClose=${() => setPick(false)} onPick=${folder => { setPick(false); save([...folders, folder]); }} />`}
   </${MachineSection}>`;
 }
@@ -288,7 +287,6 @@ export function MachineDetail({ machine, metric, roles, clis, codemanStatus, ter
     <header class="machine-detail-hero">
       <div class="machine-detail-head">
         <div class="machine-detail-identity">
-          ${!phone && html`<span class="logo-mark machine-icon machine-icon-lg" aria-hidden="true"><${Icon} n="server" /></span>`}
           <div class="machine-row-text">
             <h1 class=${phone ? 'phone-management-title' : undefined}>${machine.name}</h1>
             <div class="machine-card-tags">
