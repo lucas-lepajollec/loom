@@ -17,16 +17,17 @@ import (
 )
 
 type runtimeRun struct {
-	session     RuntimeSession
-	cancel      context.CancelFunc
-	finalStatus string
-	finalError  string
-	acpBytes    int
-	acpError    string
-	providerKey string
-	toolPending bool
-	detail      string // policy confirmation shown to the person, memory only
-	agent       string // Codeman session whose agent asked, for its conversation
+	session         RuntimeSession
+	cancel          context.CancelFunc
+	finalStatus     string
+	finalError      string
+	acpBytes        int
+	acpError        string
+	providerKey     string
+	toolPending     bool
+	detail          string // policy confirmation shown to the person, memory only
+	agent           string // Codeman session whose agent asked, for its conversation
+	terminalRequest string // browser opening a terminal, memory only
 }
 type runtimeSessions struct {
 	policyConsents policyConsents
@@ -414,10 +415,21 @@ func (m *runtimeSessions) validateStartLocked(s RuntimeSession, requestID string
 	if s.RuntimeID == "llama.cpp" && s.NativeArchive != "" {
 		return false, errors.New("this thread uses native local chat; send from the discussion")
 	}
-	if len(m.runs) >= 4 {
+	if m.runningResponsesLocked() >= 4 {
 		return false, errors.New("four responses are already running; wait for them to finish")
 	}
 	return false, nil
+}
+
+// A policy task occupies no model slot. Caller holds mu.
+func (m *runtimeSessions) runningResponsesLocked() int {
+	count := 0
+	for _, run := range m.runs {
+		if run.session.RuntimeID != "policy" {
+			count++
+		}
+	}
+	return count
 }
 
 func turnContext(s RuntimeSession, c DiscussionContext) DiscussionContext {

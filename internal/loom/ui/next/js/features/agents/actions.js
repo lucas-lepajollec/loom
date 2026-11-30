@@ -2,7 +2,7 @@
 // officiels Codeman ; aucune ne contourne ses garde-fous ni ne choisit de
 // mode de permission à la place de l'utilisateur.
 import { api, sendKeys } from './client.js';
-import { agents, upsertSession, dropSession, refreshUnified } from './store.js';
+import { agents, upsertSession, dropSession, refreshUnified, resolveApproval } from './store.js';
 
 // Configuration propre à chaque CLI, d'après les schémas de création Codeman.
 const CONFIG_KEY = { opencode: 'openCodeConfig', codex: 'codexConfig', gemini: 'geminiConfig', antigravity: 'antigravityConfig', pi: 'piConfig', grok: 'grokConfig', copilot: 'copilotConfig', deepseek: 'deepSeekConfig', omp: 'ompConfig' };
@@ -95,32 +95,5 @@ export async function renameSession(id, name) {
 
 export async function answerApproval(item, body) {
   await api.answer(item.id, body);
-  agents.set({ approvals: agents.get().approvals.filter(a => a.id !== item.id) });
-}
-// Accord lu à l'écran (Codex et les CLI auxquels Codeman ne répond pas) :
-// Loom vérifie le panneau rendu (full=1 ; tail= est en octets ANSI bruts) puis
-// envoie la touche du choix. Les TUI positionnent parfois les mots sans espaces
-// littéraux : on normalise donc les espaces avant de confirmer la présence.
-const plainScreen = s => String(s || '').replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b[()][A-Za-z0-9]/g, '');
-export function screenHasChoice(buffer, choice) {
-  const plain = plainScreen(buffer);
-  const spaced = plain.replace(/\s+/g, ' ').toLowerCase();
-  const compact = plain.replace(/\s+/g, '').toLowerCase();
-  const labelSpaced = String(choice?.label || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 28);
-  const labelCompact = labelSpaced.replace(/\s+/g, '').slice(0, 20);
-  if (!labelCompact) return false;
-  return spaced.includes(labelSpaced) || compact.includes(labelCompact);
-}
-export async function answerOnScreen(item, choice) {
-  const r = await api.terminal(item.sessionId, 'full=1').catch(() => api.terminal(item.sessionId, 'tail=8000'));
-  if (!screenHasChoice(r?.terminalBuffer, choice)) {
-    const e = new Error('dialog gone'); e.code = 'CONFLICT'; throw e;
-  }
-  await sendKeys(item.sessionId, choice.key);
-  await api.dismiss(item.id).catch(() => {});
-  agents.set({ approvals: agents.get().approvals.filter(a => a.id !== item.id) });
-}
-export async function dismissApproval(item) {
-  await api.dismiss(item.id);
-  agents.set({ approvals: agents.get().approvals.filter(a => a.id !== item.id) });
+  resolveApproval(item.id);
 }

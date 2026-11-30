@@ -305,16 +305,18 @@ body.cm-dragging .insp,body.cm-dragging .insp-in{transition:none!important}
 .plan li.completed i{border-color:var(--text-3);background:var(--text-3)}
 .plan li.completed span{color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--text-4)}
 /* autorisation */
-.approval{border:1px solid var(--line-strong);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
+.approval{min-width:0;border:1px solid var(--line-strong);border-radius:var(--r);padding:12px 14px;display:flex;flex-direction:column;gap:10px;background:var(--surface);overflow-wrap:anywhere}
 .approval.done{background:transparent;border-color:var(--line);padding:8px 12px;gap:4px}
 .ap-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:500;color:var(--text-2)}
-.ap-h .ico{width:14px;height:14px}
+.ap-h .ico{width:14px;height:14px;flex:none}
 .approval.done .ap-h{font-weight:400;color:var(--text-3)}
 .ap-tool{display:flex;align-items:center;gap:8px;font-size:13.5px;min-width:0}
 .ap-tool .ico{width:15px;height:15px;color:var(--text-3);flex:none}
-.ap-tool code{font:12.5px var(--mono);white-space:pre-wrap;word-break:break-all}
+.ap-tool code{min-width:0;font:12.5px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .approval.done .ap-tool{font-size:12.5px;color:var(--text-3)}
 .ap-acts{display:flex;gap:6px;flex-wrap:wrap}
+.ap-acts .btn{height:auto;min-height:32px;max-width:100%;padding-block:7px;white-space:normal;text-align:start}
+@media (max-width:760px){.ap-acts .btn{min-height:var(--touch-target)}}
 /* état historique */
 
 .hs-dir{text-align:left}

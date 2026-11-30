@@ -3,6 +3,7 @@ package loom
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,13 @@ func (s sessionHeaderTransport) RoundTrip(r *http.Request) (*http.Response, erro
 func TestGatewayApprovalNamesTheBridgeSession(t *testing.T) {
 	m := isolatePhase4b(t)
 	gatewayTestHome(t)
-	savePolicyRules(t, policy.Rule{ID: "ask-run", Scope: "global", Subject: "mcp.tool:loom/loom_machine_run", Decision: policy.Confirm})
+	savePolicyRules(t,
+		policy.Rule{ID: "ask-run", Scope: "global", Subject: "mcp.tool:loom/loom_machine_run", Decision: policy.Confirm},
+		policy.Rule{ID: "ask-terminal", Scope: "machine", ScopeID: "fixture-nas", Subject: "node.terminal", Decision: policy.Confirm},
+	)
+	if err := putStoreJSON(bkState, remoteMachinesState, []RemoteMachine{{ID: "fixture-nas", Name: "Fixture NAS", Host: "192.0.2.8", User: "tester"}}); err != nil {
+		t.Fatal(err)
+	}
 	token, err := rotateGatewayToken()
 	if err != nil {
 		t.Fatal(err)
@@ -46,18 +53,35 @@ func TestGatewayApprovalNamesTheBridgeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
+	finished := make(chan struct{})
 	go func() {
-		_, _ = session.CallTool(ctx, &mcp.CallToolParams{Name: "loom_machine_run", Arguments: map[string]any{"command": "true"}})
+		defer close(finished)
+		_, _ = session.CallTool(ctx, &mcp.CallToolParams{Name: "loom_machine_run", Arguments: map[string]any{"machine": "fixture-nas", "command": "true", "dir": "/fixture"}})
 	}()
-	var pending []pendingPolicyRequest
-	for ctx.Err() == nil && len(pending) == 0 {
-		pending = m.pendingPolicyRequests()
-		time.Sleep(5 * time.Millisecond)
+	for _, step := range []struct{ subject, detail, decision string }{
+		{"mcp.tool:loom/loom_machine_run", "fixture-nas $ true", "allow_once"},
+		{"node.terminal", "Fixture NAS · /fixture\ntrue", "deny"},
+	} {
+		for {
+			if ctx.Err() != nil {
+				t.Fatalf("no approval for %s", step.subject)
+			}
+			pending := m.pendingPolicyRequests()
+			if len(pending) != 1 || pending[0].Subject != step.subject {
+				time.Sleep(5 * time.Millisecond)
+				continue
+			}
+			item := pending[0]
+			if item.AgentSession != "codeman-session-42" || item.InDiscussion || !strings.Contains(item.Detail, step.detail) {
+				t.Fatalf("wrong request source: %+v", item)
+			}
+			if err := m.answerRequest(item.SessionID, item.RequestID, agent.RequestAnswer{Decision: step.decision}); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
 	}
-	if len(pending) != 1 || pending[0].AgentSession != "codeman-session-42" {
-		t.Fatalf("pending: %+v", pending)
-	}
-	_ = m.answerRequest(pending[0].SessionID, pending[0].RequestID, agent.RequestAnswer{Decision: "deny"})
+	<-finished
 }
 
 // A tool handler reached through the gateway sees the bridge's session too.

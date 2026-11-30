@@ -30,11 +30,12 @@
   `loom_connection_logo`, `loom_connections_history` and
   `loom_connections_restore`, each write behind owner approval.
 
-- **Agent approvals in the conversation**. When an agent in a Codeman session
-  asks Loom for approval (a command on a machine, a new session), the request
-  waits in that session's conversation with Allow and Deny, the session shows
-  "Approval", and the inbox opens the conversation. The bell keeps only
-  requests from other clients.
+- **Agents › To do** brings live work, pending requests and recent results
+  together on desktop and mobile. Multiple requests can stay open in a single
+  conversation. Terminal prompts include an excerpt and a link to the live
+  terminal. Loom and Codeman requests with explicit choices can be answered
+  from the board or the conversation. Requests from external clients also
+  appear in To do.
 - **Gateway fixes**. Tool result schemas accept fields added by later Loom
   versions, so already-connected agents keep working after an update.
   `loom_machine_run` rejects a command over 2000 bytes with a clear error

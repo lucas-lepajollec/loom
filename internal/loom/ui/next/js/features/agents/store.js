@@ -27,6 +27,16 @@ export const agents = createStore({
   // Versions de transcription : un événement de tour incrémente, la vue relit.
   turns: {},
 });
+let approvalRevision = 0;
+
+function setApprovals(approvals) {
+  approvalRevision++;
+  agents.set({ approvals });
+}
+
+export function resolveApproval(id) {
+  setApprovals(agents.get().approvals.filter(a => a.id !== id));
+}
 
 // ---------- modèle ----------
 // Logo des CLI connus (ui/next/logos) ; sinon le badge court du registre.
@@ -51,9 +61,12 @@ export const capsOf = mode => CAPS[mode] || (mode === 'shell' ? { approvals: 'no
 // transcription (Claude, Codex…). Les autres ne montrent que leur terminal.
 export const hasConversation = mode => ['jsonl', 'rollout'].includes(capsOf(mode).transcript);
 
-export function approvalsFor(id) {
-  const st = agents.get();
+export function approvalsFor(id, st = agents.get()) {
   return [...st.approvals, ...st.policy].filter(a => a.sessionId === id);
+}
+
+export function pendingFor(st, id) {
+  return approvalsFor(id, st).filter(item => item.kind !== 'idle');
 }
 
 // État lisible d'une session, du plus urgent au plus calme.
@@ -167,6 +180,7 @@ export async function refreshConnection() {
 
 export const refreshAll = singleFlight(async () => {
   const conn = agents.get().conn;
+  const revision = approvalRevision;
   // Ne relance l'historique unifié (scan disque de 500 sessions) que s'il a
   // déjà été demandé : évite de saturer Codeman à chaque retour d'onglet.
   if (historyRequested) loadHistory().catch(() => {});
@@ -175,7 +189,9 @@ export const refreshAll = singleFlight(async () => {
   if (sessions.status === 'fulfilled' && Array.isArray(sessions.value)) setSessions(sessions.value);
   const patch = { loaded: true };
   if (clis.status === 'fulfilled' && Array.isArray(clis.value)) patch.clis = clis.value;
-  if (approvals.status === 'fulfilled') patch.approvals = approvals.value?.approvals || [];
+  if (approvals.status === 'fulfilled' && revision === approvalRevision && Array.isArray(approvals.value?.approvals)) {
+    patch.approvals = approvals.value.approvals;
+  }
   if (restore.status === 'fulfilled') patch.restore = restore.value?.sessions || [];
   if (cases.status === 'fulfilled' && Array.isArray(cases.value)) patch.cases = cases.value;
   if (status.status === 'fulfilled' && status.value?.planUsage) patch.planUsage = status.value.planUsage;
@@ -268,15 +284,15 @@ function onEvent(name, d) {
       bumpTurn(idOf(d)); break;
     case 'approval:pending': {
       const a = d?.id ? d : d?.item;
-      if (a?.id) agents.set({ approvals: [...agents.get().approvals.filter(x => x.id !== a.id), a] });
+      if (a?.id) setApprovals([...agents.get().approvals.filter(x => x.id !== a.id), a]);
       break;
     }
     case 'approval:updated': {
       const a = d?.id ? d : d?.item;
-      if (a?.id) agents.set({ approvals: agents.get().approvals.map(x => x.id === a.id ? { ...x, ...a } : x) });
+      if (a?.id) setApprovals(agents.get().approvals.map(x => x.id === a.id ? { ...x, ...a } : x));
       break;
     }
-    case 'approval:resolved': agents.set({ approvals: agents.get().approvals.filter(x => x.id !== d?.id) }); break;
+    case 'approval:resolved': if (d?.id) resolveApproval(d.id); break;
     // Limite d'abonnement atteinte : Codeman programme la reprise (auto-resume).
     case 'session:limitPauseScheduled': { const id = idOf(d); if (agents.get().sessions[id] && Number.isFinite(d.resumeAt)) upsert({ id, autoResumeAt: d.resumeAt, isWorking: false }); break; }
     case 'session:limitResume': case 'session:limitResumeCancelled': { const id = idOf(d); if (agents.get().sessions[id]) upsert({ id, autoResumeAt: null }); break; }

@@ -15,7 +15,7 @@ import { api, sendPrompt } from './client.js';
 import { ago } from './rail.js';
 import { agents, cliOf, onDomain, upsertSession, stateOf, attentionOf, approvalsFor, projectOf, hasConversation, sessionList, queueCommand } from './store.js';
 import { closeSession, renameSession, createSession } from './actions.js';
-import { ApprovalTray } from './conversation.js';
+import { SessionApprovals } from './approvals.js';
 import { CliMark } from './new-session.js';
 import { openSession, officialLink } from './nav.js';
 import { HarnessQuota } from './quotas.js';
@@ -562,7 +562,7 @@ function SubagentsTab({ session, subState, refreshSub }) {
               </div>
             </div>
             ${childApprovals.length > 0 && html`<div class="cm-orch-appr">
-              <${ApprovalTray} item=${childApprovals[0]} session=${live} onTerminal=${() => openSession(child.session_id)} />
+              <${SessionApprovals} session=${live} items=${childApprovals} onTerminal=${() => openSession(child.session_id, 'term')} />
             </div>`}
           </li>`;
         })}</ul>

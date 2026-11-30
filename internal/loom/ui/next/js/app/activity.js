@@ -3,7 +3,6 @@ import { t, tSource } from '../core/i18n.js';
 // réponses terminées hors vue (Discussion et Agents), tâches en cours, alertes
 // de quotas et mises à jour disponibles (Loom, Codeman, agents, moteur local).
 import { html, useState, useEffect, useRef, useMemo, useStore, cls } from '../core/lib.js';
-import { loomApprovals, LoomApproval } from './approvals.js';
 import { Icon } from '../ui/icons.js';
 import { Popover } from '../ui/controls.js';
 import { get, post, request } from '../core/api.js';
@@ -129,13 +128,11 @@ export function Activity() {
   const btn = useRef();
 
   const route = useStore(app, s => s.route);
-  const approvals = useStore(loomApprovals, s => s.items);
   const chatReplies = useStore(notifications, s => s.chatReplies);
   const dismissed = useStore(notifications, s => s.dismissed);
   const agentState = useStore(agents, s => ({
     sessions: s.sessions,
     order: s.order,
-    approvals: s.approvals,
     completed: s.completed,
     seen: s.seen,
     clis: s.clis,
@@ -177,11 +174,6 @@ export function Activity() {
   }, 300000), [agentState.ready]);
 
   const dismissedSet = useMemo(() => new Set(dismissed), [dismissed]);
-
-  const agentApprovals = useMemo(
-    () => (agentState.approvals || []).filter(a => a && a.kind !== 'idle'),
-    [agentState.approvals],
-  );
 
   const unseenAgents = useMemo(() => {
     return sessionList()
@@ -238,7 +230,7 @@ export function Activity() {
   );
 
   const running = tasks.filter(i => !i.err).length;
-  const urgentCount = approvals.length + agentApprovals.length + limitedAgents.length + activeQuotas.filter(q => q.critical).length;
+  const urgentCount = limitedAgents.length + activeQuotas.filter(q => q.critical).length;
   const repliesCount = chatReplies.length + unseenAgents.length;
   const totalCount = urgentCount + repliesCount + tasks.length + activeQuotas.filter(q => !q.critical).length + activeUpdates.length;
   const hasClearable = repliesCount > 0 || activeUpdates.length > 0 || activeQuotas.length > 0;
@@ -262,22 +254,6 @@ export function Activity() {
         ${hasClearable && html`<button type="button" class="act-clear" onClick=${markAllRead}>${t('notif.mark_read')}</button>`}
       </div>
       <div class="act-scroll">
-        ${approvals.map(a => html`<${LoomApproval} key=${a.request_id} item=${a} class="act-approval" />`)}
-
-        ${agentApprovals.length > 0 && html`<div class="act-group">
-          <div class="act-group-h">${t('notif.sec_attention')}</div>
-          ${agentApprovals.map(a => {
-            const s = agentState.sessions[a.sessionId];
-            return html`<div class="act-row act-tone-warn" key=${'ap:' + a.id}>
-              <${Icon} n=${a.kind === 'question' ? 'info' : 'lock'} />
-              <button type="button" class="act-main" onClick=${() => { setAnchor(null); openSession(a.sessionId); }}>
-                <b>${s?.name || cliOf(s?.mode).label}</b>
-                <small>${a.message || a.toolSummary || t('agents.tray.waiting')}</small>
-              </button>
-            </div>`;
-          })}
-        </div>`}
-
         ${repliesCount > 0 && html`<div class="act-group">
           <div class="act-group-h">${t('notif.sec_replies')}</div>
           ${chatReplies.map(c => html`<div class="act-row" key=${'chat:' + c.id}>

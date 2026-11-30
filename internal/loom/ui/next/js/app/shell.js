@@ -10,6 +10,7 @@ import { newDiscussion } from '../features/chat/engine.js';
 import { NAV_ITEMS } from './routes.js';
 import { groupOf } from './sections.js';
 import { Activity } from './activity.js';
+import { loomApprovals } from './approvals.js';
 import { openPalette } from './palette.js';
 import { Sessions } from './sessions.js';
 import { agents } from '../features/agents/store.js';
@@ -35,7 +36,8 @@ export function useShortcuts(phone) {
 
 export function Sidebar() {
   const { route, serverInfo, mode } = useStore(app, s => ({ route: s.route, serverInfo: s.serverInfo, mode: s.workspaceMode }));
-  const waiting = useStore(agents, s => s.approvals.filter(a => a.kind !== 'idle').length + s.policy.length);
+  const waiting = useStore(agents, s => s.approvals.filter(a => a.kind !== 'idle').length + s.policy.length)
+    + useStore(loomApprovals, s => s.items.length + s.discussions.length);
   const dev = /-dev|edge/.test((serverInfo && serverInfo.version) || '');
   const navItems = NAV_ITEMS.filter(r => r.mode === 'both' || r.mode === mode);
   const switchMode = next => {
@@ -70,7 +72,9 @@ export function Sidebar() {
         <${Icon} n="compose" />
       </button>
     </div>
-    <nav class="nav" key=${mode}>${navItems.map(r => html`<a href=${r.href} aria-current=${isNavActive(r) ? 'page' : undefined}><${Icon} n=${r.nav.icon} /><span>${r.nav.label}</span>${r.id === 'agents' && waiting > 0 && html`<em class="nav-n" title=${t('agents.cc.waiting')}>${waiting}</em>`}</a>`)}</nav>
+    <nav class="nav" key=${mode}>${navItems.map(r => html`<a href=${r.href} aria-current=${isNavActive(r) ? 'page' : undefined}><${Icon} n=${r.nav.icon} /><span>${r.nav.label}</span>${r.id === 'agents' && waiting > 0 && html`<em class="nav-n" title=${t('agents.cc.waiting')}>${waiting}</em>`}</a>`)}
+      ${mode === 'chat' && waiting > 0 && html`<a href="#/inbox" aria-current=${route.section === 'inbox' ? 'page' : undefined}><${Icon} n="inbox" /><span>${t('mobile.inbox')}</span><em class="nav-n">${waiting}</em></a>`}
+    </nav>
     <${Sessions} mode=${mode} />
     <div class="side-foot">
       <div class="me">

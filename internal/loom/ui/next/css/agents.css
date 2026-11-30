@@ -48,7 +48,7 @@
 .cm-approval-acts>.muted{font-size:12.5px}
 
 /* terminal */
-.cm-term-wrap{flex:1;min-width:0;min-height:0;display:flex;background:var(--bg-2)}
+.cm-term-wrap{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg-2)}
 .cm-term{position:relative;flex:1;min-width:0;min-height:0;display:flex}
 .cm-term-box{flex:1;min-width:0;min-height:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:var(--surface-3) transparent}
 /* La marge est sur .xterm : FitAddon la déduit (pas celle du parent), sinon
@@ -736,3 +736,43 @@ html.touch .cm-term-box{-webkit-text-size-adjust:100%}
 .insp-scroll:has(.up-tab),.dialog-body:has(.up-tab){display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 
 .up-model-bounds{pointer-events:none}
+
+/* À traiter : mêmes cartes dans Agents et dans l’onglet rapide du téléphone. */
+.attention-scroll{container:attention / inline-size}
+.attention-board{width:min(100%,1560px);margin-inline:auto;padding:24px clamp(12px,3vw,36px) 34px}
+.attention-heading{margin:0 0 22px}
+.attention-heading h1{margin:0;font-size:clamp(24px,2.4vw,34px);letter-spacing:-.04em}
+.attention-grid{display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.attention-lane{display:grid;gap:9px;min-width:0;padding:12px;border:1px solid var(--line-soft);border-radius:var(--r-xl);background:var(--bg-2)}
+.attention-lane>header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:3px 2px 8px;color:var(--text-2)}
+.attention-lane>header .ico{width:16px;height:16px}
+.attention-lane.urgent>header .ico{color:var(--amber)}
+.attention-lane h2{margin:0;color:var(--text);font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.attention-count{min-width:24px;padding:2px 6px;border:1px solid var(--line);border-radius:var(--r-pill);text-align:center;font-size:12px;font-variant-numeric:tabular-nums}
+.attention-empty{margin:0;padding:12px 3px 14px;color:var(--text-3);font-size:13px;line-height:1.45}
+.attention-card,.attention-session{min-width:0;border:1px solid var(--line-soft);border-radius:var(--r-lg);background:var(--surface)}
+.attention-card{padding:6px}
+.attention-card .cv-tray,.attention-card .loom-approval{border:0;margin:0;background:transparent}
+.attention-session{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:10px;text-align:start;color:var(--text);font:inherit;text-decoration:none;cursor:pointer}
+.attention-card>.attention-session{border:0;background:transparent}
+.attention-session:hover,.attention-card>.attention-session:hover{background:var(--hover)}
+.attention-session:focus-visible,.attention-card[data-current]{outline:0;box-shadow:var(--focus)}
+.attention-session>.ico{width:16px;height:16px;color:var(--text-3)}
+.attention-session-text{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.attention-session-text>b{font-size:13.5px;font-weight:600;line-height:1.35}
+.attention-session-text>small,.attention-orphan,.attention-status{color:var(--text-3);font-size:12.5px;line-height:1.45}
+.attention-orphan,.attention-status{display:flex;align-items:center;gap:8px;padding:8px;margin:0;overflow-wrap:anywhere}
+.attention-orphan>.ico,.attention-status>.ico{width:16px;height:16px;flex:none}
+.attention-status{margin-bottom:12px}
+.attention-board>.cm-restore{margin-top:18px}
+@container attention (max-width:900px){
+  .attention-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .attention-lane:first-child{grid-column:1/-1}
+}
+@container attention (max-width:560px){
+  .attention-board{padding-top:14px;padding-bottom:24px}
+  .attention-heading{margin-bottom:14px}
+  .attention-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .attention-lane{padding:9px}
+  .attention-session{min-height:var(--touch-target)}
+}

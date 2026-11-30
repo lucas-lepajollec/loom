@@ -12,13 +12,13 @@ import { Icon } from '../../ui/icons.js';
 import { toast } from '../../ui/dialog.js';
 import { md } from '../chat/md.js';
 import { api, sendPrompt, flattenPrompt } from './client.js';
-import { agents, stateOf, capsOf, cliOf } from './store.js';
-import { agentDraftKey, interrupt, answerApproval, answerOnScreen, dismissApproval } from './actions.js';
-import { answerLoomApproval } from '../../app/approvals.js';
+import { agents, stateOf, capsOf, cliOf, pendingFor } from './store.js';
+import { agentDraftKey, interrupt } from './actions.js';
+import { SessionApprovals } from './approvals.js';
 import { AgentTerminal } from './terminal.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
-import { buildTurns, changedFiles, screenChoices, duration } from '../conversation/turns.js';
-import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom, Tray } from '../conversation/kit.js';
+import { buildTurns, changedFiles, duration } from '../conversation/turns.js';
+import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom } from '../conversation/kit.js';
 import { Minimap } from '../conversation/minimap.js';
 import { openPreview, openPanelTab, notePreviewMentions, collectTurnMentions, normalizeSessionPath } from './panel-state.js';
 
@@ -78,66 +78,7 @@ function sameTools(a, b) {
   return true;
 }
 
-// Choix d'une demande : réponse par Codeman (Claude), sinon touche lue à
-// l'écran (Codex…), sinon renvoi au terminal.
-export function approvalChoices(item, session, run) {
-  if (item.source === 'loom') {
-    const answer = d => answerLoomApproval(item.policy, d);
-    return { list: [
-      { label: t('approvals.allow'), primary: true, run: () => run(() => answer('allow_once')) },
-      { label: t('approvals.deny'), deny: true, hint: 'Esc', run: () => run(() => answer('deny')) },
-    ], deny: () => answer('deny') };
-  }
-  const answerable = !item.answerInTerminal && capsOf(session?.mode).approvals === 'answer';
-  if (answerable) {
-    const options = item.options?.length ? item.options : [{ n: 1, label: t('agents.approval.approve') }];
-    const list = options.map((o, i) => ({ label: o.label, primary: i === 0 && item.kind !== 'question',
-      run: () => run(() => answerApproval(item, item.options?.length ? { action: 'option', option: o.n } : { action: 'approve' })) }));
-    if (item.kind !== 'question') list.push({ label: t('agents.approval.deny'), deny: true, hint: 'Esc', run: () => run(() => answerApproval(item, { action: 'deny' })) });
-    return { list, deny: () => answerApproval(item, { action: 'deny' }) };
-  }
-  const screen = screenChoices(item.context);
-  if (screen.length) {
-    return {
-      list: screen.map((c, i) => ({ label: c.label, hint: c.hint, primary: i === 0 && !c.deny, deny: c.deny, run: () => run(() => answerOnScreen(item, c)) })),
-      deny: () => { const d = screen.find(c => c.deny); return d ? answerOnScreen(item, d) : Promise.resolve(); },
-    };
-  }
-  return { list: [], deny: null };
-}
-
-const LOOM_TRAY = {
-  'mcp.tool:loom/loom_machine_run': 'agents.tray.loom_run',
-  'mcp.tool:agents/start_session': 'agents.tray.loom_session',
-};
-
-export function ApprovalTray({ item, session, onTerminal }) {
-  const [busy, setBusy] = useState(false);
-  const cli = cliOf(session?.mode).label;
-  const run = async fn => {
-    setBusy(true);
-    try { await fn(); }
-    catch (e) { toast(e.code === 'CONFLICT' ? t('agents.approval.gone') : e.message, 'err'); }
-    finally { setBusy(false); }
-  };
-  const { list } = approvalChoices(item, session, run);
-  const question = item.kind === 'question';
-  const title = question ? (item.message || item.toolSummary || t('agents.tray.question', { cli }))
-    : item.source === 'loom' ? t(LOOM_TRAY[item.policy?.subject] || 'agents.tray.loom_other', { cli })
-    : item.toolName ? t('agents.tray.wants_tool', { cli, tool: item.toolName }) : t('agents.tray.wants', { cli });
-  const detail = question ? '' : item.toolSummary || item.message || '';
-  const extra = !list.length && onTerminal && html`<button type="button" class="cv-choice" onClick=${onTerminal}><span class="cv-choice-t"><span>${t('agents.approval.open_terminal')}</span></span></button>`;
-  const aside = item.source !== 'loom' && html`<button type="button" class="cv-quiet" disabled=${busy} title=${t('agents.approval.dismiss_hint')} onClick=${() => dismissApproval(item).catch(e => toast(e.message, 'err'))}>${t('agents.approval.dismiss')}</button>`;
-  return html`<${Tray} icon=${question ? 'info' : 'lock'} title=${title} detail=${detail} busy=${busy} vertical=${question}
-    meta=${!list.length ? t('agents.approval.in_terminal') : ''} choices=${list} extra=${extra} aside=${aside} />`;
-}
-
-// Gardé pour la boîte de réception : la même carte, hors du composeur.
-export function Approval({ item, session, onTerminal, children }) {
-  return html`<div class="cv-approval">${children}<${ApprovalTray} item=${item} session=${session} onTerminal=${onTerminal} /></div>`;
-}
-
-export function Composer({ session, onTerminal, compact, phone, approval }) {
+export function Composer({ session, onTerminal, compact, phone, waiting }) {
   const state = stateOf(session);
   const draftKey = agentDraftKey(session.id);
   const [text, setText] = useState(() => { try { return sessionStorage.getItem(draftKey) || ''; } catch (_) { return ''; } });
@@ -145,7 +86,7 @@ export function Composer({ session, onTerminal, compact, phone, approval }) {
   const [files, setFiles] = useState([]);
   const [over, setOver] = useState(false);
   const area = useRef(), file = useRef(), inflight = useRef(false), prevId = useRef(session.id);
-  const ready = state === 'idle' || state === 'working' || state === 'waiting';
+  const ready = !waiting && (state === 'idle' || state === 'working');
   const cli = cliOf(session.mode);
   useEffect(() => {
     if (prevId.current === session.id) return;
@@ -174,12 +115,6 @@ export function Composer({ session, onTerminal, compact, phone, approval }) {
     if (inflight.current || !ready || pending || !flattenPrompt(body())) return;
     inflight.current = true; setSending(true);
     try {
-      // Une demande est ouverte : écrire, c'est dire à l'agent quoi faire à la
-      // place. On la refuse d'abord, puis on envoie le message.
-      if (approval) {
-        const { deny } = approvalChoices(approval, session, fn => fn());
-        if (deny) { await deny(); await new Promise(r => setTimeout(r, 400)); }
-      }
       await sendPrompt(session.id, body()); setText(''); files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)); setFiles([]);
     } catch (e) { toast(e.code === 'NOT_DELIVERED' ? t('agents.composer.not_delivered') : e.code === 'CONFLICT' ? t('agents.approval.gone') : e.message, 'err'); }
     finally { inflight.current = false; setSending(false); area.current?.focus(); }
@@ -192,13 +127,13 @@ export function Composer({ session, onTerminal, compact, phone, approval }) {
   };
   const touch = matchMedia('(hover: none)').matches;
   const hint = state === 'starting' ? t('agents.composer.starting') : state === 'stopped' ? t('agents.composer.stopped') : /\n/.test(text) ? t('agents.composer.single_line') : '';
-  const placeholder = approval ? t('agents.tray.instead', { cli: cli.label })
+  const placeholder = waiting ? t('agents.approval.waiting_before_send')
     : t('agents.composer.placeholder', { cli: phone ? session.name || cli.label : cli.label });
   const model = session.displayModel?.model;
   const canSend = ready && !sending && !pending && !!flattenPrompt(body());
   return html`<div class=${cls('composer-wrap cm-composer cv-comp', compact && 'compact', phone && 'phone-composer')} ...${dnd}>
     <div class="cv-stack">
-      ${approval && html`<${ApprovalTray} key=${approval.id} item=${approval} session=${session} onTerminal=${onTerminal} />`}
+      <${SessionApprovals} session=${session} onTerminal=${onTerminal} />
       <div class=${cls('composer', over && 'drop-on')}>
         ${files.length > 0 && html`<div class="cm-attach">${files.map(f => html`<span key=${f.key} class=${cls('cm-att', !f.path && 'busy')} title=${f.path || f.name}>
           ${f.preview ? html`<img src=${f.preview} alt="" />` : html`<${Icon} n="file" />`}
@@ -272,18 +207,7 @@ function Turn({ turn, tools, waiting, loadDiff, model, workingDir, onPreview, on
 export function Conversation({ session, onTerminal, terminalVisible, compact, phone }) {
   const id = session.id;
   const turnSeq = useStore(agents, s => s.turns[id] || 0);
-  // Retourne directement le dernier accord actif de cette session (ou null) :
-  // évite de créer un tableau neuf et de re-rendre toute la conversation à
-  // chaque événement SSE des autres sessions.
-  const approval = useStore(agents, s => {
-    const list = s.approvals;
-    for (let i = list.length - 1; i >= 0; i--) {
-      const a = list[i];
-      if (a && a.sessionId === id && a.kind !== 'idle') return a;
-    }
-    // Puis ce que Loom demande pour cet agent (commande sur une machine…).
-    return s.policy.find(a => a.sessionId === id) || null;
-  });
+  const pending = useStore(agents, s => pendingFor(s, id).length);
   const state = stateOf(session);
   const live = state === 'working' || state === 'waiting';
   const initial = cacheGet(id);
@@ -402,7 +326,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
       return;
     }
     if (stick.current) el.scrollTop = el.scrollHeight;
-  }, [blocks, edits, approval?.id, state, tools.length]);
+  }, [blocks, edits, pending, state, tools.length]);
 
   const turns = useMemo(() => buildTurns(blocks, edits, live), [blocks, edits, live]);
   // Tout ce que la session a cité, tour par tour : les aperçus suivent chaque
@@ -455,13 +379,13 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
           ${turns.length > count && html`<button type="button" class="cv-more" onClick=${() => { stick.current = false; setCount(count + 30); }}>${t('conv.earlier', { n: turns.length - count })}</button>`}
           ${turns.slice(-count).map(turn => html`<div key=${turn.key} class="cv-pair">
             <${Prompt} text=${turn.prompt} />
-            <${Turn} turn=${turn} tools=${turn.live ? tools : EMPTY_TOOLS} waiting=${turn.live && !!approval} loadDiff=${loadDiff} model=${model} workingDir=${session.workingDir} onPreview=${onPreview} onReview=${onReview} />
+            <${Turn} turn=${turn} tools=${turn.live ? tools : EMPTY_TOOLS} waiting=${turn.live && pending > 0} loadDiff=${loadDiff} model=${model} workingDir=${session.workingDir} onPreview=${onPreview} onReview=${onReview} />
           </div>`)}
         </div>
       </div>
       <${JumpBottom} scroller=${scroller} watch=${turns.length} />
     </div>
-    <${Composer} session=${session} compact=${compact} phone=${phone} onTerminal=${onTerminal} approval=${approval} />
+    <${Composer} session=${session} compact=${compact} phone=${phone} onTerminal=${onTerminal} waiting=${pending > 0} />
   </div>`;
 }
 const EMPTY_TOOLS = [];

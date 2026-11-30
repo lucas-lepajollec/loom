@@ -76,18 +76,11 @@ export function duration(msValue) {
   return rm ? `${h} h ${rm} min` : `${h} h`;
 }
 
-// Choix d'une fenêtre d'accord lus à l'écran (Codex et les CLI sans réponse
-// par Codeman) : « 1. Yes, proceed (y) ». La touche entre parenthèses est
-// celle que le CLI attend ; à défaut, le numéro.
-export function screenChoices(context) {
-  const out = [];
-  for (const raw of String(context || '').split('\n')) {
-    const m = raw.match(/^[\s│|›>❯]*(\d)[.)]\s+(.+?)\s*(?:\((esc|enter|[a-z])\))?\s*[│|]?\s*$/i);
-    if (!m) continue;
-    const label = m[2].replace(/\s{2,}/g, ' ').trim();
-    if (!label || out.some(c => c.n === +m[1])) continue;
-    const key = (m[3] || '').toLowerCase();
-    out.push({ n: +m[1], label, key: key === 'esc' ? '\u001b' : key === 'enter' ? '\r' : key || m[1], hint: key ? (key === 'esc' ? 'Esc' : key.toUpperCase()) : m[1], deny: key === 'esc' || /^no\b|^non\b|deny|refus/i.test(label) });
-  }
-  return out;
+// The captured pane is displayed as bounded, plain text.
+export function terminalExcerpt(value) {
+  return String(value || '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]/g, '')
+    .replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+    .trim().slice(-4000);
 }

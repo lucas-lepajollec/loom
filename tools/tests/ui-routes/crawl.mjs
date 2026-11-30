@@ -52,7 +52,7 @@ try {
   const runtimes = (ws.runtimes || []).map(r => r.id);
   let routes = ['sessions', 'inbox', 'more', 'more/jarvis', 'chat', 'models', 'cloud', 'local', 'engines', 'engines/install/' + remote.id, 'engine', 'local/engine', 'settings/engine', 'workspaces', 'terminals', 'local/hub', 'voice', 'jarvis',
     'machines', 'machines/local', 'machines/' + remote.id, 'machines/workspaces', 'machines/terminals', 'machines/environment',
-    'files', 'usage', 'quotas', 'market', 'agents', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections',
+    'files', 'usage', 'quotas', 'market', 'agents', 'agents/overview', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections',
     'settings', 'settings/general', 'settings/internet', 'settings/startup', 'settings/notifications', 'settings/policy', 'settings/doctor', 'settings/security', 'settings/about'];
   if (process.env.CRAWL_ROUTES) routes = routes.filter(r => new RegExp(process.env.CRAWL_ROUTES).test(r));
   const fixtureSessions = ['cloud'].map(kind => ({ id: 'fixture-' + kind, title: 'Synthetic ' + kind + ' discussion', runtime_id: kind === 'cloud' ? 'openai-compatible' : 'fixture-agent', provider_id: 'fixture', provider_name: kind === 'cloud' ? 'Fixture cloud' : 'Fixture agent', model: 'fixture-model', status: 'idle', messages: [], turns: [], message_count: 1 }));
@@ -389,6 +389,12 @@ try {
         await page.locator('.phone-tabs').waitFor();
       }
       if (scenario === 'phone-layout' && r === 'agents') {
+        await page.locator('.cm-admin-top a[href="#/agents"][aria-current=page]').waitFor();
+        await page.locator('.attention-lane.urgent').getByText('Review the generated report.', { exact: true }).waitFor();
+        await page.locator('.attention-grid').locator('.attention-lane').nth(1).getByText('A session with a long title for phone layout 6').waitFor();
+        await page.locator('.cm-admin-top a[href="#/agents/overview"]').click();
+      }
+      if (scenario === 'phone-layout' && (r === 'agents' || r === 'agents/overview')) {
         if (phone) {
           await page.locator('.cm-harness-list li').first().waitFor();
           await page.locator('.cm-next-runs li').first().waitFor();
@@ -499,31 +505,51 @@ try {
         await swipe(page.locator('.chat-view'), [10, 180], [105, 182]);
         await page.locator('.phone-session-list').waitFor();
       }
-      if (phone && scenario === 'phone-layout' && r === 'inbox') {
+      if (scenario === 'phone-layout' && r === 'inbox') {
         await page.evaluate(() => { location.hash = '#/inbox/fixture-approval'; });
-        const selected = page.locator('.inbox-row[data-current]');
+        const selected = page.locator('.attention-card[data-current] .attention-session');
         await selected.waitFor();
-        await page.waitForFunction(() => document.activeElement === document.querySelector('.inbox-row[data-current]'));
-        await page.locator('.inbox-completed').waitFor();
+        await page.waitForFunction(() => document.activeElement === document.querySelector('.attention-card[data-current] .attention-session'));
+        await page.locator('.attention-grid').getByText(dictionary['agents.attention.working'], { exact: true }).waitFor();
         await page.locator('.cm-restore').waitFor();
-        // The inbox only routes: the answer is given in the conversation.
         await selected.click();
-        const tray = page.locator('.cm-conv .cv-tray');
+        const trays = page.locator('.cm-conv .cv-tray');
+        const tray = trays.filter({ hasText: 'Review the generated report.' });
         await tray.waitFor();
-        const approval = page.waitForRequest(req => req.url().endsWith('/approvals/fixture-approval/answer'));
-        await tray.getByRole('button', { name: dictionary['agents.approval.deny'], exact: true }).click();
-        if ((await approval).postDataJSON().action !== 'deny') throw new Error('Phone approval used the wrong action');
-        await tray.waitFor({ state: 'detached' });
-        await page.evaluate(() => { location.hash = '#/inbox'; });
-        await page.locator('.inbox-row').first().click();
+        const machineTray = trays.filter({ hasText: 'printf loom-mcp-context' });
+        await machineTray.waitFor();
         const composer = page.locator('.cm-conv .composer textarea');
+        if (await composer.isEnabled()) throw new Error('The composer can implicitly answer a pending request');
+        const [approval] = await Promise.all([
+          page.waitForRequest(req => req.url().endsWith('/approvals/fixture-approval/answer')),
+          tray.getByRole('button', { name: dictionary['agents.approval.deny'], exact: true }).click(),
+        ]);
+        if (approval.postDataJSON().action !== 'deny') throw new Error('Codeman approval used the wrong action');
+        await tray.waitFor({ state: 'detached' });
+        if (!await machineTray.isVisible() || await composer.isEnabled()) throw new Error('Another request disappeared after a denial');
+        const [loom] = await Promise.all([
+          page.waitForRequest(req => req.url().endsWith('/requests/fixture-loom-approval')),
+          machineTray.getByRole('button', { name: dictionary['approvals.allow'], exact: true }).click(),
+        ]);
+        if (loom.postDataJSON().decision !== 'allow_once') throw new Error('Loom approval used the wrong decision');
+        await machineTray.waitFor({ state: 'detached' });
+        await page.evaluate(() => { location.hash = '#/inbox/fixture-terminal'; });
+        await page.locator('.attention-card[data-current] .attention-session').click();
+        const terminalTray = page.locator('.cm-conv .cv-tray');
+        await terminalTray.getByText('printf fixture-terminal-context', { exact: false }).waitFor();
+        await terminalTray.getByRole('button', { name: dictionary['agents.approval.open_terminal'], exact: true }).click();
+        await page.locator('.cm-term-wrap .cm-term').waitFor();
+        await page.evaluate(() => { location.hash = '#/inbox'; });
+        await page.locator('.attention-session').filter({ hasText: 'Which report should I summarize?' }).click();
         await composer.fill('Review the test report');
-        const prompt = page.waitForRequest(req => req.url().endsWith('/sessions/fixture-session-4/input'));
-        await page.locator('.cm-conv .cm-send').click();
-        if ((await prompt).postDataJSON().input !== 'Review the test report\r') throw new Error('Reply from the conversation did not deliver the draft');
+        const [prompt] = await Promise.all([
+          page.waitForRequest(req => req.url().endsWith('/sessions/fixture-session-4/input')),
+          page.locator('.cm-conv .cm-send').click(),
+        ]);
+        if (prompt.postDataJSON().input !== 'Review the test report\r') throw new Error('Reply from the conversation did not deliver the draft');
       }
       if (phone && scenario === 'phone-layout' && r === 'agents/s/fixture-session-0') {
-        await page.locator('.cm-conv .cv-tray').waitFor();
+        await page.locator('.cm-conv .cv-tray').nth(1).waitFor();
         await page.getByRole('tab', { name: dictionary['agents.view.terminal'], exact: true }).click();
         await page.locator('.cm-line-keys').click();
         await page.locator('.cm-acc').getByRole('button', { name: dictionary['mobile.key_ctrl_c'], exact: true }).waitFor();

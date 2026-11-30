@@ -19,6 +19,7 @@ import (
 )
 
 const policyStateKey = "capability_policy_v1"
+const maxPendingPolicyTasks = 32
 
 var policySettingsMu sync.Mutex
 var policyAudit = &policy.Audit{Capacity: 512}
@@ -125,9 +126,9 @@ func (m *runtimeSessions) confirmPolicy(ctx context.Context, in policy.Input, op
 	run := m.runs[id]
 	standalone := run == nil
 	if standalone {
-		if len(m.runs) >= 4 {
+		if len(m.runs)-m.runningResponsesLocked() >= maxPendingPolicyTasks {
 			m.mu.Unlock()
-			return errors.New("too many running tasks")
+			return errors.New("too many pending approval requests")
 		}
 		id = "policy-" + newSessionID()
 		now := time.Now().UnixMilli()
@@ -137,6 +138,7 @@ func (m *runtimeSessions) confirmPolicy(ctx context.Context, in policy.Input, op
 			return err
 		}
 		run = &runtimeRun{session: s, cancel: cancel, detail: in.Detail}
+		run.terminalRequest, _ = ctx.Value(terminalRequestContextKey{}).(string)
 		// An agent reaching the gateway from a Codeman session gets its
 		// confirmation shown in that conversation instead of the bell.
 		if scope, ok := sessionScopeFromContext(ctx); ok {
@@ -591,26 +593,38 @@ type pendingPolicyRequest struct {
 	Subject   string `json:"subject"`
 	Detail    string `json:"detail,omitempty"`
 	// AgentSession is the Codeman session whose agent made the call, if known.
-	AgentSession string `json:"agent_session,omitempty"`
-	CreatedAt    int64  `json:"created_at"`
+	AgentSession    string `json:"agent_session,omitempty"`
+	Discussion      string `json:"discussion_title,omitempty"`
+	InDiscussion    bool   `json:"in_discussion,omitempty"`
+	CreatedAt       int64  `json:"created_at"`
+	TerminalRequest string `json:"terminal_request_id,omitempty"`
 }
 
-// pendingPolicyRequests lists the confirmations waiting outside a discussion
-// (an agent's gateway call, for instance), so the person can answer them from
-// Loom's activity menu.
+// pendingPolicyRequests supplies the attention queue. Native discussions keep
+// their own request card and are listed with a deep link, without their payload.
 func (m *runtimeSessions) pendingPolicyRequests() []pendingPolicyRequest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []pendingPolicyRequest{}
 	for id, run := range m.runs {
-		if run.session.RuntimeID != "policy" {
-			continue
-		}
+		inDiscussion := run.session.RuntimeID != "policy"
 		for _, r := range run.session.PendingRequests {
-			out = append(out, pendingPolicyRequest{SessionID: id, RequestID: r.ID, Subject: r.Message, Detail: run.detail, AgentSession: run.agent, CreatedAt: run.session.CreatedAt})
+			item := pendingPolicyRequest{SessionID: id, RequestID: r.ID, CreatedAt: run.session.UpdatedAt}
+			if inDiscussion {
+				item.InDiscussion, item.Discussion, item.Subject = true, run.session.Title, r.Kind
+			} else {
+				item.Subject, item.Detail, item.AgentSession = r.Message, run.detail, run.agent
+				item.TerminalRequest = run.terminalRequest
+			}
+			out = append(out, item)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt != out[j].CreatedAt {
+			return out[i].CreatedAt < out[j].CreatedAt
+		}
+		return out[i].RequestID < out[j].RequestID
+	})
 	return out
 }
 

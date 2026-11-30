@@ -351,6 +351,8 @@ func (s *notificationService) message(c notify.Config, e events.Event, summaryAl
 		link = base + "/#/inbox"
 		if agent != "" {
 			link = base + "/#/agents/s/" + url.PathEscape(agent)
+		} else if e.RequestID != "" {
+			link += "/" + url.PathEscape(e.RequestID)
 		}
 	}
 	if e.Type == events.ModelNew {

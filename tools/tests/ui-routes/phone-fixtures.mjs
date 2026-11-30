@@ -13,7 +13,7 @@ export function phoneFixtures(ws, remote) {
   ];
   const sessions = Array.from({ length: 10 }, (_, i) => ({
     id: 'fixture-session-' + i, mode: clis[i % 3].id, name: 'A session with a long title for phone layout ' + i, workingDir,
-    pid: i === 2 ? null : 100 + i, status: i === 1 ? 'busy' : i === 3 ? 'error' : 'idle',
+    pid: i === 2 ? null : 100 + i, status: i === 6 ? 'busy' : i === 3 ? 'error' : 'idle',
     lastActivityAt: at - i * 60000, ...(i === 2 ? { autoResumeAt: 4102444800000 } : {}),
   }));
   const history = Array.from({ length: 10 }, (_, i) => ({
@@ -29,8 +29,20 @@ export function phoneFixtures(ws, remote) {
   };
   const runs = [{ id: 'fixture-run', cronJobId: job.id, sessionId: sessions[0].id, startedAt: at, status: 'prompt_sent', triggerType: 'scheduled' }];
   let approvals = [
-    { id: 'fixture-approval', sessionId: sessions[0].id, kind: 'permission', createdAt: at, message: 'Review the generated report.' },
+    { id: 'fixture-approval', sessionId: sessions[0].id, kind: 'permission', createdAt: at, message: 'Review the generated report.',
+      toolName: 'Shell command with a deliberately long title for a narrow approval card',
+      options: [{ n: 1, label: 'Allow once even with a long choice label that wraps to the next line' }] },
+    { id: 'fixture-terminal', sessionId: sessions[1].id, kind: 'permission', createdAt: at + 2, answerInTerminal: true,
+      context: 'Run this command?\n  printf fixture-terminal-context\n  1. Continue\n  2. Cancel' },
     { id: 'fixture-reply', sessionId: sessions[4].id, kind: 'idle', createdAt: at, message: 'Which report should I summarize?' },
+  ];
+  let loomRequests = [
+    { session_id: 'fixture-policy', request_id: 'fixture-loom-approval', subject: 'mcp.tool:loom/loom_machine_run',
+      detail: 'Remote machine $ printf loom-mcp-context', agent_session: sessions[0].id, created_at: at + 1 },
+    { session_id: 'fixture-external', request_id: 'fixture-external-approval', subject: 'node.terminal',
+      detail: 'Remote machine · /workspace\nprintf external-context', created_at: at + 3 },
+    { session_id: 'synthetic', request_id: 'fixture-discussion-approval', subject: 'approval', in_discussion: true,
+      discussion_title: 'Discussion with a long title for phone checks', created_at: at + 4 },
   ];
   const codeman = {
     '/sessions': sessions,
@@ -141,6 +153,11 @@ export function phoneFixtures(ws, remote) {
   };
   return async route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/policy/pending') return route.fulfill({ json: { ok: true, requests: loomRequests } });
+    if (path === '/api/workspace/sessions/fixture-policy/requests/fixture-loom-approval' && route.request().method() === 'POST') {
+      loomRequests = loomRequests.filter(item => item.request_id !== 'fixture-loom-approval');
+      return route.fulfill({ json: { ok: true } });
+    }
     if (path === '/api/files/raw' && new URL(route.request().url()).searchParams.get('path') === 'fixture.obj') {
       return route.fulfill({ contentType: 'model/obj', body: 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3' });
     }

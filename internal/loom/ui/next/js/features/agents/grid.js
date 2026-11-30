@@ -9,6 +9,7 @@ import { agents, stateOf, projectOf, sessionList, hasConversation } from './stor
 import { layout, SHAPES, focusCell, toggleZoom, clearCell, placeSession, setFractions, neighbor, viewOf, setViewOf, pruneCells } from './layout.js';
 import { AgentTerminal } from './terminal.js';
 import { Conversation } from './conversation.js';
+import { SessionApprovals } from './approvals.js';
 import { StateDot } from './rail.js';
 import { CliMark } from './new-session.js';
 import { lt } from './labels.js';
@@ -51,7 +52,7 @@ function Tile({ s, i, focused, hidden }) {
         onClick=${() => { focusCell(i); toggleZoom(); }}><${Icon} n=${zoom && focused ? 'shrink' : 'expand'} /></button>
       <button class="icon-btn" aria-label=${t('agents.grid.remove')} title=${t('agents.grid.remove')} onClick=${() => clearCell(i)}><${Icon} n="close" /></button>
     </header>
-    <div class="cm-tile-b">${term ? html`<${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} />`
+    <div class="cm-tile-b">${term ? html`<div class="cm-term-wrap"><${SessionApprovals} session=${s} /><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} /></div>`
       : html`<${Conversation} key=${'c' + s.id} session=${s} compact onTerminal=${() => pick('term')} />`}</div>
   </section>`;
 }
