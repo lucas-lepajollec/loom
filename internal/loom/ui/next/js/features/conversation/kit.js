@@ -97,16 +97,17 @@ export function JumpBottom({ scroller, watch }) {
 
 // Carte d'accord ou de question, au-dessus du champ du composeur.
 // choices : [{ label, hint?, sub?, primary?, deny?, run }]
-export function Tray({ icon = 'lock', title, meta, detail, choices, busy, extra, aside, vertical }) {
+export function Tray({ icon = 'lock', title, meta, detail, context, choices, busy, extra, vertical }) {
   return html`<div class="cv-tray anim-rise" role="group" aria-label=${title}>
-    <div class="cv-tray-h"><${Icon} n=${icon} /><b>${title}</b><span class="grow"></span>${meta && html`<span class="cv-tray-meta">${meta}</span>`}${aside}</div>
+    <div class="cv-tray-h"><${Icon} n=${icon} /><div><b>${title}</b>${meta && html`<span class="cv-tray-meta">${meta}</span>`}</div></div>
     ${detail && html`<pre class="cv-tray-cmd">${detail}</pre>`}
-    <div class=${cls('cv-acts', vertical && 'vertical')}>
+    ${context}
+    ${(choices.length > 0 || extra) && html`<div class=${cls('cv-acts', vertical && 'vertical')}>
       ${choices.map((c, i) => html`<button type="button" key=${i}
           class=${cls('cv-choice', c.primary && 'primary', c.deny && 'deny')} disabled=${busy} onClick=${c.run}>
         <span class="cv-choice-t"><span>${c.label}</span>${c.sub && html`<small>${c.sub}</small>`}</span>
         ${c.hint && html`<kbd aria-hidden="true">${c.hint}</kbd>`}</button>`)}
       ${extra}
-    </div>
+    </div>`}
   </div>`;
 }

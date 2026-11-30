@@ -3,6 +3,7 @@
 package loom
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -11,7 +12,67 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lucas-lepajollec/loom/internal/loom/policy"
+	agent "github.com/lucas-lepajollec/loom/internal/loom/runtime"
 )
+
+func TestTerminalApprovalsWaitIndependently(t *testing.T) {
+	requireTerminalPTY(t)
+	m := isolatePhase4b(t)
+	savePolicyRules(t, policy.Rule{ID: "ask-terminal", Scope: "global", Subject: "node.terminal", Decision: policy.Confirm})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	results := make(chan int, 6)
+	for i := 0; i < 6; i++ {
+		id := "test-approval-" + randomID(8)
+		t.Cleanup(func() {
+			terminalRequests.Lock()
+			delete(terminalRequests.items, id)
+			terminalRequests.Unlock()
+		})
+		go func() {
+			body, _ := json.Marshal(map[string]string{"target": "local", "command": "true", "request_id": id})
+			request := httptest.NewRequest("POST", "/api/terminals", strings.NewReader(string(body))).WithContext(ctx)
+			request.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			handleTerminals(w, request)
+			results <- w.Code
+		}()
+	}
+	var pending []pendingPolicyRequest
+	for ctx.Err() == nil {
+		pending = m.pendingPolicyRequests()
+		if len(pending) == 6 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(pending) != 6 {
+		t.Fatalf("want six independent requests, got %d", len(pending))
+	}
+	for _, item := range pending {
+		if item.Detail != "local\ntrue" || !strings.HasPrefix(item.TerminalRequest, "test-approval-") || item.InDiscussion {
+			t.Fatalf("wrong terminal request: %+v", item)
+		}
+		if err := m.answerRequest(item.SessionID, item.RequestID, agent.RequestAnswer{Decision: "deny"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range pending {
+		select {
+		case status := <-results:
+			if status != 400 {
+				t.Fatalf("unexpected status %d after denial", status)
+			}
+		case <-ctx.Done():
+			t.Fatal("terminal did not receive the decision")
+		}
+	}
+	if left := m.pendingPolicyRequests(); len(left) != 0 {
+		t.Fatalf("resolved requests remained in the queue: %+v", left)
+	}
+}
 
 func TestTerminalConcurrentRetriesStartOnlyOneProcess(t *testing.T) {
 	requireTerminalPTY(t)

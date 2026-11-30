@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTurns, changedFiles, duration, screenChoices } from '../next/js/features/conversation/turns.js';
+import { buildTurns, changedFiles, duration, terminalExcerpt } from '../next/js/features/conversation/turns.js';
 
 const at = s => new Date(Date.UTC(2026, 10, 26, 10, 0, s)).toISOString();
 
@@ -53,12 +53,8 @@ test('durations read naturally', () => {
   assert.equal(duration(3900000), '1 h 5 min');
 });
 
-test('approval choices are read off a Codex screen with their keys', () => {
-  const screen = `Allow command?\n  curl -sI https://nas.example.org\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for this command (a)\n  3. No, and tell Codex what to do differently (esc)\n`;
-  const c = screenChoices(screen);
-  assert.deepEqual(c.map(x => [x.n, x.hint, x.deny]), [[1, 'Y', false], [2, 'A', false], [3, 'Esc', true]]);
-  assert.equal(c[0].key, 'y');
-  assert.equal(c[2].key, '\u001b');
-  assert.equal(c[1].label, "Yes, and don't ask again for this command");
-  assert.deepEqual(screenChoices('no dialog here'), []);
+test('terminal excerpts preserve multiple lines and strip terminal controls', () => {
+  assert.equal(terminalExcerpt('\x1b[31mCommand\x1b[0m\r\n\x1b]0;window\x07  printf ok'), 'Command\n  printf ok');
+  assert.equal(terminalExcerpt('old'.repeat(2000) + '\nLatest prompt').length, 4000);
+  assert.ok(terminalExcerpt('old'.repeat(2000) + '\nLatest prompt').endsWith('\nLatest prompt'));
 });

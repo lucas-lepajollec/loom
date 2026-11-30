@@ -2,7 +2,7 @@
 // le moteur (sessions, tmux, CLI natifs, orchestration) ; Loom affiche et
 // pilote par son API officielle. Les sessions vivent dans la liste de la
 // barre latérale ; la page Agents sert à gérer Codeman. Routes :
-// #/agents (vue d'ensemble), #/agents/cron (tâches),
+// #/agents (à traiter), #/agents/overview, #/agents/cron (tâches),
 // #/agents/settings,
 // #/agents/s/<id> (une session) et #/agents/grid (la mosaïque).
 import { lt } from './labels.js';
@@ -17,12 +17,14 @@ import { TabNav } from '../../ui/tabnav.js';
 import { go } from '../../core/state.js';
 import { isPhone, usePhone } from '../../core/viewport.js';
 import { BackButton } from '../../app/phone-nav.js';
+import { AttentionBoard } from '../../app/inbox.js';
 import { api } from './client.js';
 import { agents, refreshConnection, stateOf, attentionOf, ATTENTION, useSeen, cliOf, projectOf, upsertSession, hasConversation } from './store.js';
 import { renameSession } from './actions.js';
 import { StateDot } from './rail.js';
 import { layout, COUNTS, setCount, toggleGrid, placeSession, viewOf, setViewOf } from './layout.js';
 import { Conversation } from './conversation.js';
+import { SessionApprovals } from './approvals.js';
 import { AgentTerminal } from './terminal.js';
 import { Inspector } from './inspector.js';
 import { panelState, previewFor, openPreview, setPanelTab } from './panel-state.js';
@@ -116,7 +118,7 @@ function SessionPane({ s, narrowView }) {
       </div>`}
       <div class=${cls('cm-body', 'v-' + mode)}>
         ${(mode === 'chat' || mode === 'split') && html`<${Conversation} key=${'c' + s.id} session=${s} onTerminal=${toTerm} terminalVisible=${mode === 'split'} phone=${narrowView} />`}
-        ${(mode === 'term' || mode === 'split') && html`<div class="cm-term-wrap"><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${agents.get().settings?.terminalScrollbackLines || 50000} focus=${mode === 'term'} phoneControls=${narrowView} /></div>`}
+        ${(mode === 'term' || mode === 'split') && html`<div class="cm-term-wrap">${mode === 'term' && html`<${SessionApprovals} session=${s} />`}<${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${agents.get().settings?.terminalScrollbackLines || 50000} focus=${mode === 'term'} phoneControls=${narrowView} /></div>`}
       </div>
     </div>
     ${narrowView ? (insp && html`<${Drawer} title=${t('agents.insp.info')} onClose=${() => setInsp(false)}><${Inspector} session=${s} open=${true} view=${mode} setView=${setView} narrowView /></${Drawer}>`)
@@ -196,7 +198,7 @@ function LayoutPicker({ currentId }) {
     </${Popover}>`}`;
 }
 
-const SUBS = ['', 'cron', 'settings'];
+const SUBS = ['', 'overview', 'cron', 'settings'];
 function Top({ sub, phone }) {
   const tabs = SUBS.map(v => ({ href: '#/agents' + (v ? '/' + v : ''), label: lt('nav', v), current: sub === v }));
   return html`<header class="cm-admin-top">
@@ -216,7 +218,7 @@ export function AgentsPage({ route }) {
   }, [ready]);
   // Connexions a quitté Agents pour sa propre page (#/connections).
   useEffect(() => { if (route.sub === 'connections') location.replace('#/connections'); }, [route.sub]);
-  const sub = SUBS.includes(route.sub) || route.sub === 's' || route.sub === 'grid' || route.sub === 'new' ? route.sub : route.sub === 'control' ? '' : '';
+  const sub = route.sub === 'control' ? 'overview' : SUBS.includes(route.sub) || ['s', 'grid', 'new'].includes(route.sub) ? route.sub : '';
   const work = sub === 's' || sub === 'grid' || sub === 'new';
   const currentId = sub === 's' ? route.id : '';
   // #/agents/grid ouvre la mosaïque ; Ctrl+Maj+G l'ouvre ou la referme.
@@ -226,7 +228,7 @@ export function AgentsPage({ route }) {
     addEventListener('keydown', key, true); return () => removeEventListener('keydown', key, true);
   }, [currentId]);
   // Les réglages et l'écran de nouvelle session restent accessibles sans Codeman.
-  const gated = sub !== 'settings' && sub !== 'new' && state !== 'ready';
+  const gated = sub !== '' && sub !== 'settings' && sub !== 'new' && state !== 'ready';
   const narrowView = usePhone();
   const hasSession = useStore(agents, s => !!s.sessions[currentId]);
   const server = conn.url + '\n' + conn.username;
@@ -238,6 +240,7 @@ export function AgentsPage({ route }) {
       : work ? html`<${Workspace} route=${route} />`
       : sub === 'cron' ? html`<${CronPage} key=${server} phone=${narrowView} />`
       : sub === 'settings' ? html`<div class="cm-scroll"><${CodemanSettings} /></div>`
-      : html`<${ControlCenter} key=${server} phone=${narrowView} />`}
+      : sub === 'overview' ? html`<${ControlCenter} key=${server} phone=${narrowView} />`
+      : html`<${AttentionBoard} />`}
   </div>`;
 }

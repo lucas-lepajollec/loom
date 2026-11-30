@@ -132,18 +132,21 @@ they show and can be edited in Settings › Permissions. Reading, searching and
 following an agent's own sessions stay free.
 
 A call from an agent running in a Codeman session waits in that session's
-conversation, above the composer, with Allow and Deny; the session shows
-"Approval" in the session list and the inbox opens its conversation. Writing to
-the agent instead denies the call first. The bridge names the session with
-`X-Loom-Session-Id` (from `CODEMAN_SESSION_ID`). A call from another client
-appears in the activity menu (the bell) and in the inbox with Allow and Deny.
-Either way it names the machine and command, or the call's arguments; that
-detail is kept in memory only, never stored, audited or sent in a
-notification. A push notification, when enabled, offers the same answers and
-opens the agent's conversation. A denied call returns an error to the agent.
+conversation above the composer and in **Agents › To do**, also available in
+the phone tab bar. Answer each request explicitly before sending another
+message. Loom binds the session through the scoped token or the bridge's
+`X-Loom-Session-Id`. On Linux, the bridge can obtain the ID from an ancestor
+when the MCP client strips the session environment. Clients without a session
+identity have an actionable card in To do. For a terminal opened in Loom, the
+opening dialog also shows its own approval. The card names the machine and
+command, or the call's arguments. That detail is kept in memory only. The
+request stays visible while its caller is connected and waiting. If enabled, a
+push notification can open the conversation or the request in To do. A denied
+call returns an error to the agent.
 `loom_machine_run` refuses a command over 2000 bytes before asking.
-`GET /api/policy/pending` lists the waiting confirmations, with
-`agent_session` when known; the answer is
+`GET /api/policy/pending` lists waiting confirmations with `agent_session`
+when known. Native discussion requests have `in_discussion` and a title, so
+the board can open the full request in context. The answer is
 `POST /api/workspace/sessions/<session_id>/requests/<request_id>` with
 `{"decision":"allow_once"}` or `{"decision":"deny"}`.
 

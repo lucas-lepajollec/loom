@@ -6,8 +6,8 @@ import { html, useState, useEffect, useStore, cls } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
 import { Modal, confirm, toast } from '../../ui/dialog.js';
 import { api, cm } from './client.js';
-import { agents, stateOf, projectOf, cliOf, capsOf, onDomain, ensureHistory, loadHistory, refreshAll, useRestorable } from './store.js';
-import { answerApproval, dismissApproval, interrupt } from './actions.js';
+import { agents, stateOf, projectOf, cliOf, onDomain, ensureHistory, loadHistory, refreshAll, useRestorable } from './store.js';
+import { interrupt } from './actions.js';
 import { StateDot, ago } from './rail.js';
 import { HistoryRow } from './side.js';
 import { CliMark } from './new-session.js';
@@ -19,25 +19,6 @@ import { schedule } from './cron.js';
 import { go } from '../../core/state.js';
 
 const PAGE_SIZE = 8;
-
-function ApprovalRow({ a }) {
-  const [busy, setBusy] = useState(false);
-  const s = agents.get().sessions[a.sessionId];
-  const terminal = a.answerInTerminal || capsOf(s?.mode).approvals !== 'answer';
-  const run = async body => { setBusy(true); try { await answerApproval(a, body); } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); } };
-  return html`<li class="cm-cc-appr">
-    ${s ? html`<${CliMark} mode=${s.mode} size="sm" />` : html`<${Icon} n="alert" class="cm-appr-ico" />`}
-    <div class="cm-cc-appr-t"><b>${a.sessionName || (s && s.name) || a.sessionId.slice(0, 8)}</b>
-      <span class="muted">${a.kind === 'question' ? t('agents.approval.question') : a.kind === 'idle' ? t('agents.approval.idle') : t('agents.approval.permission')}${a.toolName ? ' · ' + a.toolName : ''} · ${ago(a.createdAt)}</span>
-      ${(a.toolSummary || a.message) && html`<p>${a.toolSummary || a.message}</p>`}</div>
-    <div class="cm-cc-appr-a">
-      ${a.kind !== 'idle' && !terminal && html`${(a.options && a.options.length ? a.options : [{ n: 1, label: t('agents.approval.approve') }]).map(o => html`<button class=${cls('btn sm', o.n === 1 && 'primary')} disabled=${busy}
-          onClick=${() => run(a.options && a.options.length ? { action: 'option', option: o.n } : { action: 'approve' })}>${o.label}</button>`)}
-        <button class="btn sm danger" disabled=${busy} onClick=${() => run({ action: 'deny' })}>${t('agents.approval.deny')}</button>`}
-      <button class="btn sm" onClick=${() => openSession(a.sessionId, terminal ? 'term' : undefined)}>${terminal ? t('agents.approval.open_terminal') : t('agents.cc.open')}</button>
-      <button class="icon-btn" aria-label=${t('agents.approval.dismiss')} onClick=${() => dismissApproval(a).catch(e => toast(e.message, 'err'))}><${Icon} n="close" /></button>
-    </div></li>`;
-}
 
 function SessionRow({ s, state }) {
   const activity = s.lastActivityAt || s.createdAt;
@@ -226,7 +207,7 @@ export function RestoreBanner() {
 export function ControlCenter({ phone }) {
   const order = useStore(agents, s => s.order);
   const sessions = useStore(agents, s => s.sessions);
-  const approvals = useStore(agents, s => s.approvals);
+  const pending = useStore(agents, s => s.approvals.filter(a => a.kind !== 'idle').length + s.policy.length);
   const loaded = useStore(agents, s => s.loaded);
   const conn = useStore(agents, s => s.conn);
   const [jobs, setJobs] = useState(null);
@@ -251,21 +232,14 @@ export function ControlCenter({ phone }) {
   const list = order.map(id => sessions[id]).filter(Boolean).map(s => ({ s, state: stateOf(s) }))
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || timeOf(b.s) - timeOf(a.s));
   const working = list.filter(({ state }) => state === 'working' || state === 'starting').length;
-  const pending = approvals.filter(a => a.kind !== 'idle');
-  const counts = loaded ? [t('agents.admin.sessions', { n: list.length }), t('agents.admin.working', { n: working }), t('agents.admin.waiting', { n: pending.length })] : [];
+  const counts = loaded ? [t('agents.admin.sessions', { n: list.length }), t('agents.admin.working', { n: working }), t('agents.admin.waiting', { n: pending })] : [];
   if (jobs) counts.push(t('agents.admin.scheduled', { n: jobs.filter(j => j.enabled).length }));
   const next = (jobs || []).filter(j => j.enabled && j.nextRunAt).sort((a, b) => a.nextRunAt - b.nextRunAt).slice(0, 4);
   const fmt = ms => new Date(ms).toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   const liveSections = html`<${RestoreBanner} key="restore" /><${Sessions} key="live" list=${list} loaded=${loaded} />`;
-  const attention = html`<section class="cm-cc-sec" key="attention">
-      <h2>${t('agents.cc.attention')}</h2>
-      ${approvals.length ? html`<ul class="cm-cc-list">${[...pending, ...approvals.filter(a => a.kind === 'idle')].map(a => html`<${ApprovalRow} key=${a.id} a=${a} />`)}</ul>`
-        : html`<p class="cm-admin-empty">${loaded ? t('agents.cc.nothing') : t('agents.conn.connecting')}</p>`}
-    </section>`;
   return html`<div class="cm-scroll"><div class="cm-cc">
     ${!phone && liveSections}
     <${ServerCard} key=${conn.url} counts=${counts} update=${update} phone=${phone} />
-    ${!phone && attention}
     <${HarnessTable} list=${list} loaded=${loaded} phone=${phone} />
     <section class="cm-cc-sec">
       <div class="cm-section-head"><h2>${t('agents.cc.next')}</h2><a href="#/agents/cron">${t('agents.cc.all_cron')}</a></div>
@@ -274,7 +248,6 @@ export function ControlCenter({ phone }) {
         : !error && html`<p class="cm-admin-empty">${jobs ? t('agents.cc.no_next') : t('agents.conn.connecting')}</p>`}
     </section>
     ${phone && liveSections}
-    ${phone && attention}
     <${ResumeList} sessions=${sessions} />
   </div></div>`;
 }

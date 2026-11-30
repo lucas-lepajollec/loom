@@ -92,7 +92,7 @@ function Main({ route, phone }) {
 function App() {
   const route = useStore(app, s => s.route);
   const phone = usePhone();
-  const waiting = useStore(loomApprovals, s => s.items.length);
+  const waiting = useStore(loomApprovals, s => s.items.length + s.discussions.length);
   const count = waiting + useStore(agents, s => {
     const { approvals, replies } = inboxItems(s);
     return approvals.length + replies.length;

@@ -16,6 +16,7 @@ import { loadXterm, disposeTerm } from '../../ui/xterm.js';
 import { app, go } from '../../core/state.js';
 import { usePhone } from '../../core/viewport.js';
 import { BackButton } from '../../app/phone-nav.js';
+import { loomApprovals, LoomApproval, refreshLoomApprovals } from '../../app/approvals.js';
 
 const TOUCH_KEYS = [
   { label: 'Ctrl+C', data: '\u0003', danger: true },
@@ -36,23 +37,25 @@ const terminalHref = id => '#/terminals/' + encodeURIComponent(id);
 // Ouvre un terminal et y emmène l'utilisateur (projets, harnesses, machines).
 const opening = new Map();
 let autoOpened = false;
-export async function openTerminalWith(spec) {
+export async function openTerminalWith(spec, onRequest) {
   const body = { target: spec.target || 'local', dir: spec.dir || '', command: spec.command || '', title: spec.title || '' };
   const key = JSON.stringify(body);
-  if (opening.has(key)) return opening.get(key);
+  const prior = opening.get(key);
+  if (prior) { onRequest?.(prior.id); return prior.promise; }
   const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
   body.request_id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  onRequest?.(body.request_id);
   const request = (async () => {
     try {
-      const r = await post('/api/terminals', body);
+      const r = await post('/api/terminals', body, { waitForApproval: true, timeout: 24 * 60 * 60 * 1000 });
       if (!r.ok) { toast(r.error || t("terminals.page.terminal_impossible"), 'err'); return null; }
       autoOpened = true;
       go('terminals', r.terminal.id);
       return r.terminal;
     } catch (e) { toast(e.message, 'err'); return null; }
-    finally { opening.delete(key); }
+    finally { opening.delete(key); refreshLoomApprovals(); }
   })();
-  opening.set(key, request);
+  opening.set(key, { id: body.request_id, promise: request });
   return request;
 }
 
@@ -127,6 +130,8 @@ function NewTerminal({ onClose, preset }) {
   const [v, setV] = useState({ target: 'local', dir: '', command: '', title: '', ...(preset || {}) });
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [requestId, setRequestId] = useState('');
+  const approval = useStore(loomApprovals, s => requestId && s.items.find(item => item.terminal_request_id === requestId));
   const ws = useStore(app, a => a.workspace);
   const [favs, setFavs] = useState([]);
   useEffect(() => { get('/api/machines').then(r => setMachines(r.machines || [])).catch(() => {}); }, []);
@@ -135,9 +140,10 @@ function NewTerminal({ onClose, preset }) {
   const remote = v.target !== 'local';
   const m = machines.find(x => x.id === v.target);
   const pending = useRef(false);
-  const submit = async () => { if (pending.current) return; pending.current = true; setBusy(true); try { const localT = await openTerminalWith(v); if (localT) onClose(localT); } finally { pending.current = false; setBusy(false); } };
+  const submit = async () => { if (pending.current) return; pending.current = true; setBusy(true); try { const localT = await openTerminalWith(v, setRequestId); if (localT) onClose(localT); } finally { pending.current = false; setBusy(false); setRequestId(''); } };
   return html`<${Modal} title="${t("terminals.page.nouveau_terminal")}" sub="${t("terminals.page.un_shell_sur_cette_machine_ou_une_machine_connectee")}" onClose=${() => onClose()}
       foot=${html`<button class="btn" onClick=${() => onClose()}>${t("terminals.page.annuler")}</button><button class="btn primary" disabled=${busy} onClick=${submit}>${busy ? t("terminals.page.ouverture") : t("terminals.page.ouvrir")}</button>`}>
+    ${approval && html`<${LoomApproval} item=${approval} />`}
     <div class="field"><span>${t("terminals.page.ou")}</span>
       <${ListPick} label=${t("terminals.page.ou")} value=${v.target}
         options=${[{ value: 'local', label: t("terminals.page.cette_machine_2"), icon: 'chip' }, ...machines.map(x => ({ value: x.id, label: x.name, icon: 'server' }))]}

@@ -96,13 +96,15 @@ if (typeof window !== 'undefined') {
   window.addEventListener('offline', suspendRequests);
 }
 
-async function jsonRequest(url, opts) {
+async function jsonRequest(url, { waitForApproval = false, ...opts }) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (opts.signal?.aborted) abort();
   else opts.signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, opts.timeout ?? TIMEOUT);
-  activeRequests.add(controller);
+  // The pending terminal open will be answered from another Loom view or
+  // device. Hiding this page must not cancel its live approval.
+  if (!waitForApproval) activeRequests.add(controller);
   try {
     const r = await request(url, { ...opts, signal: controller.signal });
     const data = await withAbort(() => r.json(), controller.signal);

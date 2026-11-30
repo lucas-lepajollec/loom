@@ -1,8 +1,9 @@
 import { t } from '../core/i18n.js';
 import { html, useEffect, useRef, useStore, cls } from '../core/lib.js';
-import { Empty } from '../ui/controls.js';
 import { Icon } from '../ui/icons.js';
-import { agents, recentCompletionMs, refreshAll, refreshConnection, restorable, stateOf } from '../features/agents/store.js';
+import { usePhone } from '../core/viewport.js';
+import { agents, projectOf, recentCompletionMs, refreshAll, refreshConnection, restorable, stateOf } from '../features/agents/store.js';
+import { ApprovalTray } from '../features/agents/approvals.js';
 import { lt } from '../features/agents/labels.js';
 import { RestoreBanner } from '../features/agents/control.js';
 import { CliMark } from '../features/agents/new-session.js';
@@ -13,8 +14,6 @@ import { BurgerButton } from './phone-nav.js';
 import { loomApprovals, LoomApproval, refreshLoomApprovals } from './approvals.js';
 
 export function inboxItems(st) {
-  // Les accords de Loom demandés par l'agent d'une session s'y traitent comme
-  // les siens : la ligne ouvre la conversation.
   const approvals = [...st.approvals, ...(st.policy || [])].filter(a => a.id && a.sessionId && a.kind !== 'idle');
   const blocked = new Set(approvals.map(a => a.sessionId));
   const replies = new Map();
@@ -22,66 +21,105 @@ export function inboxItems(st) {
     if (a.id && a.kind === 'idle' && a.sessionId && !blocked.has(a.sessionId) &&
         (!replies.has(a.sessionId) || a.createdAt > replies.get(a.sessionId).createdAt)) replies.set(a.sessionId, a);
   }
-  return { approvals, replies: [...replies.values()] };
+  return { approvals: approvals.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)), replies: [...replies.values()] };
 }
 
 export async function refreshAgentInbox() {
   if (await refreshConnection() === 'ready') await refreshAll();
 }
 
-// Un élément d'« À traiter » ouvre la conversation, où l'on répond : accord,
-// question ou message, avec tout le contexte du fil.
-function InboxRow({ item, session, kind, current }) {
-  const label = kind === 'reply' ? t('agents.state.reply') : lt('state', kind);
-  return html`<button type="button" class="inbox-card inbox-row" tabindex="0" data-current=${current ? '' : undefined}
-      onClick=${() => openSession(item.sessionId)}>
-    <span class="inbox-row-h">
-      ${session ? html`<${CliMark} mode=${session.mode} size="xs" />` : html`<${Icon} n="agent" />`}
-      <b class="trunc">${session?.name || item.sessionName || item.sessionId.slice(0, 8)}</b>
-      <small class=${'ses-flag st-' + kind}>${label}</small>
-      <span class="grow"></span>
-      ${item.createdAt && html`<small class="inbox-when">${ago(item.createdAt)}</small>`}
-      <${Icon} n="right" />
+function SessionLink({ session, sessionId, fallback, status, at, summary, current }) {
+  return html`<button type="button" class="attention-session" data-current=${current ? '' : undefined}
+      onClick=${() => openSession(sessionId, 'chat')}>
+    ${session ? html`<${CliMark} mode=${session.mode} size="xs" />` : html`<${Icon} n="agent" />`}
+    <span class="attention-session-text">
+      <b>${session?.name || fallback || sessionId.slice(0, 8)}</b>
+      ${(status || session?.workingDir || at) && html`<small>${[status, session?.workingDir && projectOf(session.workingDir), at && ago(at)].filter(Boolean).join(' · ')}</small>`}
+      ${summary && html`<span class="inbox-row-text">${summary}</span>`}
     </span>
-    ${(item.toolSummary || item.message) && html`<span class="inbox-row-text">${item.toolSummary || item.message}</span>`}
+    <${Icon} n="right" />
   </button>`;
 }
 
-export function InboxPage({ route }) {
-  const st = useStore(agents, s => ({ approvals: s.approvals, policy: s.policy, sessions: s.sessions, completed: s.completed, seen: s.seen, restore: s.restore, conn: s.conn, loaded: s.loaded }));
+function Column({ title, icon, count, empty, children, urgent }) {
+  return html`<section class=${cls('attention-lane', urgent && 'urgent')} aria-label=${title}>
+    <header><${Icon} n=${icon} /><h2>${title}</h2><span class="attention-count">${count}</span></header>
+    ${count ? children : html`<p class="attention-empty">${empty}</p>`}
+  </section>`;
+}
+
+export function AttentionBoard({ requestId = '', mobileEntry = false }) {
+  const st = useStore(agents, s => ({
+    approvals: s.approvals, policy: s.policy, sessions: s.sessions, order: s.order,
+    completed: s.completed, seen: s.seen, restore: s.restore, conn: s.conn, loaded: s.loaded,
+  }));
   const { approvals, replies } = inboxItems(st);
+  const { items: external, discussions } = useStore(loomApprovals);
+  const blocked = new Set(approvals.map(a => a.sessionId));
+  const working = st.order.map(id => st.sessions[id]).filter(s => s && !blocked.has(s.id) && ['working', 'starting'].includes(stateOf(s)))
+    .sort((a, b) => (b.lastActivityAt || b.createdAt || 0) - (a.lastActivityAt || a.createdAt || 0));
   const needsReply = new Set([...approvals, ...replies].map(a => a.sessionId));
-  const completed = Object.entries(st.completed).filter(([id, at]) =>
-    st.sessions[id] && !needsReply.has(id) && Date.now() - at < recentCompletionMs &&
-    ['idle', 'stopped'].includes(stateOf(st.sessions[id]))).sort(([, a], [, b]) => b - a);
+  const completed = Object.entries(st.completed).filter(([id, at]) => st.sessions[id] && !needsReply.has(id)
+    && Date.now() - at < recentCompletionMs && ['idle', 'stopped'].includes(stateOf(st.sessions[id])))
+    .sort(([, a], [, b]) => b - a);
   const restore = restorable(st);
-  const waiting = useStore(loomApprovals, s => s.items);
   const ready = st.conn.state === 'ready';
-  const matched = approvals.some(a => a.id === route.sub) || replies.some(a => a.id === route.sub);
   const list = useRef();
-  const pull = usePullRefresh(() => Promise.all([refreshAgentInbox(), refreshLoomApprovals()]));
+  const pull = usePullRefresh(() => Promise.allSettled([refreshAgentInbox(), refreshLoomApprovals()]));
+  const currentRequest = approvals.some(a => a.id === requestId) || replies.some(a => a.id === requestId)
+    || [...external, ...discussions].some(a => a.request_id === requestId);
   useEffect(() => {
-    if (!matched) return;
+    if (!currentRequest) return;
     const target = list.current?.querySelector('[data-current]');
     target?.scrollIntoView({ block: 'nearest' });
-    target?.focus({ preventScroll: true });
-  }, [route.sub, matched]);
-  return html`<div class="view phone-page">
-    <header class="phone-title"><${BurgerButton} /><h1>${t('mobile.inbox')}</h1></header>
-    <div class="phone-scroll inbox-list" ref=${list} ...${pull}>
-      ${st.conn.configured && !ready && html`<a class="inbox-card phone-link" href="#/agents"><${Icon} n="alert" /><span>${t('mobile.inbox_unavailable')}</span><${Icon} n="right" /></a>`}
-      ${waiting.map(item => html`<div key=${item.request_id} class="inbox-item"><${LoomApproval} item=${item} class="inbox-card" /></div>`)}
-      ${approvals.map(item => html`<${InboxRow} key=${item.id} item=${item} session=${st.sessions[item.sessionId]} kind=${item.kind === 'question' ? 'question' : 'approval'} current=${item.id === route.sub} />`)}
-      ${replies.map(item => html`<${InboxRow} key=${item.id} item=${item} session=${st.sessions[item.sessionId]} kind="reply" current=${item.id === route.sub} />`)}
-      ${completed.length > 0 && html`<section class="inbox-completed"><h2>${t('mobile.completed')}</h2>
-        ${completed.map(([id, at]) => html`<a key=${id} class=${cls('inbox-card phone-link', at > (st.seen[id] || 0) && 'unseen')} href=${'#/agents/s/' + encodeURIComponent(id)}>
-          <${Icon} n="check" class="inbox-done" /><span><b>${st.sessions[id].name || id.slice(0, 8)}</b><small>${at > (st.seen[id] || 0) ? lt('state', 'unseen') + ' · ' : ''}${ago(at)}</small></span><${Icon} n="right" />
-        </a>`)}
-      </section>`}
+    const link = target?.matches('a,button') ? target : target?.querySelector('a,button');
+    link?.focus({ preventScroll: true });
+  }, [requestId, currentRequest]);
+  const requestCount = approvals.length + external.length + discussions.length;
+  const loading = st.conn.state === 'idle' || st.conn.state === 'connecting' || ready && !st.loaded;
+  return html`<div class="cm-scroll attention-scroll" ref=${list} ...${pull}>
+    <div class="attention-board">
+      ${!mobileEntry && html`<header class="attention-heading"><h1>${t('mobile.inbox')}</h1></header>`}
+      ${loading && html`<p class="attention-status" role="status"><span class="spinner"></span>${t('agents.conn.connecting')}</p>`}
+      ${!loading && !ready && html`<a class="attention-status" href="#/agents/overview"><${Icon} n="alert" /><span>${t('mobile.inbox_unavailable')}</span><${Icon} n="right" /></a>`}
+      <div class="attention-grid">
+        <${Column} icon="lock" title=${t('agents.attention.requests')} count=${requestCount} empty=${t('agents.attention.no_requests')} urgent=${requestCount > 0}>
+          ${approvals.map(item => {
+            const session = st.sessions[item.sessionId];
+            const kind = item.kind === 'question' ? 'question' : 'approval';
+            const current = item.id === requestId;
+            return html`<article class="attention-card" key=${item.id} data-current=${current ? '' : undefined}>
+              ${session ? html`<${SessionLink} session=${session} sessionId=${item.sessionId} at=${item.createdAt} status=${lt('state', kind)} />`
+                : html`<p class="attention-orphan"><${Icon} n="agent" />${item.sessionName || t('agents.attention.missing_session')}${item.createdAt && ' · ' + ago(item.createdAt)}</p>`}
+              <${ApprovalTray} item=${item} session=${session} onTerminal=${session ? () => openSession(item.sessionId, 'term') : undefined} />
+            </article>`;
+          })}
+          ${discussions.map(item => html`<a key=${item.request_id} class="attention-session attention-card" href=${'#/chat/' + encodeURIComponent(item.session_id)}
+                data-current=${item.request_id === requestId ? '' : undefined}>
+            <${Icon} n="chat" /><span class="attention-session-text"><b>${item.discussion_title || t('app.palette.nouvelle_discussion')}</b>
+              <small>${lt('state', item.subject === 'approval' ? 'approval' : 'question')}</small></span><${Icon} n="right" /></a>`)}
+          ${external.map(item => html`<article key=${item.request_id} class="attention-card" data-current=${item.request_id === requestId ? '' : undefined}>
+            <${LoomApproval} item=${item} /></article>`)}
+        </${Column}>
+        <${Column} icon="play" title=${t('agents.attention.working')} count=${working.length} empty=${t('agents.attention.no_working')}>
+          ${working.map(s => html`<${SessionLink} key=${s.id} session=${s} sessionId=${s.id} status=${lt('state', stateOf(s))} at=${s.lastActivityAt || s.createdAt} />`)}
+        </${Column}>
+        <${Column} icon="inbox" title=${t('agents.attention.review')} count=${replies.length + completed.length} empty=${t('agents.attention.no_review')}>
+          ${replies.map(item => html`<${SessionLink} key=${item.id} session=${st.sessions[item.sessionId]} sessionId=${item.sessionId}
+            current=${item.id === requestId} status=${t('agents.state.reply')} at=${item.createdAt} fallback=${item.sessionName} summary=${item.toolSummary || item.message} />`)}
+          ${completed.map(([id, at]) => html`<${SessionLink} key=${id} session=${st.sessions[id]} sessionId=${id} at=${at}
+            status=${at > (st.seen[id] || 0) ? lt('state', 'unseen') : t('agents.attention.completed')} />`)}
+        </${Column}>
+      </div>
       ${ready && restore.length > 0 && html`<${RestoreBanner} />`}
-      ${!waiting.length && !approvals.length && !replies.length && !completed.length && !restore.length &&
-        (st.conn.state === 'idle' || ready && !st.loaded ? html`<div class="skeleton inbox-loading"></div>`
-          : html`<${Empty} icon="inbox" title=${t('mobile.inbox_empty')} />`)}
     </div>
+  </div>`;
+}
+
+export function InboxPage({ route }) {
+  const phone = usePhone();
+  return html`<div class=${cls('view attention-page', phone && 'phone-page')}>
+    ${phone && html`<header class="phone-title"><${BurgerButton} /><h1>${t('mobile.inbox')}</h1></header>`}
+    <${AttentionBoard} requestId=${route.sub} mobileEntry=${phone} />
   </div>`;
 }

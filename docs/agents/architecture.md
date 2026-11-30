@@ -59,6 +59,11 @@ allowed by default and adjustable in Settings → Permissions.
 | `control.js`, `cron.js`, `connection.js`, `new-session.js` | Control center, scheduling, connection, new session |
 | `connections.js`, `folder-tasks.js` | Capabilities folder: skills, links per CLI, tasks applied as Codeman jobs ([capabilities](capabilities.md)) |
 
+To do is the first Agents tab on desktop and mobile. It groups approvals,
+live sessions and results, sharing the phone inbox route. Each agent request
+links to its conversation. For prompts that Codeman marks terminal-only, Loom
+shows the captured terminal excerpt and opens the native terminal to answer.
+
 The overview shows live sessions first and pages through Codeman’s unified
 history. Scheduled tasks use Codeman’s once, interval, daily and weekly
 schedules. The cron expression field converts fixed daily and weekly times

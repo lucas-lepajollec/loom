@@ -189,12 +189,28 @@ func remoteTerminalArgs(m RemoteMachine, key, dir, command string) []string {
 
 var terminalOpenMu sync.Mutex
 
+type terminalRequestContextKey struct{}
+
 func openTerminal(target, dir, command, title string) (*Terminal, error) {
 	return openTerminalContext(context.Background(), target, dir, command, title)
 }
 func openTerminalContext(ctx context.Context, target, dir, command, title string) (*Terminal, error) {
 	command = strings.TrimSpace(command)
-	if err := workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: "node.terminal", MachineID: target, Workdir: dir, Command: command, Fallback: policy.Allow}, false); err != nil {
+	detail := target
+	if detail == "" {
+		detail = "local"
+	} else if target != "local" {
+		if machine, err := workspaceMachine(target); err == nil && machine.Name != "" {
+			detail = machine.Name
+		}
+	}
+	if dir != "" {
+		detail += " · " + dir
+	}
+	if command != "" {
+		detail += "\n" + command
+	}
+	if err := workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: "node.terminal", MachineID: target, Workdir: dir, Command: command, Detail: truncateRunes(detail, 2000), Fallback: policy.Allow}, false); err != nil {
 		return nil, err
 	}
 	if capabilityDisabled("machine:"+target, "terminal") {
@@ -400,6 +416,8 @@ type terminalRequest struct {
 	signature string
 	terminal  *Terminal
 	at        time.Time
+	done      chan struct{}
+	err       error
 }
 
 var terminalRequests = struct {
@@ -445,25 +463,40 @@ func handleTerminals(w http.ResponseWriter, r *http.Request) {
 	}
 	// Retries of one user action must not start another process. Entries are
 	// bounded and expire; closing a terminal does not replay its command.
+	var claim terminalRequest
 	if req.RequestID != "" {
 		if !requestIDPattern.MatchString(req.RequestID) {
 			sendJSON(w, 400, map[string]any{"ok": false, "error": "invalid terminal request ID"})
 			return
 		}
 		terminalRequests.Lock()
-		defer terminalRequests.Unlock()
 		for id, entry := range terminalRequests.items {
-			if time.Since(entry.at) > 2*time.Minute {
+			if entry.done == nil && time.Since(entry.at) > 2*time.Minute {
 				delete(terminalRequests.items, id)
 			}
 		}
 		signature, _ := json.Marshal([]string{req.Target, req.Dir, req.Command, req.Title})
 		if prior, found := terminalRequests.items[req.RequestID]; found {
+			terminalRequests.Unlock()
 			if prior.signature != string(signature) {
 				sendJSON(w, 409, map[string]any{"ok": false, "error": "terminal request ID reused with another command"})
 				return
 			}
-			if terminalByID(prior.terminal.ID) == nil {
+			if prior.done != nil {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-prior.done:
+				}
+				terminalRequests.Lock()
+				prior = terminalRequests.items[req.RequestID]
+				terminalRequests.Unlock()
+			}
+			if prior.err != nil {
+				sendJSON(w, 400, map[string]any{"ok": false, "error": prior.err.Error()})
+				return
+			}
+			if prior.terminal == nil || terminalByID(prior.terminal.ID) == nil {
 				sendJSON(w, 409, map[string]any{"ok": false, "error": "this terminal has been closed"})
 				return
 			}
@@ -471,18 +504,25 @@ func handleTerminals(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(terminalRequests.items) >= 128 {
+			terminalRequests.Unlock()
 			sendJSON(w, 429, map[string]any{"ok": false, "error": "too many terminal requests"})
 			return
 		}
+		claim = terminalRequest{signature: string(signature), done: make(chan struct{})}
+		terminalRequests.items[req.RequestID] = claim
+		terminalRequests.Unlock()
 	}
-	t, err := openTerminalContext(r.Context(), req.Target, strings.TrimSpace(req.Dir), req.Command, strings.TrimSpace(req.Title))
+	ctx := context.WithValue(r.Context(), terminalRequestContextKey{}, req.RequestID)
+	t, err := openTerminalContext(ctx, req.Target, strings.TrimSpace(req.Dir), req.Command, strings.TrimSpace(req.Title))
+	if claim.done != nil {
+		terminalRequests.Lock()
+		terminalRequests.items[req.RequestID] = terminalRequest{signature: claim.signature, terminal: t, at: time.Now(), err: err}
+		close(claim.done)
+		terminalRequests.Unlock()
+	}
 	if err != nil {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
-	}
-	if req.RequestID != "" {
-		signature, _ := json.Marshal([]string{req.Target, req.Dir, req.Command, req.Title})
-		terminalRequests.items[req.RequestID] = terminalRequest{string(signature), t, time.Now()}
 	}
 	sendJSON(w, 200, map[string]any{"ok": true, "terminal": t.snapshot()})
 }
