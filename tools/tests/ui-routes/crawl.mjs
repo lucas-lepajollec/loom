@@ -473,7 +473,8 @@ try {
         const tabBar = page.locator('.phone-tabs');
         const tabs = await tabBar.locator('a').evaluateAll(items => items.map(a => a.getAttribute('href')));
         if (tabs.join(',') !== '#/sessions,#/inbox,#/files,#/machines,#/quotas') throw new Error('Wrong phone tabs or order');
-        await tabBar.locator('.phone-badge', { hasText: '2' }).waitFor();
+        // Five pending requests across Loom and Codeman, plus one reply.
+        await tabBar.locator('.phone-badge', { hasText: /^6$/ }).waitFor();
         await page.getByRole('tab', { name: dictionary['side.filter_chats'], exact: true }).click();
         if (await page.locator('.phone-session-row .logo-mark').count()) throw new Error('Discussion filter retained an agent');
         await page.getByRole('tab', { name: dictionary['mobile.all'], exact: true }).click();
