@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeLines(t *testing.T, lines ...string) string {
@@ -169,5 +170,27 @@ func TestToolSummary(t *testing.T) {
 		if got := toolSummary(c.tool, []byte(c.in)); got != c.want {
 			t.Errorf("%s %s = %q, want %q", c.tool, c.in, got, c.want)
 		}
+	}
+}
+
+func TestPickConversation(t *testing.T) {
+	start := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	convs := map[string][]Block{
+		"a": {{Kind: "prompt", Text: "old work", Timestamp: "2026-12-02T09:00:00Z"}},
+		"b": {{Kind: "prompt", Text: "Fix   the\nbug please", Timestamp: "2026-12-02T10:00:05Z"}},
+		"c": {{Kind: "prompt", Text: "other pane", Timestamp: "2026-12-02T10:00:02Z"}},
+	}
+	read := func(p string) []Block { return convs[p] }
+	if got := pickConversation([]string{"a", "b", "c"}, read, "Fix the bug please", false, start); got != "b" {
+		t.Fatalf("by prompt = %q", got)
+	}
+	if got := pickConversation([]string{"a", "b", "c"}, read, "", false, start); got != "" {
+		t.Fatalf("an adopted session with several candidates must stay unassigned, got %q", got)
+	}
+	if got := pickConversation([]string{"a", "b", "c"}, read, "", true, start); got != "c" {
+		t.Fatalf("fresh session = %q", got)
+	}
+	if got := pickConversation([]string{"a"}, read, "", false, start); got != "a" {
+		t.Fatalf("single candidate = %q", got)
 	}
 }

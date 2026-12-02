@@ -43,9 +43,11 @@ type runtimeSession struct {
 	dialog   string
 	startAt  time.Time
 	trustOK  bool
-	lastText string
-	lastTurn int64
 	reattach time.Time
+	// The last prompt Loom typed into the pane: it identifies the CLI's
+	// conversation file when several panes share a folder.
+	lastPrompt   string
+	lastPromptAt time.Time
 }
 
 type signalEvent struct {
@@ -330,6 +332,7 @@ func (rs *runtimeSession) input(text string, useMux bool) (bool, error) {
 		rs.mu.Lock()
 		rs.s.LastSubmitAt = now
 		rs.s.LastPromptAt = now
+		rs.lastPrompt, rs.lastPromptAt = body, time.Now()
 		rs.mu.Unlock()
 		go rs.verifySubmit(body)
 		rs.e.markDirty()

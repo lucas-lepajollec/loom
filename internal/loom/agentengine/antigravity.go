@@ -414,7 +414,17 @@ func (e *Engine) trackAntigravity(rs *runtimeSession) {
 	dir := filepath.Join(antigravityDir(), "conversations")
 	if s.ResumeSessionID != "" {
 		p := filepath.Join(dir, s.ResumeSessionID+".db")
-		if _, err := os.Stat(p); err == nil {
+		rs.mu.Lock()
+		lp, lpAt := rs.lastPrompt, rs.lastPromptAt
+		rs.mu.Unlock()
+		stale := false
+		if lp != "" && time.Since(lpAt) > 8*time.Second {
+			// The CLI may have moved to another conversation (/clear, /resume).
+			if b, _, err := readAntigravity(p); err == nil && !holdsPrompt(b, lp) {
+				stale = true
+			}
+		}
+		if _, err := os.Stat(p); err == nil && !stale {
 			if s.TranscriptPath != p {
 				rs.mu.Lock()
 				rs.s.TranscriptPath = p
@@ -427,13 +437,12 @@ func (e *Engine) trackAntigravity(rs *runtimeSession) {
 	if start.IsZero() {
 		start = time.UnixMilli(s.CreatedAt)
 	}
+	rs.mu.Lock()
+	lastPrompt := rs.lastPrompt
+	rs.mu.Unlock()
 	claimed := e.claimedTranscripts(s.ID)
 	ents, _ := os.ReadDir(dir)
-	type cand struct {
-		p  string
-		at time.Time
-	}
-	var list []cand
+	var cands []string
 	for _, en := range ents {
 		name := en.Name()
 		if !strings.HasSuffix(name, ".db") {
@@ -451,29 +460,18 @@ func (e *Engine) trackAntigravity(rs *runtimeSession) {
 		if st, err := os.Stat(p + "-wal"); err == nil && st.ModTime().After(mod) {
 			mod = st.ModTime()
 		}
-		if mod.Before(start.Add(-5 * time.Second)) {
+		if mod.Before(start.Add(-5*time.Second)) || agyWorkspace(p) != s.WorkingDir {
 			continue
 		}
-		list = append(list, cand{p, mod})
+		cands = append(cands, p)
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].at.Before(list[j].at) })
-	for _, c := range list {
-		if agyWorkspace(c.p) != s.WorkingDir {
-			continue
-		}
-		blocks, _, err := readAntigravity(c.p)
-		if err != nil || len(blocks) == 0 {
-			continue
-		}
-		if at := parseTime(blocks[0].Timestamp); at > 0 && time.UnixMilli(at).Before(start.Add(-5*time.Second)) && s.Adopted == "" {
-			continue
-		}
+	read := func(p string) []Block { b, _, _ := readAntigravity(p); return b }
+	if best := pickConversation(cands, read, lastPrompt, s.Adopted == "", start); best != "" {
 		rs.mu.Lock()
-		rs.s.TranscriptPath = c.p
-		rs.s.ResumeSessionID = strings.TrimSuffix(filepath.Base(c.p), ".db")
+		rs.s.TranscriptPath = best
+		rs.s.ResumeSessionID = strings.TrimSuffix(filepath.Base(best), ".db")
 		rs.mu.Unlock()
 		e.markDirty()
-		return
 	}
 }
 

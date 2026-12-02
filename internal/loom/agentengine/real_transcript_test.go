@@ -69,3 +69,27 @@ func TestRealAntigravity(t *testing.T) {
 		t.Logf("%s ws=%q err=%v blocks=%d %v running=%d unknown=%v", en.Name()[:8], agyWorkspace(p), err, len(blocks), counts, running, unknown)
 	}
 }
+
+// LOOM_REAL_CODEMAN=<data dir> imports a copy of a real Codeman state into a
+// throwaway engine on a tmux socket that does not exist, so no live pane is
+// touched; it reports counts only.
+func TestRealCodemanImport(t *testing.T) {
+	dir := os.Getenv("LOOM_REAL_CODEMAN")
+	if dir == "" {
+		t.Skip("set LOOM_REAL_CODEMAN")
+	}
+	e := newTestEngine(t)
+	rep, err := e.importCodeman(dir, "loom-test-absent-"+randomHex(4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	modes := map[string]int{}
+	resume := 0
+	for _, s := range e.List() {
+		modes[s.Mode]++
+		if resumeIDOf(&s) != "" {
+			resume++
+		}
+	}
+	t.Logf("report=%+v modes=%v withResumeId=%d", rep, modes, resume)
+}

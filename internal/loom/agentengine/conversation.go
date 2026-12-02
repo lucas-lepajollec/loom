@@ -158,26 +158,21 @@ func (e *Engine) trackConversation(rs *runtimeSession) {
 		if start.IsZero() {
 			start = time.UnixMilli(s.CreatedAt)
 		}
+		rs.mu.Lock()
+		lastPrompt := rs.lastPrompt
+		rs.mu.Unlock()
 		claimed := e.claimedTranscripts(s.ID)
-		var best string
-		var bestAt time.Time
+		var cands []string
 		for _, p := range recentCodexRollouts(start.Add(-5 * time.Second)) {
 			if claimed[p] {
 				continue
 			}
-			m, ok := codexMetaOf(p)
-			if !ok || (m.Cwd != s.WorkingDir && m.Cwd != s.PaneCwd) {
-				continue
-			}
-			at, _ := time.Parse(time.RFC3339Nano, m.Time)
-			if at.Before(start.Add(-5 * time.Second)) {
-				continue
-			}
-			if best == "" || at.Before(bestAt) {
-				best, bestAt = p, at
+			if m, ok := codexMetaOf(p); ok && (m.Cwd == s.WorkingDir || m.Cwd == s.PaneCwd) {
+				cands = append(cands, p)
 			}
 		}
-		if best != "" {
+		read := func(p string) []Block { b, _ := readTranscript(p, newCodexParser); return b }
+		if best := pickConversation(cands, read, lastPrompt, s.Adopted == "", start); best != "" {
 			m, _ := codexMetaOf(best)
 			rs.mu.Lock()
 			rs.s.TranscriptPath = best
@@ -316,4 +311,62 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+// promptKey normalises a prompt for matching against a transcript.
+func promptKey(s string) string {
+	k := strings.Join(strings.Fields(s), " ")
+	if r := []rune(k); len(r) > 80 {
+		k = string(r[:80])
+	}
+	return k
+}
+
+// holdsPrompt reports whether blocks contain a user prompt starting like p.
+func holdsPrompt(blocks []Block, p string) bool {
+	key := promptKey(p)
+	if key == "" {
+		return false
+	}
+	for i := len(blocks) - 1; i >= 0 && i >= len(blocks)-400; i-- {
+		if blocks[i].Kind == "prompt" && strings.HasPrefix(promptKey(blocks[i].Text), key) {
+			return true
+		}
+	}
+	return false
+}
+
+// pickConversation chooses among candidate transcripts of one folder: the
+// one holding the last prompt Loom sent, else the only candidate, else the
+// earliest started after the session (fresh sessions only). Ambiguity
+// leaves the session on its terminal rather than show another conversation.
+func pickConversation(cands []string, read func(string) []Block, lastPrompt string, fresh bool, start time.Time) string {
+	if lastPrompt != "" {
+		for _, c := range cands {
+			if holdsPrompt(read(c), lastPrompt) {
+				return c
+			}
+		}
+	}
+	if len(cands) == 1 {
+		return cands[0]
+	}
+	if !fresh {
+		return ""
+	}
+	best, bestAt := "", int64(0)
+	for _, c := range cands {
+		b := read(c)
+		if len(b) == 0 {
+			continue
+		}
+		at := parseTime(b[0].Timestamp)
+		if at > 0 && at < start.Add(-5*time.Second).UnixMilli() {
+			continue
+		}
+		if best == "" || (at > 0 && at < bestAt) {
+			best, bestAt = c, at
+		}
+	}
+	return best
 }
