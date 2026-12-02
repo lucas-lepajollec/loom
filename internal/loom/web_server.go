@@ -52,6 +52,7 @@ func cmdWeb(args []string) error {
 	go startConfiguredEngine(lifecycleCtx)
 	go voiceLifecycle(lifecycleCtx)
 	go codemanQuotaLoop(lifecycleCtx)
+	startAgentEngine(lifecycleCtx)
 	mux := newWebMux(lifecycleCtx)
 	handler := web.WithCompression(mux)
 	if err := webHTTPS.start(lifecycleCtx, handler, host); err != nil {

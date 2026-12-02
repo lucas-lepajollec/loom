@@ -8,20 +8,24 @@ machine paths, model files or local state.
 ## Product boundaries
 
 Loom is a local-first workspace with two kinds of sessions in one list:
-discussions with a Local or Cloud model, and agent sessions run by Codeman.
-Folders only group sessions; no folder or project context is sent to models.
-It also manages engines, machines, voice and activity. Brain is being
-retired: do not add new Brain, project-context or shared-preference features. Coding harness
-integration is retired. Do not restore native agent installation, account
-login, model catalogs, sessions, quotas, ACP or other agent protocols. Existing
-transcripts and display events remain readable for migration; they cannot
-launch a retired executor. See [migration](docs/harness-retirement.md).
+discussions with a Local or Cloud model, and agent sessions run by Loom's
+agent engine. Folders only group sessions; no folder or project context is sent
+to models. It also manages engines, machines, voice and activity. Brain is
+being retired: do not add new Brain, project-context or shared-preference
+features. The earlier harness adapters stay retired: do not restore ACP, agent
+SDKs, model catalogs or account login for agents. Existing transcripts and
+display events remain readable for migration; see [migration](docs/harness-retirement.md).
 
-The Agents module is an interface for an independent Codeman server, not a
-harness layer: Codeman runs the native CLIs and their accounts; Loom relays its
-official `/api/v1`, SSE and terminal WebSocket through `/api/codeman/*` with
-server-side credentials. Do not add agent SDKs, model calls for agents, CLI
-adapters or Codeman internals. See [Agents architecture](docs/agents/architecture.md).
+The Agents module runs each native CLI's own interface in tmux and builds the
+conversation from what the CLI writes (transcripts, hooks, its screen). Keep the
+CLI's TUI the source of truth: no headless protocol driving a session, no model
+calls for agents, no change to the user's CLI settings; only files the user
+attaches are saved, in the session folder's ignored `.loom-uploads`.
+CLI-specific knowledge lives in `internal/loom/agentengine` profiles and readers,
+with `compatibility.json` and `tools/check-agent-clis.sh` tracking verified
+versions. An external Codeman server remains an optional backend behind the same
+gateway. See [Agents architecture](docs/agents/architecture.md) and
+[the engine](docs/agents/engine.md).
 
 Loom controls external engines without reimplementing inference. Keep engine
 and model state separate; llama.cpp router model changes use its API rather

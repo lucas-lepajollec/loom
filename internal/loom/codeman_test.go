@@ -113,6 +113,10 @@ func openCodemanHandler() http.Handler {
 func codemanTestServers(t *testing.T) (*fakeCodeman, *httptest.Server) {
 	t.Helper()
 	testHome(t)
+	// These tests cover the gateway to an external Codeman server.
+	if err := setAgentsBackend(agentsBackendCodeman); err != nil {
+		t.Fatal(err)
+	}
 	fake := &fakeCodeman{}
 	upstream := httptest.NewServer(fake.handler(t))
 	t.Cleanup(upstream.Close)

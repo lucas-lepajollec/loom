@@ -1,0 +1,616 @@
+package agentengine
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/creack/pty"
+)
+
+// runtimeSession holds a session's live state: its tmux attach client (a PTY
+// whose bytes go to every terminal view), input bookkeeping and detection.
+type runtimeSession struct {
+	e  *Engine
+	mu sync.Mutex
+	s  *Session
+
+	ptyFile  *os.File
+	cmd      *exec.Cmd
+	subs     map[int]chan []byte
+	subSeq   int
+	attachMu sync.Mutex
+
+	stream     *textRing
+	seqs       map[string]int64
+	closed     bool
+	cols, rows int
+	desktop    map[any]time.Time
+
+	changed  chan struct{}
+	signals  []signalEvent
+	working  bool
+	workSeen time.Time
+	idleSeen time.Time
+	dialog   string
+	startAt  time.Time
+	trustOK  bool
+	reattach time.Time
+	// The last prompt Loom typed into the pane: it identifies the CLI's
+	// conversation file when several panes share a folder.
+	lastPrompt   string
+	lastPromptAt time.Time
+}
+
+type signalEvent struct {
+	name string
+	at   time.Time
+}
+
+func newRuntimeSession(e *Engine, s *Session) *runtimeSession {
+	return &runtimeSession{
+		e: e, s: s, subs: map[int]chan []byte{}, stream: newTextRing(256 << 10),
+		seqs: map[string]int64{}, cols: 120, rows: 40, desktop: map[any]time.Time{},
+		changed: make(chan struct{}),
+	}
+}
+
+func (rs *runtimeSession) snapshot() Session {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return *rs.s
+}
+
+func (rs *runtimeSession) tmux() *tmux { return rs.e.tmuxFor(rs.s.Socket) }
+
+// wake releases every waiter so it re-checks its condition.
+func (rs *runtimeSession) wake() {
+	rs.mu.Lock()
+	close(rs.changed)
+	rs.changed = make(chan struct{})
+	rs.mu.Unlock()
+}
+
+// signal records a lifecycle signal (idle, working, stop, blocked, exit).
+func (rs *runtimeSession) signal(name string) {
+	rs.mu.Lock()
+	rs.signals = append(rs.signals, signalEvent{name: name, at: time.Now()})
+	if len(rs.signals) > 64 {
+		rs.signals = rs.signals[len(rs.signals)-64:]
+	}
+	rs.mu.Unlock()
+	rs.wake()
+}
+
+// ---------- terminal stream ----------
+
+// attach starts the PTY attach client that streams the pane's output.
+func (rs *runtimeSession) attach() {
+	rs.attachMu.Lock()
+	defer rs.attachMu.Unlock()
+	rs.mu.Lock()
+	if rs.ptyFile != nil || rs.closed || rs.s.MuxName == "" {
+		rs.mu.Unlock()
+		return
+	}
+	name, cols, rows := rs.s.MuxName, rs.cols, rs.rows
+	t := rs.tmux()
+	rs.mu.Unlock()
+	if !t.hasSession(name) {
+		return
+	}
+	cmd := exec.Command(t.bin, t.base("attach-session", "-t", "="+name)...)
+	env := append([]string(nil), t.env...)
+	env = append(env, "TERM=xterm-256color")
+	cmd.Env = env
+	cmd.Dir = os.TempDir()
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err != nil {
+		rs.e.logf("attach %s: %v", name, err)
+		return
+	}
+	rs.mu.Lock()
+	rs.ptyFile, rs.cmd = f, cmd
+	rs.mu.Unlock()
+	go rs.readLoop(f, cmd)
+}
+
+func (rs *runtimeSession) readLoop(f *os.File, cmd *exec.Cmd) {
+	buf := make([]byte, 32<<10)
+	var carry []byte
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			chunk := append(carry, buf[:n]...)
+			// Keep an incomplete UTF-8 sequence for the next read.
+			cut := len(chunk)
+			for i := 1; i <= 3 && i <= len(chunk); i++ {
+				c := chunk[len(chunk)-i]
+				if utf8.RuneStart(c) {
+					if !utf8.FullRune(chunk[len(chunk)-i:]) {
+						cut = len(chunk) - i
+					}
+					break
+				}
+			}
+			out := append([]byte(nil), chunk[:cut]...)
+			carry = append(carry[:0], chunk[cut:]...)
+			rs.broadcast(out)
+			rs.stream.write(stripANSI(string(out)))
+			rs.mu.Lock()
+			rs.s.LastActivityAt = time.Now().UnixMilli()
+			rs.mu.Unlock()
+		}
+		if err != nil {
+			break
+		}
+	}
+	_ = cmd.Wait()
+	rs.mu.Lock()
+	if rs.ptyFile == f {
+		rs.ptyFile, rs.cmd = nil, nil
+	}
+	rs.mu.Unlock()
+	f.Close()
+}
+
+func (rs *runtimeSession) detach() {
+	rs.mu.Lock()
+	f, cmd := rs.ptyFile, rs.cmd
+	rs.ptyFile, rs.cmd = nil, nil
+	subs := rs.subs
+	rs.subs = map[int]chan []byte{}
+	rs.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	if f != nil {
+		f.Close()
+	}
+	for _, ch := range subs {
+		close(ch)
+	}
+}
+
+func (rs *runtimeSession) broadcast(b []byte) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	for id, ch := range rs.subs {
+		select {
+		case ch <- b:
+		default:
+			// A view that cannot keep up re-reads the screen instead.
+			close(ch)
+			delete(rs.subs, id)
+		}
+	}
+}
+
+// subscribe returns a channel of terminal output; it closes when the session
+// is detached or the subscriber falls behind.
+func (rs *runtimeSession) subscribe() (int, <-chan []byte) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.subSeq++
+	ch := make(chan []byte, 512)
+	rs.subs[rs.subSeq] = ch
+	return rs.subSeq, ch
+}
+
+func (rs *runtimeSession) unsubscribe(id int) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if ch, ok := rs.subs[id]; ok {
+		close(ch)
+		delete(rs.subs, id)
+	}
+}
+
+// writeRaw writes bytes to the pane through the attach client, exactly as a
+// keyboard would.
+func (rs *runtimeSession) writeRaw(d string) bool {
+	rs.mu.Lock()
+	f := rs.ptyFile
+	rs.mu.Unlock()
+	if f == nil {
+		rs.attach()
+		rs.mu.Lock()
+		f = rs.ptyFile
+		rs.mu.Unlock()
+	}
+	if f == nil {
+		if rs.s.MuxName != "" {
+			return rs.tmux().sendLiteral(rs.s.MuxName, d) == nil
+		}
+		return false
+	}
+	_, err := io.WriteString(f, d)
+	return err == nil
+}
+
+// resize sets the pane size. A desktop view's size wins over phones while
+// it is connected, unless the phone forces it.
+func (rs *runtimeSession) resize(cols, rows int, viewport string, claim any, force bool) (int, int) {
+	rs.mu.Lock()
+	now := time.Now()
+	if viewport == "desktop" && claim != nil {
+		rs.desktop[claim] = now
+	}
+	hasDesktop := false
+	for k, at := range rs.desktop {
+		if now.Sub(at) > 10*time.Minute {
+			delete(rs.desktop, k)
+			continue
+		}
+		hasDesktop = true
+	}
+	if viewport != "desktop" && viewport != "" && hasDesktop && !force {
+		c, r := rs.cols, rs.rows
+		rs.mu.Unlock()
+		return c, r
+	}
+	rs.cols, rs.rows = cols, rows
+	f := rs.ptyFile
+	name := rs.s.MuxName
+	rs.mu.Unlock()
+	if f != nil {
+		_ = pty.Setsize(f, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	} else if name != "" {
+		_ = rs.tmux().resize(name, cols, rows)
+	}
+	if name != "" {
+		time.Sleep(30 * time.Millisecond)
+		if p, err := rs.tmux().pane(name); err == nil && p.Cols > 0 {
+			return p.Cols, p.Rows
+		}
+	}
+	return cols, rows
+}
+
+func (rs *runtimeSession) releaseDesktop(claim any) {
+	rs.mu.Lock()
+	delete(rs.desktop, claim)
+	rs.mu.Unlock()
+}
+
+// ---------- input ----------
+
+// shouldApply implements at-most-once delivery for (clientId, seq).
+func (rs *runtimeSession) shouldApply(cid string, seq int64) bool {
+	if cid == "" || seq <= 0 {
+		return true
+	}
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if seq <= rs.seqs[cid] {
+		return false
+	}
+	rs.seqs[cid] = seq
+	if len(rs.seqs) > 256 {
+		for k := range rs.seqs {
+			delete(rs.seqs, k)
+			break
+		}
+	}
+	return true
+}
+
+var plainPromptRe = regexp.MustCompile(`^[^\x00-\x08\x0b-\x1f\x7f]+\r$`)
+
+// input delivers what the API received. A prompt (text ending in one \r) is
+// pasted then submitted with a separate Enter, re-pressed while the text is
+// still on the composer. Other input is written raw.
+func (rs *runtimeSession) input(text string, useMux bool) (bool, error) {
+	rs.mu.Lock()
+	name, pid := rs.s.MuxName, rs.s.PID
+	rs.mu.Unlock()
+	if name == "" || pid == nil {
+		return false, nil
+	}
+	t := rs.tmux()
+	isPrompt := strings.HasSuffix(text, "\r") && strings.Count(text, "\r") == 1 && len(text) > 1
+	multi := strings.Contains(text, "\n")
+	if isPrompt && (plainPromptRe.MatchString(text) || (useMux && multi)) {
+		body := strings.TrimSuffix(text, "\r")
+		body = strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+		if err := t.pasteText(name, body); err != nil {
+			return false, err
+		}
+		time.Sleep(enterDelay(body))
+		if err := t.sendKeys(name, "Enter"); err != nil {
+			return false, err
+		}
+		now := time.Now().UnixMilli()
+		rs.mu.Lock()
+		rs.s.LastSubmitAt = now
+		rs.s.LastPromptAt = now
+		rs.lastPrompt, rs.lastPromptAt = body, time.Now()
+		rs.mu.Unlock()
+		go rs.verifySubmit(body)
+		rs.e.markDirty()
+		return true, nil
+	}
+	if useMux && multi && !strings.HasSuffix(text, "\r") {
+		return t.pasteText(name, strings.ReplaceAll(text, "\r\n", "\n")) == nil, nil
+	}
+	if text == "\r" {
+		return t.sendKeys(name, "Enter") == nil, nil
+	}
+	return rs.writeRaw(text), nil
+}
+
+func enterDelay(body string) time.Duration {
+	d := 60*time.Millisecond + time.Duration(len(body)/400)*20*time.Millisecond
+	if d > 400*time.Millisecond {
+		d = 400 * time.Millisecond
+	}
+	return d
+}
+
+// verifySubmit presses Enter again when the prompt is still sitting on the
+// composer (a CLI busy repainting can take the first Enter as a newline).
+func (rs *runtimeSession) verifySubmit(body string) {
+	probe := lastLine(body)
+	if len([]rune(probe)) > 40 {
+		probe = string([]rune(probe)[:40])
+	}
+	probe = strings.TrimSpace(probe)
+	if probe == "" {
+		return
+	}
+	for i := 0; i < 3; i++ {
+		time.Sleep(700 * time.Millisecond)
+		rs.mu.Lock()
+		name, p := rs.s.MuxName, profileFor(rs.s.Mode)
+		rs.mu.Unlock()
+		text, err := rs.tmux().captureText(name)
+		if err != nil {
+			return
+		}
+		if p != nil && p.WorkingLine != nil && p.WorkingLine.MatchString(text) {
+			return
+		}
+		if !composerHolds(text, probe, p) {
+			return
+		}
+		_ = rs.tmux().sendKeys(name, "Enter")
+	}
+}
+
+func composerHolds(screen, probe string, p *Profile) bool {
+	lines := strings.Split(strings.TrimRight(screen, "\n "), "\n")
+	start := len(lines) - 8
+	if start < 0 {
+		start = 0
+	}
+	for _, l := range lines[start:] {
+		t := strings.TrimSpace(l)
+		if strings.Contains(t, probe) && (strings.HasPrefix(t, "❯") || strings.HasPrefix(t, ">") || strings.HasPrefix(t, "›") || strings.HasPrefix(t, "│")) {
+			return true
+		}
+	}
+	return false
+}
+
+func lastLine(s string) string {
+	s = strings.TrimRight(s, "\n")
+	if i := strings.LastIndex(s, "\n"); i >= 0 {
+		return s[i+1:]
+	}
+	return s
+}
+
+// ---------- launch ----------
+
+// start runs the session's CLI in its pane (POST /interactive and /shell).
+func (rs *runtimeSession) start(asShell bool) error {
+	e := rs.e
+	if !e.Available() {
+		return errors.New("tmux is not installed on this machine")
+	}
+	rs.mu.Lock()
+	s := rs.s
+	if s.Adopted != "" && s.Socket != e.cfg.Socket {
+		t := rs.tmux()
+		if t.hasSession(s.MuxName) {
+			if p, err := t.pane(s.MuxName); err == nil && !p.Dead {
+				rs.mu.Unlock()
+				rs.attach()
+				rs.refreshPID()
+				return nil
+			}
+			_ = t.killSession(s.MuxName)
+		}
+		// An imported session that has ended restarts in Loom's own tmux,
+		// resuming the same conversation.
+		rs.mu.Unlock()
+		rs.detach()
+		rs.mu.Lock()
+		s.Socket, s.MuxName, s.Adopted = e.cfg.Socket, "loom-"+s.ID[:8], ""
+		s.Launch.ResumeID = resumeIDOf(s)
+		if s.Mode == "claude" && s.Launch.ResumeID == s.ID {
+			if claudeTranscript(s.WorkingDir, s.ID) == "" {
+				s.Launch.ResumeID = ""
+			}
+		}
+	}
+	mode := s.Mode
+	if asShell {
+		mode = "shell"
+	}
+	p := profileFor(mode)
+	if p == nil {
+		rs.mu.Unlock()
+		return fmt.Errorf("unknown CLI %q", mode)
+	}
+	t := rs.tmux()
+	if s.MuxName != "" && t.hasSession(s.MuxName) {
+		if pi, err := t.pane(s.MuxName); err == nil && !pi.Dead {
+			rs.mu.Unlock()
+			rs.attach()
+			rs.refreshPID()
+			return nil
+		}
+	}
+	opts := s.Launch
+	opts.SessionID = s.ID
+	if s.Mode == "claude" && !asShell {
+		// Restarting a used Claude session resumes its conversation; a
+		// session id that already has a transcript cannot be reused.
+		cand := s.ClaudeSessionID
+		if cand == "" {
+			cand = s.ID
+		}
+		if opts.ResumeID == "" && claudeTranscript(s.WorkingDir, cand) != "" {
+			opts.ResumeID = cand
+		}
+		if opts.ResumeID == "" && claudeTranscript(s.WorkingDir, s.ID) != "" {
+			opts.ResumeID = s.ID
+		}
+	}
+	if opts.ResumeID == "" && s.Mode != "claude" && s.ResumeSessionID != "" {
+		opts.ResumeID = s.ResumeSessionID
+	}
+	dir, name := s.WorkingDir, s.MuxName
+	rs.mu.Unlock()
+
+	settings := e.Settings()
+	opts.ClaudeMode = settings.ClaudeMode
+	def := func(k string) string { v, _ := settings.Raw[k].(string); return strings.TrimSpace(v) }
+	modelKey := map[string][2]string{
+		"claude": {"claudeModel", "thinkingEffort"}, "codex": {"codexModel", "codexReasoningEffort"}, "antigravity": {"antigravityModel", "antigravityEffort"},
+	}[mode]
+	if opts.Model == "" && modelKey[0] != "" {
+		opts.Model = def(modelKey[0])
+	}
+	if opts.Effort == "" && modelKey[1] != "" {
+		opts.Effort = def(modelKey[1])
+	}
+	switch mode {
+	case "codex":
+		opts.BypassApproval = settings.CodexBypass
+	case "antigravity":
+		opts.BypassApproval = settings.AntigravityBypass
+	}
+	if mode == "claude" {
+		opts.Settings = e.claudeSettingsJSON()
+	}
+	env := map[string]string{
+		"LOOM_SESSION_ID":     s.ID,
+		"LOOM_AGENT":          "1",
+		"LOOM_AGENT_MUX":      name,
+		"LOOM_AGENT_HOOK_URL": e.cfg.HookURL,
+		"LOOM_AGENT_HOOK_KEY": e.HookKeyPath(),
+		"PATH":                extendedPath(),
+		"COLORTERM":           "truecolor",
+		"CODEMAN_SESSION_ID":  "",
+		"CODEMAN_MUX":         "",
+		"DISABLE_AUTOUPDATER": "",
+	}
+	if e.cfg.ExtraEnv != nil {
+		for k, v := range e.cfg.ExtraEnv(s.ID) {
+			env[k] = v
+		}
+	}
+	var command string
+	if mode == "shell" {
+		shell := os.Getenv("SHELL")
+		if shell == "" {
+			shell = "/bin/bash"
+		}
+		command = "exec " + shellQuote(shell) + " -l"
+	} else {
+		bin := lookCLI(p.Binary)
+		if bin == "" {
+			return fmt.Errorf("%s is not installed (%s)", p.Label, p.Install)
+		}
+		argv := p.Argv(bin, opts)
+		command = exports(env) + " && unset CLAUDECODE CODEMAN_SESSION_ID CODEMAN_MUX && exec " + shellJoin(argv)
+	}
+	if mode == "shell" {
+		command = exports(env) + " && unset CODEMAN_SESSION_ID CODEMAN_MUX && " + command
+	}
+	rs.mu.Lock()
+	cols, rows := rs.cols, rs.rows
+	rs.mu.Unlock()
+	if t.hasSession(name) {
+		launch := "cd " + shellQuote(dir) + " && " + command
+		if _, err := t.run(nil, "respawn-pane", "-k", "-t", "="+name+":", "bash", "-c", launch); err != nil {
+			return err
+		}
+	} else if err := t.createSession(name, dir, cols, rows, 100000, env, command); err != nil {
+		return err
+	}
+	rs.mu.Lock()
+	rs.startAt = time.Now()
+	rs.trustOK = false
+	rs.s.Status = "idle"
+	rs.s.IsWorking = false
+	rs.s.LastError = ""
+	rs.s.CLIVersion = versionOf(p)
+	rs.s.CreatedAt = minNonZero(rs.s.CreatedAt, time.Now().UnixMilli())
+	rs.working = false
+	rs.mu.Unlock()
+	rs.detach()
+	rs.attach()
+	rs.refreshPID()
+	e.publishUpdate(rs)
+	e.bus.publish("session:interactive", map[string]any{"id": s.ID})
+	return nil
+}
+
+func minNonZero(a, b int64) int64 {
+	if a == 0 || b < a {
+		return b
+	}
+	return a
+}
+
+func exports(env map[string]string) string {
+	var parts []string
+	for k, v := range env {
+		if v == "" {
+			continue
+		}
+		parts = append(parts, "export "+k+"="+shellQuote(v))
+	}
+	if len(parts) == 0 {
+		return "true"
+	}
+	sortStrings(parts)
+	return strings.Join(parts, " && ")
+}
+
+func (rs *runtimeSession) refreshPID() {
+	rs.mu.Lock()
+	name := rs.s.MuxName
+	rs.mu.Unlock()
+	for i := 0; i < 20; i++ {
+		if p, err := rs.tmux().pane(name); err == nil && p.PID > 0 && !p.Dead {
+			pid := p.PID
+			rs.mu.Lock()
+			rs.s.PID = &pid
+			rs.s.PaneCwd = p.Cwd
+			rs.mu.Unlock()
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// claudeTranscriptPath finds the JSONL of the session's current conversation.
+func claudeProjectsDir() string {
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		return filepath.Join(d, "projects")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude", "projects")
+}

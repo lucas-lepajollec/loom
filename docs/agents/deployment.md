@@ -2,56 +2,56 @@
 
 ## Requirements
 
-- A Codeman server (1.x, `/api/v1`) that the **Loom server** can reach. It can
-  run on the same machine (`http://127.0.0.1:3000`) or another host.
-- The CLIs you want installed and signed in **on the Codeman host**. Loom never
-  installs or logs into them.
+- **tmux** on the machine where Loom runs (Linux or macOS). Windows keeps the
+  external Codeman option only.
+- The CLIs you want, installed and signed in on that machine for the user Loom
+  runs as. Loom never logs into them. Settings → Agents → CLIs installs a
+  missing one with its documented command.
 
-## Connect
+## How it runs
 
-Open **Settings → Agents** (or the Agents page, which shows the same screen
-until Codeman is connected).
+`loom web` starts the engine. Sessions run in a tmux server named after the
+Loom data folder. Under systemd the server is started in its own user scope
+(`systemd-run --user --scope`), so restarting or updating the Loom service
+leaves every session running; Loom re-attaches when it comes back. This needs
+a user manager (`loginctl enable-linger <user>` for a service started at
+boot). Without one, sessions stop with the service.
 
-- **Same machine as Loom:** Loom looks for Codeman the way Codeman's own tools
-  do — its default port, its systemd user service (`codeman-web*.service` and
-  drop-ins, including `--port`, `--https`, `CODEMAN_BASE_URL`), its macOS
-  launchd agent, its data directory `.env` and Loom's environment. When the
-  password is found there, **Connect** is a single click; otherwise Loom asks
-  for it once. This works when Loom runs as the same OS user as Codeman.
-- **Not installed:** the screen shows Codeman's official installer
-  (`curl -fsSL https://getcodeman.com/install | bash`) and a search-again button.
-- **Another machine:** "Codeman runs on another machine?" takes `host:port`,
-  username and password.
+State lives in `<LOOM_HOME>/agent-engine/` (sessions, schedules, settings, the
+hook key). Conversations stay where each CLI writes them.
 
-Every connection is tested before anything is saved; a refused password or a
-non-Codeman service is reported without changing the current setup. An `https`
-Codeman on loopback may use its self-signed certificate; remote `https`
-certificates are verified. "Advanced options" sets the official-interface
-address used by "Open in Codeman" when the browser reaches Codeman at another
-host. **Disconnect** forgets the address and password.
+## Moving from Codeman
 
-The configuration lives in `<LOOM_HOME>/codeman.json`; the password is sealed
-under `<LOOM_HOME>/secrets/providers/`; **Disconnect** removes both.
+An installation connected to Codeman keeps it until you move: Settings →
+Agents → Engine → **Move to Loom's engine**. Loom imports Codeman's sessions
+(running ones keep running, with the same ids), its schedules and defaults.
+Then stop Codeman so its schedules do not run twice:
 
-If Codeman sits behind a reverse proxy with its own hostname, add that host to
-`CODEMAN_ALLOWED_HOSTS` on the Codeman side; Loom connects without an `Origin`
-header, which Codeman accepts.
+```bash
+systemctl --user disable --now codeman-web
+```
+
+tmux keeps the imported panes alive; Codeman's attach clients stop with it.
+From a shell on Loom's machine, the same import is
+`POST /api/v1/import/codeman` on the engine socket
+(`<LOOM_HOME>/agent-engine/engine.sock`), and `<LOOM_HOME>/agents.json`
+(`{"backend":"loom"}`) selects the engine.
+To go back, start Codeman again and choose **Go back to Codeman**.
 
 ## Operate
 
-- Codeman is updated, restarted or stopped independently. Loom shows
-  "unreachable" and reconnects; sessions keep running in tmux.
-- Version and update availability are shown in **Agents → Control**. Codeman's
-  own self-update stays in its interface.
-- Loom's **Settings → Permissions → Agent sessions (Codeman)** can require
-  confirmation for, or deny, launches through Loom. It does not change what
-  Codeman allows its CLIs to do; permission modes are Codeman settings.
+- `tools/check-agent-clis.sh` compares the installed CLIs with the versions
+  this Loom was verified with. Run it after updating a CLI; the engine page
+  shows the same comparison.
+- Settings → Permissions → **Agent sessions** can require confirmation for,
+  or deny, launches. Permission modes of the CLIs themselves are in
+  Settings → Agents → New sessions.
 
 ## Security notes
 
-- The browser never receives the Codeman password; all traffic goes through
-  Loom's authenticated, origin-checked routes.
-- Anyone who can use Loom can drive Codeman sessions through it. Protect Loom
-  with its access password before exposing it to a network.
-- Codeman's defaults apply to its CLIs (for example permission bypass for
-  Claude unless Codeman is set otherwise). Review them in Codeman.
+- The engine listens only on a unix socket readable by Loom's user. The browser
+  reaches it through Loom's authenticated, origin-checked routes.
+- Anyone who can use Loom can drive agent sessions. Protect Loom with its
+  access password before exposing it to a network.
+- The default permission mode for Claude Code is to proceed without asking,
+  as it was with Codeman. Change it in Settings → Agents.

@@ -53,6 +53,10 @@ export const gateway = {
   // Une réponse { ok:false, code } est un résultat de test, pas une panne.
   connect: async body => { const r = await request('/api/codeman/connect', { method: 'POST', timeout: 20000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); let d = {}; try { d = await r.json(); } catch (_) {} if (!r.ok && !d.code) throw new CodemanError(d.error || 'HTTP ' + r.status, 'LOOM', r.status); return d; },
   disconnect: () => loomJSON('/api/codeman/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+  // Moteur de sessions : celui de Loom, ou un serveur Codeman externe.
+  backend: () => loomJSON('/api/agents/backend', { retryAuth: false }),
+  setBackend: body => loomJSON('/api/agents/backend', { method: 'POST', timeout: 120000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  importCodeman: () => loomJSON('/api/agents/import-codeman', { method: 'POST', timeout: 120000, headers: { 'Content-Type': 'application/json' }, body: '{}' }),
 };
 
 // ---------- sessions ----------
@@ -108,6 +112,8 @@ export const api = {
   cronDelete: id => cm.del('/cron/jobs/' + enc(id)),
   updateCheck: () => cm.get('/system/update/check', { timeout: 20000 }),
   status: () => cm.get('/status'),
+  compatibility: () => cm.get('/compatibility'),
+  commands: id => cm.get('/sessions/' + enc(id) + '/commands'),
 };
 
 // ---------- envoi fiable d'un prompt ----------
@@ -127,8 +133,17 @@ const clientId = () => cid;
 // Une ligne par appel : Codeman retire les sauts de ligne, et n'envoie Entrée
 // que si l'entrée se termine par \r.
 export const flattenPrompt = text => String(text || '').replace(/\r?\n+/g, ' ').replace(/\s+$/g, '');
+// Le moteur de Loom colle le texte d'un seul bloc (collage délimité) : les
+// sauts de ligne arrivent tels quels dans le CLI. Un serveur Codeman n'envoie
+// qu'une ligne.
+let multiline = false;
+export const setMultiline = on => { multiline = !!on; };
+export const keepsLines = () => multiline;
+export const promptText = text => multiline
+  ? String(text || '').replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+  : flattenPrompt(text);
 export async function sendPrompt(sessionId, text) {
-  const line = flattenPrompt(text);
+  const line = promptText(text);
   if (!line) return null;
   const r = await api.input(sessionId, { input: line + '\r', useMux: true, clientId: clientId(), seq: nextSeq(sessionId) });
   if (r && r.delivered === false && !r.duplicate) throw new CodemanError('not delivered', 'NOT_DELIVERED', 0);

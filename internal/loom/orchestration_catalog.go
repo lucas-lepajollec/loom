@@ -132,7 +132,7 @@ var catalogObservation struct {
 func buildSubagentCatalog(ctx context.Context) SubagentCatalog {
 	settings := loadOrchestrationSettings()
 	out := SubagentCatalog{Settings: settings, CLIs: []SubagentCLICatalogItem{}}
-	saved := savedCodemanConfig()
+	saved := activeCodemanConfig()
 	if saved == nil || saved.URL == "" {
 		out.Summary = "Codeman not connected"
 		return out

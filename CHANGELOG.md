@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- **Agents run on Loom's own engine.** Claude Code, Codex, Antigravity and the
+  other CLIs start in tmux on Loom's machine, without a Codeman server. The
+  Agents interface is unchanged. Sessions keep running when Loom restarts.
+  Conversations are read from each CLI's own files: Claude Code (with tool
+  calls and their results), Codex (commands, file changes, turn errors) and,
+  new, Antigravity. Typing `/` lists the session's CLI commands and skills.
+  Prompts keep their line breaks. Settings → Agents shows the engine's
+  settings, the installed CLI versions against the verified ones, and imports
+  sessions, schedules and defaults from Codeman. An installation connected to
+  Codeman keeps it until it moves. `tools/check-agent-clis.sh` checks installed
+  CLIs after an update.
+
 ## [0.3.1] - 2026-11-30
 
 > Back up `LOOM_HOME` before updating. Existing Second Brain settings and files are preserved. Paired nodes can be updated from Machines. For a binary rollback, use the saved previous binary and restore data from the pre-update backup if needed.

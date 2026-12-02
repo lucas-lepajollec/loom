@@ -771,3 +771,17 @@ html.touch .cm-term-box{-webkit-text-size-adjust:100%}
   .attention-lane{padding:9px}
   .attention-session{min-height:var(--touch-target)}
 }
+
+/* Menu « / » du composer des agents */
+.pop.cm-slash{position:relative;animation:none;max-height:min(300px,40vh);overflow-y:auto;padding:4px;display:flex;flex-direction:column;gap:1px}
+.cm-slash-h{padding:6px 8px 2px;font-size:11.5px;color:var(--text-4)}
+.cm-slash-i{display:flex;align-items:baseline;gap:12px;width:100%;text-align:left}
+.cm-slash-i.on{background:var(--hover)}
+.cm-slash-n{flex:none;font-size:12.5px;color:var(--text)}
+.cm-slash-n small{color:var(--text-4);font-size:11.5px}
+.cm-slash-d{flex:1;min-width:0;font-size:12.5px;color:var(--text-3)}
+.cm-slash-none{padding:6px 8px;font-size:12.5px;color:var(--text-4)}
+.cm-engine-lead{margin:0 0 8px;font-size:13px}
+.cm-engine-cli{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}
+.cm-engine-acts{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:640px){.cm-slash-i{flex-direction:column;gap:2px}.cm-slash-d{white-space:normal}}

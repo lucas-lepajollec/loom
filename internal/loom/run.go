@@ -17,6 +17,13 @@ var Version = "0.3.1"
 // Main est le vrai main() du binaire (cmd/loom ne fait que l'appeler).
 func Main() {
 	// Privileged updater never loads local dotenv, user data or harness state.
+	// Hook events from agent panes: forwarded before any other start-up work,
+	// since a CLI waits for each one.
+	if len(os.Args) > 1 && os.Args[1] == "agent-hook" {
+		cmdAgentHook(os.Args[2:])
+		return
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "system-update" {
 		mustExit(cmdSystemUpdate(os.Args[2:]))
 		return

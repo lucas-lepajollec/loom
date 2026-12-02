@@ -1,4 +1,8 @@
-# Codeman audit
+# Codeman audit (historical)
+
+> This audit describes the integration with an external Codeman server, which
+> Loom kept as an option. Loom now runs sessions with its own engine: see
+> [the engine](engine.md).
 
 This audit records what Loom's Agents module relies on. It was written against
 Codeman **1.43.0** (git install, commit `3907728`), read from its source,

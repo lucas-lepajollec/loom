@@ -73,15 +73,17 @@ function ServerCard({ counts, update, phone }) {
     } catch (e) { toast(e.message, 'err'); } finally { setUpdating(false); }
   };
   const link = officialLink('');
+  const native = conn.backend === 'loom';
   const version = conn.version || update?.currentVersion || '';
   const host = conn.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const status = live ? t('agents.admin.connected', { host }) : [host, t('agents.conn.connecting')].filter(Boolean).join(' · ');
+  const status = native ? (live ? t('agents.admin.engine_live') : t('agents.conn.connecting'))
+    : live ? t('agents.admin.connected', { host }) : [host, t('agents.conn.connecting')].filter(Boolean).join(' · ');
   const updateStatus = update?.updateAvailable ? t('agents.admin.available', { v: update.latestVersion })
     : update?.updateAvailable === false && !update.error && update.latestVersion ? t('agents.admin.current') : '';
   const updateLabel = submitted ? t('agents.admin.update_started') : t('agents.admin.update');
   return html`<section class="cm-server">
     <i class=${cls('dot', live ? 'green' : 'amber')}></i>
-    <div class="cm-server-info"><b>${t('agents.admin.server', { v: version })}</b>
+    <div class="cm-server-info"><b>${native ? t('agents.admin.engine') : t('agents.admin.server', { v: version })}</b>
       <small>${[status, ...counts].join(' · ')}</small>
       ${phone && updateStatus && html`<small>${updateStatus}</small>`}</div>
     <div class="cm-server-actions">
@@ -95,8 +97,10 @@ function ServerCard({ counts, update, phone }) {
       ...(!phone ? [{ label: t('agents.nav.grid'), icon: 'grid', run: () => go('agents', 'grid') }] : []),
       ...(phone && link ? [{ label: t('agents.official'), icon: 'link', href: link, target: 'codeman', rel: 'noopener' }] : []),
       ...(phone && canUpdate ? [{ label: updateLabel, icon: 'download', disabled: updating || submitted, run: apply }] : []),
-      { label: t('agents.setup.change'), icon: 'plug', run: () => setChange(true) },
-      { label: t('agents.setup.disconnect'), danger: true, run: disconnectServer },
+      ...(native ? [{ label: t('agents.engine.title'), icon: 'settings', run: () => go('agents', 'settings') }] : [
+        { label: t('agents.setup.change'), icon: 'plug', run: () => setChange(true) },
+        { label: t('agents.setup.disconnect'), danger: true, run: disconnectServer },
+      ]),
     ]} />`}
     ${change && html`<${Modal} title=${t('agents.setup.change')} onClose=${() => setChange(false)}>
       <${ServerSetup} initial=${conn} onDone=${() => setChange(false)} />
@@ -106,7 +110,7 @@ function ServerCard({ counts, update, phone }) {
 
 function HarnessTable({ list, loaded, phone }) {
   const clis = useStore(agents, s => s.clis);
-  const manage = useStore(agents, s => s.settings.cliManagementEnabled === true && (!s.conn.multi_user || s.conn.role !== 'user'));
+  const manage = useStore(agents, s => s.conn.backend === 'loom' || (s.settings.cliManagementEnabled === true && (!s.conn.multi_user || s.conn.role !== 'user')));
   const harnesses = clis.filter(c => c.kind !== 'shell');
   const counts = new Map();
   for (const { s, state } of list) {

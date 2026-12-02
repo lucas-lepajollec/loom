@@ -179,7 +179,9 @@ func machineRoles() map[string]string {
 	if v := strings.TrimSpace(getStr(bkState, "voice_machine")); v != "" {
 		roles["voice"] = v
 	}
-	if c := loadCodemanConfig().URL; c != "" {
+	if nativeAgents() {
+		roles["codeman"] = "local"
+	} else if c := loadCodemanConfig().URL; c != "" {
 		roles["codeman"] = machineForURL(c)
 	}
 	return roles
