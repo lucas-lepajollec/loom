@@ -256,8 +256,11 @@ func optionsHeading(frame string) string {
 		if !startsOption(strings.Trim(line, "│┃ ")) || !strings.Contains(line, "1.") {
 			continue
 		}
-		for j := i - 1; j >= 0 && j >= i-3; j-- {
-			if l := strings.TrimSpace(strings.Trim(lines[j], "│┃ ─")); l != "" {
+		// The nearest short line above the list, skipping an explanatory
+		// sentence ("Your pick is the default for new sessions.").
+		for j := i - 1; j >= 0 && j >= i-4; j-- {
+			l := strings.TrimSpace(strings.Trim(lines[j], "│┃ ─"))
+			if l != "" && len([]rune(l)) <= 60 && !strings.HasSuffix(l, ".") {
 				return clip(l, 160)
 			}
 		}

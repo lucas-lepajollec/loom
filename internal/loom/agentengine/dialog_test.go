@@ -79,3 +79,41 @@ func TestOptionsHeading(t *testing.T) {
 		t.Fatalf("heading %q", got)
 	}
 }
+
+const claudeModelFrame = `❯ /model
+────────────────────────────────────────
+  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+    1.  Default (recommended)  Opus 5.5 · Best for everyday, complex tasks
+  ❯ 2.  Opus 5.5 ✔             For complex work and everyday tasks
+    3.  Sonnet 5.5             Most efficient for simpler tasks
+    4.  Fable 5.2              For your toughest challenges
+    5.  Haiku 5.5              Fastest for quick answers
+    ▸   More models
+  ◐ Medium effort (default) ←/→ to adjust
+  s to use this session only · Enter to save · Esc to cancel`
+
+func TestClaudePicker(t *testing.T) {
+	p := profileFor("claude")
+	found := false
+	for _, re := range p.Dialogs {
+		found = found || re.MatchString(claudeModelFrame)
+	}
+	if !found {
+		t.Fatal("claude /model picker not detected")
+	}
+	opts := parseDialogOptions(claudeModelFrame)
+	if len(opts) != 5 || opts[0].Label != "Default (recommended)" || opts[0].Hint != "Opus 5.5 · Best for everyday, complex tasks" || opts[1].Label != "Opus 5.5 ✔" {
+		t.Fatalf("claude options %+v", opts)
+	}
+	if got := optionsHeading(claudeModelFrame); got != "Select model" {
+		t.Fatalf("heading %q", got)
+	}
+	// A numbered list in an answer is not a dialog.
+	answer := "Steps:\n1. Build\n2. Test\n3. Ship\n\n❯ \n? for shortcuts"
+	for _, re := range p.Dialogs {
+		if re.MatchString(answer) {
+			t.Fatal("answer list taken for a dialog")
+		}
+	}
+}

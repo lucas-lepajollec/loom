@@ -76,6 +76,8 @@ var profiles = []*Profile{
 		Dialogs: []*regexp.Regexp{
 			regexp.MustCompile(`Do you want to (?:proceed|make this edit|create|allow)[^\n]*\?`),
 			regexp.MustCompile(`(?i)trust (?:the files in )?this folder`),
+			// Pickers opened by a / command: /model, /permissions, /config…
+			regexp.MustCompile(`(?m)^\s*(?:❯\s*)?1\.\s+\S.*\n(?:.*\n){0,12}?.*(?:Enter to (?:confirm|save|select|continue)|Esc to (?:cancel|exit|go back))`),
 		},
 		PageKeys: true,
 		Trust:    regexp.MustCompile(`(?i)trust this folder|Do you trust the files`), TrustYes: "Yes",
