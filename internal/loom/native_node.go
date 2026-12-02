@@ -98,8 +98,7 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 		nativeError(w, 409, e.Error())
 		return
 	}
-	base, _, e := cleanNodeURL(access.URL)
-	if e != nil {
+	if _, _, e := cleanNodeURL(access.URL); e != nil {
 		nativeError(w, 502, "invalid node address")
 		return
 	}
@@ -125,10 +124,9 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 	client := nodeControlClient(access.node)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	call := func(reqMethod string, metadata bool, b []byte) (*http.Response, error) {
-		// The paired record exclusively selects the HTTP authority and path.
-		// Session identity and journal cursor travel in headers so no request
-		// input modifies the outbound URL.
-		req, e := http.NewRequestWithContext(r.Context(), reqMethod, base+nodeAgentsPath, bytes.NewReader(b))
+		// The paired record exclusively selects the HTTP authority and path
+		// through nodeControlRequest (local-network IP + fixed endpoint).
+		req, e := nodeControlRequest(r.Context(), reqMethod, access.URL, nodeAgentsPath, bytes.NewReader(b))
 		if e != nil {
 			return nil, e
 		}
