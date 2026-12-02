@@ -130,7 +130,11 @@ func (e *Engine) Handler() http.Handler {
 		out := map[string]any{"text": text, "timestamp": ts, "hasContext": len(blocks) > 0}
 		switch ctx {
 		case "full":
-			out["messages"] = blocks
+			if r.URL.Query().Get("detail") == "all" {
+				out["messages"] = blocks
+			} else {
+				out["messages"] = compactBlocks(blocks, 40)
+			}
 		case "turn":
 			out["messages"] = lastTurn(blocks)
 		}

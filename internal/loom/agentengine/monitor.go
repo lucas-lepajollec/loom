@@ -117,11 +117,11 @@ func (rs *runtimeSession) observe(n int) {
 	if p == nil || p.Kind == "shell" {
 		return
 	}
+	if p.Trust != nil && rs.autoTrust(p, ps.text) {
+		return
+	}
 	rs.detectWork(p, ps.text)
 	rs.detectDialog(p, ps.text)
-	if mode == "claude" {
-		rs.autoTrust(ps.text)
-	}
 	if n%3 == 0 {
 		rs.e.trackConversation(rs)
 	}
@@ -284,44 +284,48 @@ func parseDialogOptions(frame string) []ApprovalOption {
 	return last
 }
 
-// autoTrust confirms Claude's workspace-trust dialog for a folder the user
-// chose to open, during the first minute and a half after launch.
-func (rs *runtimeSession) autoTrust(text string) {
+// autoTrust accepts a CLI's workspace-trust dialog for the folder the user
+// chose to open the session in, during the first minute and a half after
+// launch. Everything else on screen is left to the user.
+func (rs *runtimeSession) autoTrust(p *Profile, text string) bool {
 	rs.mu.Lock()
 	recent := time.Since(rs.startAt) < 90*time.Second
 	done := rs.trustOK
 	name := rs.s.MuxName
 	rs.mu.Unlock()
-	if !recent || done {
-		return
-	}
-	tail := bottom(text, 20)
-	if !strings.Contains(tail, "trust this folder") && !strings.Contains(tail, "Do you trust the files") {
-		return
+	if !recent || done || !p.Trust.MatchString(bottom(text, 30)) {
+		return false
 	}
 	t := rs.tmux()
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 5; i++ {
 		frame, err := t.captureText(name)
 		if err != nil {
-			return
+			return true
 		}
-		sel := selectedLine(frame)
-		if strings.Contains(sel, "Yes") {
+		if !p.Trust.MatchString(bottom(frame, 30)) {
+			return true
+		}
+		if sel := selectedLine(frame); strings.Contains(sel, p.TrustYes) {
 			_ = t.sendKeys(name, "Enter")
 			rs.mu.Lock()
 			rs.trustOK = true
 			rs.mu.Unlock()
-			return
+			rs.e.approval.clearScreen(rs.s.ID)
+			return true
 		}
 		_ = t.sendKeys(name, "Down")
 		time.Sleep(150 * time.Millisecond)
 	}
+	return true
 }
 
 func selectedLine(frame string) string {
 	for _, l := range strings.Split(frame, "\n") {
-		if strings.Contains(l, "❯") {
-			return l
+		t := strings.TrimSpace(strings.Trim(l, "│┃ "))
+		if strings.HasPrefix(t, "❯") || strings.HasPrefix(t, "›") || strings.HasPrefix(t, "▶") || strings.HasPrefix(t, "> ") {
+			if len(t) > 3 {
+				return t
+			}
 		}
 	}
 	return ""

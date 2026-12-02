@@ -53,13 +53,19 @@ export function cliOf(mode) {
 export const CAPS = {
   claude: { approvals: 'answer', stop: true, transcript: 'jsonl' },
   codex: { approvals: 'terminal', stop: false, transcript: 'rollout' },
+  antigravity: { approvals: 'terminal', stop: false, transcript: 'db' },
   deepseek: { approvals: 'terminal', stop: true, transcript: 'jsonl' },
 };
 export const capsOf = mode => CAPS[mode] || (mode === 'shell' ? { approvals: 'none', stop: false, transcript: 'none' } : { approvals: 'terminal', stop: false, transcript: 'screen' });
 
-// Vue conversation : seulement pour les CLI dont Codeman lit une vraie
-// transcription (Claude, Codex…). Les autres ne montrent que leur terminal.
-export const hasConversation = mode => ['jsonl', 'rollout'].includes(capsOf(mode).transcript);
+// Vue conversation : pour les CLI dont le moteur lit une vraie transcription
+// (Claude, Codex, Antigravity). Le registre servi par le moteur le dit ; les
+// autres CLI ne montrent que leur terminal.
+export const hasConversation = mode => {
+  const cli = agents.get().clis.find(c => c.id === mode);
+  if (cli && typeof cli.conversation === 'boolean') return cli.conversation;
+  return ['jsonl', 'rollout'].includes(capsOf(mode).transcript);
+};
 
 export function approvalsFor(id, st = agents.get()) {
   return [...st.approvals, ...st.policy].filter(a => a.sessionId === id);

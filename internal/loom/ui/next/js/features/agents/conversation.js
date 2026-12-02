@@ -238,7 +238,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
     const mine = ++seq.current;
     // L'historique d'édition peut être long à relire : il n'attend pas le fil,
     // et n'est pas lancé en double.
-    if (session.mode === 'claude' && (force || !editsInflight.current)) {
+    if (EDIT_MODES.has(session.mode) && (force || !editsInflight.current)) {
       if (editsInflight.current) editsInflight.current.abort();
       const eac = new AbortController();
       editsInflight.current = eac;
@@ -301,7 +301,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
     if (!live) { setTools(prev => prev.length ? [] : prev); return; }
     let n = 0, alive = true, toolsBusy = false;
     const pollTools = () => {
-      if (session.mode !== 'claude' || toolsBusy) return;
+      if (!TOOL_MODES.has(session.mode) || toolsBusy) return;
       toolsBusy = true;
       api.activeTools(id).then(r => {
         if (!alive) return;
@@ -386,4 +386,8 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
   </div>`;
 }
 const EMPTY_TOOLS = [];
+// Modifications de fichiers et outils en cours que le moteur lit dans la
+// transcription de ces CLI.
+const EDIT_MODES = new Set(['claude', 'codex']);
+const TOOL_MODES = new Set(['claude', 'codex', 'antigravity']);
 

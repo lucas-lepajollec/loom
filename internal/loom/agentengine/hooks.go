@@ -227,6 +227,13 @@ func toolSummary(tool string, raw json.RawMessage) string {
 			if v, ok := in[k].(string); ok && strings.TrimSpace(v) != "" {
 				return v
 			}
+			for kk, vv := range in {
+				if strings.EqualFold(kk, k) {
+					if v, ok := vv.(string); ok && strings.TrimSpace(v) != "" {
+						return v
+					}
+				}
+			}
 		}
 		return ""
 	}
@@ -235,7 +242,7 @@ func toolSummary(tool string, raw json.RawMessage) string {
 	case "Bash", "shell", "run_command", "exec_command":
 		s = pick("command", "cmd", "CommandLine")
 	case "Edit", "Write", "MultiEdit", "Read", "NotebookEdit":
-		s = pick("file_path", "notebook_path", "path")
+		s = pick("file_path", "notebook_path", "path", "AbsolutePath", "TargetFile")
 	case "WebFetch":
 		s = pick("url")
 	case "WebSearch":

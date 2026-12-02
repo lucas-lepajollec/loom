@@ -41,6 +41,10 @@ type Profile struct {
 	Dialogs []*regexp.Regexp
 	// PageKeys: wheel is turned into PageUp/PageDown (full-screen transcript).
 	PageKeys bool
+	// Trust is the workspace-trust dialog shown on first launch in a folder;
+	// TrustYes is the text of the option that accepts it.
+	Trust    *regexp.Regexp
+	TrustYes string
 }
 
 // LaunchOptions are the per-session values a profile renders into argv.
@@ -71,6 +75,7 @@ var profiles = []*Profile{
 			regexp.MustCompile(`(?i)trust (?:the files in )?this folder`),
 		},
 		PageKeys: true,
+		Trust:    regexp.MustCompile(`(?i)trust this folder|Do you trust the files`), TrustYes: "Yes",
 	},
 	{
 		ID: "codex", Label: "Codex", ShortBadge: "CX", Kind: "agent", Binary: "codex",
@@ -81,11 +86,12 @@ var profiles = []*Profile{
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "codexConfig",
 		Efforts: []string{"low", "medium", "high", "xhigh"},
 		Dialogs: []*regexp.Regexp{
-			regexp.MustCompile(`(?m)^\s*› 1\. Yes, proceed`),
+			regexp.MustCompile(`(?m)^\s*› 1\. \S.*\n(?:.*\n){0,6}?.*(?:enter (?:to )?(?:select|confirm|continue)|esc (?:to )?(?:cancel|back|skip))`),
 			regexp.MustCompile(`Would you like to (?:run|make|allow)[^\n]*\?`),
-			regexp.MustCompile(`(?i)Do you trust the contents of this directory`),
+			regexp.MustCompile(`(?i)Do you trust the contents of this directory|Trust this folder\?`),
 			regexp.MustCompile(`(?i)allow .* to (?:run|access)`),
 		},
+		Trust: regexp.MustCompile(`(?i)Trust this folder\?|Do you trust the contents of this directory`), TrustYes: "Trust",
 	},
 	{
 		ID: "antigravity", Label: "Antigravity", ShortBadge: "AG", Kind: "agent", Binary: "agy",
@@ -100,6 +106,7 @@ var profiles = []*Profile{
 			regexp.MustCompile(`(?i)Run this command\?|Allow access to this URL\?|Allow calling this tool\?|Allow (?:editing|writing)`),
 			regexp.MustCompile(`(?i)Do you trust (?:the files in )?this (?:folder|workspace)`),
 		},
+		Trust: regexp.MustCompile(`(?i)Do you trust (?:the files in )?this (?:folder|workspace)|Trust this (?:folder|workspace)`), TrustYes: "Yes",
 	},
 	{
 		ID: "opencode", Label: "OpenCode", ShortBadge: "OC", Kind: "agent", Binary: "opencode",
@@ -194,6 +201,8 @@ func (p *Profile) Argv(bin string, o LaunchOptions) []string {
 		if codexNoDaemon(bin) {
 			argv = append(argv, "--no-daemon")
 		}
+		// Updates are Loom's maintenance task, not a dialog blocking a pane.
+		argv = append(argv, "--config", "check_for_update_on_startup=false")
 		if o.BypassApproval {
 			argv = append(argv, "--dangerously-bypass-approvals-and-sandbox")
 		}

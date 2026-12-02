@@ -423,9 +423,29 @@ func (p *codexParser) line(l []byte) {
 			}
 		case "task_started":
 			p.done = false
-		case "task_complete":
+		case "task_complete", "turn_aborted":
 			p.done = true
 			p.meta.Complete = time.Now().UnixMilli()
+			var tc struct {
+				Error *struct {
+					Message string `json:"message"`
+				} `json:"error"`
+				Reason string `json:"reason"`
+			}
+			_ = json.Unmarshal(e.Payload, &tc)
+			msg := ""
+			if tc.Error != nil {
+				msg = tc.Error.Message
+			} else if pl.Type == "turn_aborted" && tc.Reason != "" && tc.Reason != "interrupted" {
+				msg = "Turn aborted: " + tc.Reason
+			}
+			if msg = strings.TrimSpace(msg); msg != "" {
+				b := Block{Kind: "response", Label: "Error", Role: "assistant", Text: "⚠️ " + msg, Timestamp: ts, Phase: "error"}
+				b.Turn = p.mTurn
+				p.modern = append(p.modern, b)
+				b.Turn = p.lTurn
+				p.legacy = append(p.legacy, b)
+			}
 		case "user_message":
 			if t := strings.TrimSpace(codexText(pl.Message)); t != "" && !codexInjected.MatchString(t) {
 				p.lTurn++
@@ -550,4 +570,32 @@ func lastAnswer(blocks []Block) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+// compactBlocks is the form served to the interface: tool details are kept
+// for the newest turns only (older turns keep their one-line steps), so a
+// conversation of thousands of tool calls stays light to poll.
+func compactBlocks(blocks []Block, detailTurns int) []Block {
+	lastTurn := 0
+	for _, b := range blocks {
+		if b.Turn > lastTurn {
+			lastTurn = b.Turn
+		}
+	}
+	out := make([]Block, 0, len(blocks))
+	for _, b := range blocks {
+		if b.Tool != nil {
+			// Older turns keep their prompt and answers; their steps are
+			// served on demand (?detail=all), as before.
+			if b.Turn <= lastTurn-detailTurns {
+				continue
+			}
+			t := *b.Tool
+			t.Input, t.Output = clip(t.Input, 1500), clip(t.Output, 1500)
+			b.Tool = &t
+			b.Text = clip(b.Text, 240)
+		}
+		out = append(out, b)
+	}
+	return out
 }
