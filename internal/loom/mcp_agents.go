@@ -130,7 +130,7 @@ func agentsState() string {
 func agentsStatus() string {
 	switch agentsState() {
 	case "codeman_not_connected":
-		return "Loom sessions use the loom_subagent_* tools. Discover installed CLIs with loom_subagent_catalog."
+		return "unavailable: Codeman is not connected in Loom (Settings › Agents)"
 	case "codeman_cli_missing":
 		return "unavailable: the codeman command is not installed on the machine serving Loom"
 	}

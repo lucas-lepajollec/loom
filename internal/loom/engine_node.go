@@ -297,7 +297,7 @@ func nodeControlRequest(ctx context.Context, method, rawURL, endpoint string, bo
 		fixedPath = "/api/config"
 	case "/api/engine/execution-config":
 		fixedPath = "/api/engine/execution-config"
-	case nodeDeployPath, nodeLinkEnginePath, nodeDeployDirPath, "/api/node/folders", nodeAgentsPath:
+	case nodeDeployPath, nodeLinkEnginePath, nodeDeployDirPath, "/api/node/folders":
 		fixedPath = endpoint
 	default:
 		return nil, errors.New("unsupported node control endpoint")

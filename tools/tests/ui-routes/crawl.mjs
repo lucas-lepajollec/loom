@@ -193,8 +193,7 @@ try {
     });
     await page.route('**/api/**', async route => {
       const u = new URL(route.request().url());
-      const runtimeRead = route.request().method() === 'GET' && ['/api/agents/native', '/api/agents/schedule'].includes(u.pathname);
-      if (!runtimeRead && /^\/api\/(agents|harness|harness-history|runtimes)(\/|$)|^\/api\/(brain\/agents|skills\/targets|usage\/native)(\/|$)/.test(u.pathname)) {
+      if (/^\/api\/(agents|harness|harness-history|runtimes)(\/|$)|^\/api\/(brain\/agents|skills\/targets|usage\/native)(\/|$)/.test(u.pathname)) {
         failures.push(`Removed integration requested by #/${r}: ${u.pathname}`);
         return route.abort();
       }
@@ -540,8 +539,6 @@ try {
         await page.locator('.phone-tabs a[href="#/sessions"][aria-current=page]').waitFor();
       }
       if (scenario === 'phone-layout' && r === 'agents/settings') {
-        await page.locator('.native-settings summary').filter({hasText:dictionary['native.compatibility']}).click();
-        await page.locator('a[href="#/agents/settings/legacy"]').click();
         await page.locator('.cm-cfg-body .set-group').first().waitFor();
         const summaries = page.locator('.cm-cfg-body .set-fold > summary');
         if (await summaries.count()) {
@@ -574,8 +571,6 @@ try {
         await page.getByRole('button', { name: dictionary['side.new_session'], exact: true }).click();
         const newSession = page.locator('.phone-new-session');
         await newSession.getByRole('tab', { name: dictionary['side.type_agent'], exact: true }).click();
-        await newSession.locator('.cm-cli-grid').waitFor();
-        await newSession.getByRole('button',{name:dictionary['native.legacy_new'],exact:true}).click();
         await newSession.locator('.cm-cli-grid').waitFor();
         await newSession.getByRole('textbox', { name: dictionary['mobile.first_message'] }).waitFor();
         await newSession.getByRole('button', { name: dictionary['mobile.session_folder'], exact: true }).click();

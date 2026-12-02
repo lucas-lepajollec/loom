@@ -6,10 +6,7 @@ import { html, useState, useEffect, useRef, useStore, cls } from '../../core/lib
 import { Icon } from '../../ui/icons.js';
 import { Switch, Empty, Seg, OverflowMenu } from '../../ui/controls.js';
 import { Modal, confirm, toast } from '../../ui/dialog.js';
-import { api as legacy } from './client.js';
-import { nativeSchedule } from './native-schedule.js';
-import { get } from '../../core/api.js';
-import { visibleRefresh } from '../../core/poll.js';
+import { api } from './client.js';
 import { agents, cliOf, onDomain, projectOf, upsertSession } from './store.js';
 import { openSession } from './nav.js';
 import { CliMark } from './new-session.js';
@@ -55,7 +52,7 @@ const confirmJobDelete = job => confirm(t('agents.cron.delete'), t('agents.cron.
   { ok: t('agents.cron.delete'), danger: true });
 
 
-function JobForm({ job, onClose, onSaved, onDelete, phone, api=legacy, profiles }) {
+function JobForm({ job, onClose, onSaved, onDelete, phone }) {
   const registry = useStore(agents, s => s.clis);
   const sessions = useStore(agents, s => s.sessions);
   const unified = useStore(agents, s => s.unified);
@@ -64,7 +61,7 @@ function JobForm({ job, onClose, onSaved, onDelete, phone, api=legacy, profiles 
   // Codeman's admin registry can be unavailable to regular users. Their
   // existing sessions and configured default still identify known modes.
   const modes = [defaults.runMode, ...Object.values(sessions).map(s => s.mode), job?.agentType].filter(Boolean);
-  const clis = profiles || (registry.length ? registry.filter(c => c.enabled !== false && c.installed !== false) : [...new Set(modes)].map(cliOf));
+  const clis = registry.length ? registry.filter(c => c.enabled !== false && c.installed !== false) : [...new Set(modes)].map(cliOf);
   const defaultCli = clis.find(c => c.id === defaults.runMode) || clis.find(c => c.id === 'claude') || clis[0];
   const [v, setV] = useState(() => ({
     name: '', agentType: defaultCli?.id || '', workingDir: defaults.defaultWorkingDir || unified.find(r => r.workingDir && !r.remote)?.workingDir || '', promptMode: 'inline_text', promptText: '', promptFilePath: '',
@@ -107,7 +104,7 @@ function JobForm({ job, onClose, onSaved, onDelete, phone, api=legacy, profiles 
       }
     };
     load();
-    const off = api===nativeSchedule ? visibleRefresh(load,5000) : onDomain('cron', load);
+    const off = onDomain('cron', load);
     return () => { active = false; off(); };
   }, [job?.id, historyOpen]);
 
@@ -211,7 +208,7 @@ function JobForm({ job, onClose, onSaved, onDelete, phone, api=legacy, profiles 
     </form>
     ${job && html`<details class="cm-job-history" onToggle=${e => setHistoryOpen(e.currentTarget.open)}><summary>${t('agents.cc.runs')}</summary>
       ${runsError && html`<p role="alert" class="msg-err">${runsError}</p>`}
-      ${runs ? html`<${Runs} api=${api} runs=${runs} />` : !runsError && html`<span class="spinner"></span>`}</details>`}`;
+      ${runs ? html`<${Runs} runs=${runs} />` : !runsError && html`<span class="spinner"></span>`}</details>`}`;
   if (phone) return html`<${Modal} title=${job ? job.name : title} onClose=${() => { if (!busy) onClose(); }}
     class="cm-job-sheet" foot=${actions} focusField=${false}>
     <div class="cm-job-editor">${bodyForm}</div>
@@ -219,12 +216,11 @@ function JobForm({ job, onClose, onSaved, onDelete, phone, api=legacy, profiles 
   return html`<aside class="cm-job-editor" aria-label=${title}>${bodyForm}</aside>`;
 }
 
-function Runs({ jobs, runs, api=legacy }) {
+function Runs({ jobs, runs }) {
   const [opening, setOpening] = useState('');
   const recent = [...runs].sort((a, b) => b.startedAt - a.startedAt).slice(0, 8);
   const open = async (e, id) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    if (api===nativeSchedule) return;
     e.preventDefault();
     if (opening) return;
     if (!agents.get().sessions[id]) {
@@ -247,7 +243,7 @@ function Runs({ jobs, runs, api=legacy }) {
       </span>
       ${run.errorMessage && html`<small class="cm-run-err">${run.errorMessage}</small>`}
     </div>
-    ${run.sessionId && html`<a class="btn sm" href=${(api===nativeSchedule?'#/agents/native/':'#/agents/s/') + encodeURIComponent(run.sessionId)} onClick=${e => open(e, run.sessionId)}>${t('agents.cc.open')}</a>`}
+    ${run.sessionId && html`<a class="btn sm" href=${'#/agents/s/' + encodeURIComponent(run.sessionId)} onClick=${e => open(e, run.sessionId)}>${t('agents.cc.open')}</a>`}
   </li>`)}</ul>`;
 }
 
@@ -255,7 +251,7 @@ function Runs({ jobs, runs, api=legacy }) {
 // « Appliquer » crée la tâche Codeman ou la réaligne sur son fichier.
 const TASK_STATE = { synced: 'agents.tasks.synced', changed: 'agents.tasks.changed', new: 'agents.tasks.new', invalid: 'agents.tasks.invalid', orphan: 'agents.tasks.orphan' };
 
-function FolderTasks({ jobs, onApplied, api=legacy }) {
+function FolderTasks({ jobs, onApplied }) {
   const [folder, setFolder] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { loadCapabilities().then(setFolder); }, []);
@@ -296,7 +292,7 @@ function FolderTasks({ jobs, onApplied, api=legacy }) {
   </details>`;
 }
 
-function JobRow({ job, selected, busy, onEdit, onEnable, onRun, onDelete, onCopy }) {
+function JobRow({ job, selected, busy, onEdit, onEnable, onRun, onDelete }) {
   const next = job.enabled && job.nextRunAt ? t('agents.cron.next', { at: fmt(job.nextRunAt) })
     : job.completedOnce ? t('agents.cron.completed') : job.enabled ? t('agents.cc.no_next') : t('agents.cron.disabled');
   const lastFailed = job.lastStatus === 'failed';
@@ -313,27 +309,14 @@ function JobRow({ job, selected, busy, onEdit, onEnable, onRun, onDelete, onCopy
       <button type="button" class="btn sm" disabled=${busy} onClick=${onEdit}>${t('agents.cron.edit')}</button>
       <button type="button" class="btn sm" disabled=${busy} onClick=${onRun}>${t('agents.cron.run_now')}</button>
       <${OverflowMenu} label=${t('models.row.actions', { name: job.name })} disabled=${busy}
-        items=${[...(onCopy?[{label:t('native.job_copy'),run:onCopy}]:[]),{ label: t('agents.cron.delete'), danger: true, run: onDelete }]} />
+        items=${[{ label: t('agents.cron.delete'), danger: true, run: onDelete }]} />
     </div>
   </li>`;
 }
 
 const NEW_JOB = Symbol('new job');
 
-export function CronPage({phone,connected}) {
-  const [source,setSource]=useState(connected?'codeman':'native');
-  const native=!connected||source==='native';
-  return html`<div class="cm-scroll"><div class="native-controls">${connected && html`<${Seg} label=${t('native.scheduler')} value=${source} onChange=${setSource} options=${[{value:'native',label:'Loom'},{value:'codeman',label:'Codeman'}]} />`}</div>
-    <${ScheduleView} key=${native?'native':'codeman'} phone=${phone} api=${native?nativeSchedule:legacy} /></div>`;
-}
-
-function ScheduleView({ phone,api }) {
-  const [profiles,setProfiles]=useState(null);
-  useEffect(()=>{
-    if(api!==nativeSchedule)return;
-    let active=true;get('/api/agents/native').then(r=>{if(active)setProfiles(r.profiles.filter(p=>p.available&&(p.conversation||p.id==='shell')).map(p=>({id:p.id,label:p.id})));}).catch(()=>{});
-    return ()=>{active=false;};
-  },[api]);
+export function CronPage({ phone }) {
   const live = useStore(agents, s => s.live);
   const [jobs, setJobs] = useState(null);
   const [runs, setRuns] = useState(null);
@@ -358,7 +341,7 @@ function ScheduleView({ phone,api }) {
   };
   useEffect(() => {
     load();
-    const off = api===nativeSchedule ? visibleRefresh(load,5000) : onDomain('cron', load);
+    const off = onDomain('cron', load);
     return () => { revision.current++; off(); };
   }, [live]);
   useEffect(() => {
@@ -409,7 +392,7 @@ function ScheduleView({ phone,api }) {
   const visibleJobs = (jobs || []).filter(j => (filter === 'all' || (filter === 'enabled') === !!j.enabled)
     && (!needle || [j.name, j.workingDir, cliOf(j.agentType).label].join(' ').toLowerCase().includes(needle)))
     .sort((a, b) => (a.enabled && a.nextRunAt || Infinity) - (b.enabled && b.nextRunAt || Infinity) || a.name.localeCompare(b.name, locale()));
-  const jobForm = editing && html`<${JobForm} api=${api} profiles=${profiles} key=${job?.id || 'new'} job=${job} phone=${phone}
+  const jobForm = editing && html`<${JobForm} key=${job?.id || 'new'} job=${job} phone=${phone}
     onClose=${() => setSelection(null)} onDelete=${id => { deleted(id); load(); }} onSaved=${saved} />`;
   const Heading = phone ? 'h2' : 'h1';
   return html`<div class="cm-scroll"><div class=${cls('cm-cron', editing && !phone && 'editing')}>
@@ -428,16 +411,16 @@ function ScheduleView({ phone,api }) {
       ${jobs === null ? !jobsError && html`<div class="skeleton cm-admin-loading"></div>`
         : !jobs.length ? html`<${Empty} icon="history" title=${t('agents.cron.empty')} />`
         : !visibleJobs.length ? html`<p class="cm-admin-empty">${t('agents.cron.no_match')}</p>`
-        : html`<ul class="cm-jobs cm-job-list">${visibleJobs.map(j => html`<${JobRow} key=${j.id} job=${j} selected=${j.id === selection} busy=${pending[j.id]} onCopy=${api===legacy?()=>act(j.id,async()=>{await nativeSchedule.cronImport(j.id);toast(t('native.job_copied'));}):null}
+        : html`<ul class="cm-jobs cm-job-list">${visibleJobs.map(j => html`<${JobRow} key=${j.id} job=${j} selected=${j.id === selection} busy=${pending[j.id]}
             onEdit=${() => setSelection(j.id)} onRun=${() => runNow(j)} onDelete=${() => remove(j)}
             onEnable=${enabled => act(j.id, async () => {
               const result = await api.cronEnable(j.id, enabled);
               if (result?.job) setJobs(prev => prev.map(x => x.id === j.id ? result.job : x));
             })} />`)}</ul>`}
-      <${FolderTasks} api=${api} jobs=${jobs} onApplied=${load} />
+      <${FolderTasks} jobs=${jobs} onApplied=${load} />
       <section class="cm-cron-recent"><h2>${t('agents.cc.runs')}</h2>
         ${runsError && html`<p role="alert" class="msg-err">${runsError}</p>`}
-        ${runs ? html`<${Runs} api=${api} jobs=${jobs || []} runs=${runs} />` : !runsError && html`<div class="skeleton cm-admin-loading"></div>`}
+        ${runs ? html`<${Runs} jobs=${jobs || []} runs=${runs} />` : !runsError && html`<div class="skeleton cm-admin-loading"></div>`}
       </section>
     </section>
     ${editing && (phone ? jobForm : html`<div ref=${editor} class="cm-editor-pane">${jobForm}</div>`)}

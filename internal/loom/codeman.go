@@ -281,10 +281,6 @@ func handleCodemanStatus(w http.ResponseWriter, r *http.Request) {
 	if !workspaceMethod(w, r, http.MethodGet) {
 		return
 	}
-	if saved := savedCodemanConfig(); saved == nil || saved.URL == "" {
-		sendJSON(w, 200, map[string]any{"ok": true, "reachable": false, "auth": "unknown", "configured": false})
-		return
-	}
 	c := loadCodemanConfig()
 	out := map[string]any{"ok": true, "url": c.URL, "ui_url": codemanUIURL(c, r), "password_set": codemanPassword() != "", "reachable": false, "auth": "unknown"}
 	ctx, cancel := context.WithTimeout(r.Context(), codemanProbeDeadline)
@@ -454,12 +450,7 @@ func handleCodemanProxy(w http.ResponseWriter, r *http.Request) {
 	if !codemanLaunchPolicy(w, r, cleanPolicy) {
 		return
 	}
-	saved := savedCodemanConfig()
-	if saved == nil || saved.URL == "" {
-		codemanError(w, 409, "NOT_CONNECTED", "No Codeman connection configured")
-		return
-	}
-	c := *saved
+	c := loadCodemanConfig()
 	target := c.URL + "/api/v1/" + (&url.URL{Path: rest}).EscapedPath()
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
@@ -770,12 +761,7 @@ func handleCodemanWS(w http.ResponseWriter, r *http.Request) {
 		webAuthUnavailable(w)
 		return
 	}
-	saved := savedCodemanConfig()
-	if saved == nil || saved.URL == "" {
-		codemanError(w, 409, "NOT_CONNECTED", "No Codeman connection configured")
-		return
-	}
-	c := *saved
+	c := loadCodemanConfig()
 	u, err := url.Parse(c.URL)
 	if err != nil {
 		http.Error(w, "invalid Codeman address", http.StatusBadGateway)

@@ -120,8 +120,6 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	registerRetiredIntegrations(mux)
 	api := webAPI(mux)
 	registerCodemanRoutes(mux, api)
-	registerNativeAgents(api)
-	registerNativeSchedule(api, brainCtx)
 	registerOrchestrationRoutes(mux, api)
 	api("/api/policy", handlePolicy)
 	api("/api/policy/evaluate", handlePolicyEvaluate)

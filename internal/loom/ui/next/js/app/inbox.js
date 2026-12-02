@@ -1,4 +1,3 @@
-import { nativeSessions } from '../features/agents/native-store.js';
 import { t } from '../core/i18n.js';
 import { html, useEffect, useRef, useStore, cls } from '../core/lib.js';
 import { Icon } from '../ui/icons.js';
@@ -54,9 +53,6 @@ export function AttentionBoard({ requestId = '', mobileEntry = false }) {
     approvals: s.approvals, policy: s.policy, sessions: s.sessions, order: s.order,
     completed: s.completed, seen: s.seen, restore: s.restore, conn: s.conn, loaded: s.loaded,
   }));
-  const native = useStore(nativeSessions,s=>s.rows);
-  const nativeRequests=native.filter(s=>!s.offline && s.pending);
-  const nativeWorking=native.filter(s=>!s.offline && s.state==='working'&&!s.pending);
   const { approvals, replies } = inboxItems(st);
   const { items: external, discussions } = useStore(loomApprovals);
   const blocked = new Set(approvals.map(a => a.sessionId));
@@ -79,7 +75,7 @@ export function AttentionBoard({ requestId = '', mobileEntry = false }) {
     const link = target?.matches('a,button') ? target : target?.querySelector('a,button');
     link?.focus({ preventScroll: true });
   }, [requestId, currentRequest]);
-  const requestCount = nativeRequests.reduce((n,s)=>n+s.pending,0) + approvals.length + external.length + discussions.length;
+  const requestCount = approvals.length + external.length + discussions.length;
   const loading = st.conn.state === 'idle' || st.conn.state === 'connecting' || ready && !st.loaded;
   return html`<div class="cm-scroll attention-scroll" ref=${list} ...${pull}>
     <div class="attention-board">
@@ -88,7 +84,6 @@ export function AttentionBoard({ requestId = '', mobileEntry = false }) {
       ${!loading && !ready && html`<a class="attention-status" href="#/agents/overview"><${Icon} n="alert" /><span>${t('mobile.inbox_unavailable')}</span><${Icon} n="right" /></a>`}
       <div class="attention-grid">
         <${Column} icon="lock" title=${t('agents.attention.requests')} count=${requestCount} empty=${t('agents.attention.no_requests')} urgent=${requestCount > 0}>
-          ${nativeRequests.map(row=>html`<a class="attention-session attention-card" href=${'#/agents/native/'+row.id}>${row.provider} · ${t('native.request')} (${row.pending})</a>`)}
           ${approvals.map(item => {
             const session = st.sessions[item.sessionId];
             const kind = item.kind === 'question' ? 'question' : 'approval';
@@ -106,8 +101,7 @@ export function AttentionBoard({ requestId = '', mobileEntry = false }) {
           ${external.map(item => html`<article key=${item.request_id} class="attention-card" data-current=${item.request_id === requestId ? '' : undefined}>
             <${LoomApproval} item=${item} /></article>`)}
         </${Column}>
-        <${Column} icon="play" title=${t('agents.attention.working')} count=${working.length+nativeWorking.length} empty=${t('agents.attention.no_working')}>
-          ${nativeWorking.map(row=>html`<a class="attention-session" href=${'#/agents/native/'+row.id}>${row.provider} · ${row.dir}</a>`)}
+        <${Column} icon="play" title=${t('agents.attention.working')} count=${working.length} empty=${t('agents.attention.no_working')}>
           ${working.map(s => html`<${SessionLink} key=${s.id} session=${s} sessionId=${s.id} status=${lt('state', stateOf(s))} at=${s.lastActivityAt || s.createdAt} />`)}
         </${Column}>
         <${Column} icon="inbox" title=${t('agents.attention.review')} count=${replies.length + completed.length} empty=${t('agents.attention.no_review')}>

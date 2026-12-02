@@ -71,7 +71,6 @@ export function pendingFor(st, id) {
 
 // État lisible d'une session, du plus urgent au plus calme.
 export function stateOf(s) {
-  if (s?.native) return ({ready:'idle',terminal:'idle',failed:'error'})[s.status] || s.status;
   if (!s) return 'gone';
   if (approvalsFor(s.id).some(a => a.kind !== 'idle')) return 'waiting';
   if (s.status === 'error') return 'error';
@@ -84,7 +83,6 @@ export function stateOf(s) {
 // Ce qui demande l'attention de l'utilisateur passe avant l'état technique :
 // un accord, une question, ou un travail fini qu'il n'a pas encore regardé.
 export function attentionOf(s) {
-  if (s?.native) return s.offline ? 'gone' : s.pending ? 'approval' : stateOf(s);
   if (!s) return 'gone';
   const asks = approvalsFor(s.id).filter(a => a.kind !== 'idle');
   if (asks.some(a => a.kind === 'question')) return 'question';
@@ -157,12 +155,11 @@ function bumpTurn(id, immediate = false) {
 
 export async function refreshConnection() {
   try {
-    const cfg = await gateway.config();
-    const st = cfg.configured ? await gateway.status() : {};
-    const state = !cfg.configured ? 'idle' : !st.reachable ? 'unreachable' : st.auth === 'ok' ? 'ready' : st.auth === 'rejected' ? (cfg.password_set ? 'rejected' : 'auth') : 'error';
+    const [cfg, st] = await Promise.all([gateway.config(), gateway.status()]);
+    const state = !st.reachable ? 'unreachable' : st.auth === 'ok' ? 'ready' : st.auth === 'rejected' ? (cfg.password_set ? 'rejected' : 'auth') : 'error';
     const conn = { state, configured: !!cfg.configured, auth: st.auth, version: st.version || '', error: st.error || '', ui_url: st.ui_url || '', url: cfg.url, username: cfg.username, password_set: cfg.password_set, multi_user: !!st.multi_user, role: st.role };
     const prev = agents.get().conn;
-    if (conn.configured !== prev.configured || conn.url !== prev.url || conn.username !== prev.username || conn.role !== prev.role) {
+    if (conn.url !== prev.url || conn.username !== prev.username || conn.role !== prev.role) {
       historyRevision++;
       historyRequested = false;
       agents.set({

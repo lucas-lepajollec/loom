@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/lucas-lepajollec/loom/internal/loom/nativeagent"
 )
 
 // Dynamic catalog of available Codeman CLIs, discovered models, effort levels,
@@ -136,18 +134,7 @@ func buildSubagentCatalog(ctx context.Context) SubagentCatalog {
 	out := SubagentCatalog{Settings: settings, CLIs: []SubagentCLICatalogItem{}}
 	saved := savedCodemanConfig()
 	if saved == nil || saved.URL == "" {
-		var ready []string
-		for _, p := range nativeagent.Profiles() {
-			if !p.Conversation {
-				continue
-			}
-			enabled := p.Available && nativeagent.Available()
-			out.CLIs = append(out.CLIs, SubagentCLICatalogItem{ID: p.ID, Label: p.ID, Installed: p.Available, Enabled: enabled})
-			if enabled {
-				ready = append(ready, p.ID)
-			}
-		}
-		out.Summary = "Loom conversation workers: " + strings.Join(ready, ", ")
+		out.Summary = "Codeman not connected"
 		return out
 	}
 	home := LoomHome()
