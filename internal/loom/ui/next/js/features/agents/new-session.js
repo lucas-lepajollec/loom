@@ -14,6 +14,7 @@ import { api, flattenPrompt, sendPrompt } from './client.js';
 import { agents, cliLogo, ensureHistory, projectOf, queueCommand } from './store.js';
 import { agentDraftKey, createSession, supportsModel } from './actions.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
+import { NativeAgents } from './native.js';
 import { openSession } from './nav.js';
 import { fileAgent } from '../../app/sessions.js';
 import { defaultModel, startPhoneDiscussion } from '../../app/phone-discussion.js';
@@ -53,6 +54,7 @@ export function NewSession({ onClose, onCreated, preset, phone, initialType = 'a
   const cases = useStore(agents, s => s.cases);
   const defaults = useStore(agents, s => s.settings || EMPTY_OBJ);
   const ready = useStore(agents, s => s.conn.state === 'ready');
+  const configured = useStore(agents, s => s.conn.configured);
   const { projects, workspace, localModels, presets, status } = useStore(app, s => ({
     projects: s.nav.projects || EMPTY_LIST,
     workspace: s.workspace,
@@ -136,14 +138,16 @@ export function NewSession({ onClose, onCreated, preset, phone, initialType = 'a
     }
     finally { submitting.current = false; setBusy(false); }
   };
+  const [legacy, setLegacy] = useState(!!preset);
+  const nativeForm = !discussion && !(configured && legacy);
   const details = html`<div class="cm-row2">
     <label class="field"><span>${t('agents.new.name')}</span><input class="input" value=${name} placeholder=${t('agents.new.name_ph')} onInput=${e => setName(e.target.value)} /></label>
     ${supportsModel(mode) && html`<label class="field"><span>${t('agents.new.model')}</span><input class="input mono" value=${model} placeholder=${t('agents.new.model_ph')} onInput=${e => setModel(e.target.value)} /></label>`}
   </div>`;
-  return html`<${Modal} wide title=${phone ? t('side.new_session') : t('agents.new.title')} sub=${!phone && t('agents.new.sub')} onClose=${phone ? close : onClose}
+  return html`<${Modal} wide title=${phone ? t('side.new_session') : t('agents.new.title')} sub=${!phone && !nativeForm && t('agents.new.sub')} onClose=${phone ? close : onClose}
       class=${phone ? 'phone-new-session' : undefined} focusField=${!phone}
       foot=${html`${!phone && html`<button type="button" class="btn" onClick=${onClose}>${t('agents.cancel')}</button>`}
-        <button type="button" class="btn primary" disabled=${busy || !canStart} onClick=${submit}>${busy ? t('agents.new.starting') : t('agents.new.start')}</button>`}>
+        ${!nativeForm && html`<button type="button" class="btn primary" disabled=${busy || !canStart} onClick=${submit}>${busy ? t('agents.new.starting') : t('agents.new.start')}</button>`}`}>
     ${phone && html`<div class="phone-session-types">
       <${Seg} label=${t('side.session_type')} value=${type} onChange=${v => { if (!busy) setType(v); }} options=${[
         { value: 'chat', label: t('side.type_chat'), icon: 'chat' },
@@ -153,8 +157,10 @@ export function NewSession({ onClose, onCreated, preset, phone, initialType = 'a
     ${phone && discussion && html`<div class="field"><span>${t('chat.picker.choisir_un_modele')}</span>
       <${ListPick} label=${t('chat.picker.choisir_un_modele')} value=${chatModel} onChange=${setChatModel} options=${chatChoices.options} />
     </div>`}
-    ${phone && !discussion && !ready && html`<a class="btn" href="#/agents/settings" onClick=${onClose}>${t('mobile.connect_agents')}</a>`}
-    ${!discussion && (!phone || ready) && html`
+    ${nativeForm && html`<${NativeAgents} onNavigate=${onClose} initialDir=${preset?.workingDir} initialProvider=${preset?.mode} />`}
+    ${!discussion && configured && html`<button type="button" class="btn sm" onClick=${()=>setLegacy(!legacy)}>${t(nativeForm?'native.legacy_new':'native.title')}</button>`}
+    ${phone && !discussion && !nativeForm && !ready && html`<a class="btn" href="#/agents/settings/legacy" onClick=${onClose}>${t('mobile.connect_agents')}</a>`}
+    ${!discussion && !nativeForm && (!phone || ready) && html`
     <div class="field"><span>${t('agents.new.cli')}</span>
       <div class="cm-cli-grid" role="group" aria-label=${t('agents.new.cli')}>${clis.map(c => html`<button type="button" key=${c.id} class=${cls('btn cm-cli', c.installed === false && 'missing')} onClick=${() => { setMode(c.id); setModel(''); }} aria-pressed=${String(mode === c.id)}>
         <${CliMark} mode=${c.id} size="sm" /><span class="cm-cli-copy">${c.label}${c.installed === false && html`<small>${t('agents.new.not_installed')}</small>`}</span>
@@ -166,7 +172,7 @@ export function NewSession({ onClose, onCreated, preset, phone, initialType = 'a
       ${folders.length > 0 && html`<div class="chips">${folders.map(f => html`<button type="button" key=${f} class="btn sm" aria-pressed=${String(dir === f)} onClick=${() => setDir(f)} title=${f}>${f.split('/').pop() || f}</button>`)}</div>`}
       ${browse && html`<${Browser} start=${dir} onPick=${p => { setDir(p); setBrowse(false); }} />`}</div>
     ${phone ? html`<details><summary>${t('mobile.session_options')}</summary>${details}</details>` : html`${details}<p class="note">${t('agents.new.permissions')}</p>`}`}
-    ${phone && (discussion || ready) && html`
+    ${phone && (discussion || (!nativeForm && ready)) && html`
       ${projects.length > 0 && html`<div class="field"><span>${t('mobile.session_folder')}</span>
         <${ListPick} label=${t('mobile.session_folder')} value=${folder} onChange=${setFolder}
           options=${[{ value: '', label: t('mobile.no_folder') }, ...projects.map(p => ({ value: p.id, label: p.name }))]} />
@@ -407,7 +413,7 @@ export function AgentNewStudio({ onCreated }) {
   const dirLabel = dir ? projectOf(dir) : t('agents.studio.folder_pick');
   const modelLabel = model || t('agents.studio.default_model');
 
-  return html`<div class="cm-main cm-studio">
+  return html`<div class="cm-main cm-studio"><a class="btn" href="#/agents/native">${t('native.title')}</a>
     <${AmbientField} variant="calm" />
     <div class="cm-studio-in anim-rise">
       <div class="cm-studio-head">
@@ -433,7 +439,7 @@ export function AgentNewStudio({ onCreated }) {
             : cli && cli.installed === false && html`<span class="cm-studio-warn">${t('agents.new.install_hint')} <code>${cli.installCommand || ''}</code></span>`}
           <span class="grow"></span>
           ${!ready
-            ? html`<a class="btn primary sm cm-studio-go" href="#/agents/settings"><${Icon} n="plug" /><span>${t('agents.conn.gate_title')}</span></a>`
+            ? html`<a class="btn primary sm cm-studio-go" href="#/agents/settings/legacy"><${Icon} n="plug" /><span>${t('agents.conn.gate_title')}</span></a>`
             : html`<button type="button" class="send" disabled=${busy || !canStart} aria-label=${hasContent ? t('agents.composer.send') : t('agents.studio.launch')} title=${hasContent ? t('agents.composer.send') : t('agents.studio.launch')} onClick=${launch}>${busy ? html`<span class="spinner"></span>` : html`<${Icon} n="arrowUp" />`}</button>`}
         </div>
       </div>

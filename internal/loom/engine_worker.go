@@ -332,6 +332,7 @@ func newEngineWorkerMuxModules(token string, terminal *nodeTerminalServer) *http
 	api(nodeLinkEnginePath, handleNodeEngineDeploy)
 	registerVoiceRoutes(api, true)
 	api("/api/node/terminal/ws", terminal.ws)
+	registerNativeNode(api)
 	api("/api/node/modules", handleNodeModules)
 	// Files share the terminal's trust; the switch is read on every request.
 	for path, h := range map[string]http.HandlerFunc{"/api/files/root": handleFilesRoot, "/api/files/tree": handleFilesTree, "/api/files/list": handleFilesList,

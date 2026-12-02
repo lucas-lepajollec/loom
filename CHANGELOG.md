@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Agents can start a Loom-owned tmux session on the host or a paired terminal
+  node. Claude Code, Codex and Antigravity have conversation adapters and a
+  terminal view. The conversation supports streamed replies, approvals, forms
+  and CLI settings. The slash menu also lists commands advertised by the CLI.
+  Agent settings lists the available local CLIs and saves a preferred CLI for new
+  sessions. The previous Codeman settings are under legacy compatibility.
+  Sessions can be renamed and pinned on their host or node. Agents → Tasks can schedule a Loom-owned session.
+- A connected Codeman conversation can be copied into an independent archive.
+  Local Claude and Codex JSONL imports also work for closed sessions. Native
+  workers can use scoped Loom MCP tools and Git worktrees.
+  See [native runtime coverage](docs/agents/native-runtime.md) for tested CLI
+  versions and migration limits.
+
 ## [0.3.1] - 2026-11-30
 
 > Back up `LOOM_HOME` before updating. Existing Second Brain settings and files are preserved. Paired nodes can be updated from Machines. For a binary rollback, use the saved previous binary and restore data from the pre-update backup if needed.

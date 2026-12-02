@@ -5,6 +5,7 @@
 // #/agents (à traiter), #/agents/overview, #/agents/cron (tâches),
 // #/agents/settings,
 // #/agents/s/<id> (une session) et #/agents/grid (la mosaïque).
+import { NativeAgents } from './native.js';
 import { lt } from './labels.js';
 import { t } from '../../core/i18n.js';
 import { html, useState, useEffect, useRef, useStore, cls, createStore } from '../../core/lib.js';
@@ -32,7 +33,7 @@ import { orchestration, descendantsOf } from './orchestration.js';
 import { CliMark, AgentNewStudio } from './new-session.js';
 import { ControlCenter } from './control.js';
 import { Grid, ShapeIcon } from './grid.js';
-import { CodemanSettings } from './settings.js';
+import { AgentSettings } from './settings.js';
 import { CronPage } from './cron.js';
 import { ConnectionPanel } from './connection.js';
 import { openSession } from './nav.js';
@@ -128,7 +129,7 @@ function SessionPane({ s, narrowView }) {
 
 // Aucune session ouverte ou création : studio plein cadre sur fond pixel-matrix.
 function Home() {
-  return html`<${AgentNewStudio} />`;
+  return html`<${NativeAgents} />`;
 }
 
 // Grille : l'inspecteur suit le volet qui a le focus.
@@ -171,7 +172,7 @@ function Workspace({ route }) {
     let last = ''; try { last = localStorage.getItem('loom.codeman.last') || ''; } catch (_) {}
     if (last && agents.get().sessions[last]) openSession(last);
   }, [id, route.sub, loaded, narrowView, grid]);
-  if (route.sub === 'new') return html`<div class="cm-ws"><${AgentNewStudio} /></div>`;
+  if (route.sub === 'new') return html`<div class="cm-ws">${route.id === 'legacy' ? html`<${AgentNewStudio} />` : html`<${Home} />`}</div>`;
   if (grid) return html`<div class="cm-ws"><${GridArea} /></div>`;
   return html`<div class=${cls('cm-ws', narrowView && id && 'focus')}>
     ${session ? html`<${SessionPane} key=${session.id} s=${session} narrowView=${narrowView} />`
@@ -198,7 +199,7 @@ function LayoutPicker({ currentId }) {
     </${Popover}>`}`;
 }
 
-const SUBS = ['', 'overview', 'cron', 'settings'];
+const SUBS = ['', 'native', 'overview', 'cron', 'settings'];
 function Top({ sub, phone }) {
   const tabs = SUBS.map(v => ({ href: '#/agents' + (v ? '/' + v : ''), label: lt('nav', v), current: sub === v }));
   return html`<header class="cm-admin-top">
@@ -220,7 +221,7 @@ export function AgentsPage({ route }) {
   useEffect(() => { if (route.sub === 'connections') location.replace('#/connections'); }, [route.sub]);
   const sub = route.sub === 'control' ? 'overview' : SUBS.includes(route.sub) || ['s', 'grid', 'new'].includes(route.sub) ? route.sub : '';
   const work = sub === 's' || sub === 'grid' || sub === 'new';
-  const currentId = sub === 's' ? route.id : '';
+  const currentId = sub === 's' || sub === 'native' ? route.id : '';
   // #/agents/grid ouvre la mosaïque ; Ctrl+Maj+G l'ouvre ou la referme.
   useEffect(() => { if (sub === 'grid' && innerWidth > 760 && layout.get().count === 1) toggleGrid(''); }, [sub]);
   useEffect(() => {
@@ -228,7 +229,7 @@ export function AgentsPage({ route }) {
     addEventListener('keydown', key, true); return () => removeEventListener('keydown', key, true);
   }, [currentId]);
   // Les réglages et l'écran de nouvelle session restent accessibles sans Codeman.
-  const gated = sub !== '' && sub !== 'settings' && sub !== 'new' && state !== 'ready';
+  const gated = (sub !== 'overview' || conn.configured) && sub !== 'grid' && sub !== 'cron' && sub !== 'native' && sub !== '' && sub !== 'settings' && sub !== 'new' && state !== 'ready';
   const narrowView = usePhone();
   const hasSession = useStore(agents, s => !!s.sessions[currentId]);
   const server = conn.url + '\n' + conn.username;
@@ -237,9 +238,11 @@ export function AgentsPage({ route }) {
     ${narrowView && work && (!hasSession || gated) && html`<header class="phone-subhead"><${BackButton} /><b>${t('agents.title')}</b></header>`}
     ${!work && html`<${Top} sub=${sub} phone=${narrowView} />`}
     ${gated ? gate
+      : sub === 'native' ? html`<${NativeAgents} key=${route.id} id=${route.id} />`
       : work ? html`<${Workspace} route=${route} />`
-      : sub === 'cron' ? html`<${CronPage} key=${server} phone=${narrowView} />`
-      : sub === 'settings' ? html`<div class="cm-scroll"><${CodemanSettings} /></div>`
+      : sub === 'cron' ? html`<${CronPage} connected=${ready} key=${server} phone=${narrowView} />`
+      : sub === 'settings' ? html`<div class="cm-scroll"><${AgentSettings} legacy=${route.id==='legacy'} /></div>`
+      : sub === 'overview' && !conn.configured ? html`<${NativeAgents} />`
       : sub === 'overview' ? html`<${ControlCenter} key=${server} phone=${narrowView} />`
       : html`<${AttentionBoard} />`}
   </div>`;

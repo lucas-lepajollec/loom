@@ -5,8 +5,8 @@ import { html, useState, useRef, useEffect, useLayoutEffect, useStore, cls, fmtT
 import { Icon } from '../../ui/icons.js';
 import { Popover, Tip } from '../../ui/controls.js';
 import { toast } from '../../ui/dialog.js';
-import { request, get } from '../../core/api.js';
-import { validData } from '../../core/shape.js';
+import { get } from '../../core/api.js';
+import { upload } from '../conversation/upload.js';
 
 import { runtimeCaps, runtimeKind, app } from '../../core/state.js';
 import { chat, send, stop, compact, compactSession, continueSession } from './engine.js';
@@ -21,26 +21,6 @@ import { startPhoneDiscussion } from '../../app/phone-discussion.js';
 
 const toolOn = n => { try { return localStorage.getItem('loom.chat.' + n) === '1'; } catch (_) { return false; } };
 const setToolOn = (n, v) => { try { localStorage.setItem('loom.chat.' + n, v ? '1' : '0'); } catch (_) {} };
-
-// Dépôt d'un fichier par morceaux de 8 Mo en base64 : le serveur attribue un id
-// au premier morceau, `more:false` ferme le fichier et renvoie son chemin.
-const CHUNK = 8 << 20;
-const b64 = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result || '')); fr.onerror = () => rej(new Error(t("chat.composer.lecture_impossible"))); fr.readAsDataURL(blob); });
-async function upload(file) {
-  let id = '', off = 0, path = '';
-  do {
-    const end = Math.min(off + CHUNK, file.size), last = end >= file.size;
-    const r = await request('/api/chat/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: new AbortController().signal,
-      body: JSON.stringify({ name: file.name, data: await b64(file.slice(off, end)), id, more: !last, size: id ? 0 : file.size }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.ok) throw new Error(j.error || t("chat.composer.depot_impossible"));
-    if (!validData(j, '/api/chat/upload') || (!last && typeof j.id !== 'string') || (last && typeof j.path !== 'string')) throw new Error(t('chat.composer.depot_impossible'));
-    if (j.id) id = j.id;
-    if (last) path = j.path;
-    off = end;
-  } while (off < file.size);
-  return { path, name: file.name };
-}
 
 const EMPTY_RUNTIMES = [];
 export function Composer({ phone, dock } = {}) {

@@ -5,8 +5,10 @@
 import { t } from '../../core/i18n.js';
 import { html, useState, useEffect, useRef, useStore, cls } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
-import { agents, stateOf, projectOf, sessionList, hasConversation } from './store.js';
-import { layout, SHAPES, focusCell, toggleZoom, clearCell, placeSession, setFractions, neighbor, viewOf, setViewOf, pruneCells } from './layout.js';
+import { agents, stateOf, projectOf, hasConversation } from './store.js';
+import { gridSessions, layout, SHAPES, focusCell, toggleZoom, clearCell, placeSession, setFractions, neighbor, viewOf, setViewOf, pruneCells } from './layout.js';
+import { NativeThread } from './native.js';
+import { nativeSessions } from './native-store.js';
 import { AgentTerminal } from './terminal.js';
 import { Conversation } from './conversation.js';
 import { SessionApprovals } from './approvals.js';
@@ -46,13 +48,13 @@ function Tile({ s, i, focused, hidden }) {
         onDragStart=${e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData(DRAG_TYPE, s.id); }}>
       ${(state === 'working' || state === 'starting') && html`<span class="loom-pulse sm" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}<${CliMark} mode=${s.mode} size="xs" />
       <span class="cm-tile-t trunc"><b class=${cls((state === 'working' || state === 'starting') && 'shimmer-text')}>${s.name || s.id.slice(0, 8)}</b><small>${state === 'idle' ? projectOf(s.workingDir) : lt('state', state)}${s.displayModel?.model ? ' · ' + s.displayModel.model : ''}</small></span>
-      ${hasConversation(s.mode) && html`<button class="icon-btn" aria-label=${term ? t('agents.view.chat') : t('agents.view.terminal')} title=${term ? t('agents.view.chat') : t('agents.view.terminal')}
+      ${!s.native && hasConversation(s.mode) && html`<button class="icon-btn" aria-label=${term ? t('agents.view.chat') : t('agents.view.terminal')} title=${term ? t('agents.view.chat') : t('agents.view.terminal')}
         onClick=${() => pick(term ? 'chat' : 'term')}><${Icon} n=${term ? 'chat' : 'terminal'} /></button>`}
       <button class="icon-btn" aria-label=${zoom && focused ? t('agents.grid.unzoom') : t('agents.grid.zoom')} title=${zoom && focused ? t('agents.grid.unzoom') : t('agents.grid.zoom_hint')}
         onClick=${() => { focusCell(i); toggleZoom(); }}><${Icon} n=${zoom && focused ? 'shrink' : 'expand'} /></button>
       <button class="icon-btn" aria-label=${t('agents.grid.remove')} title=${t('agents.grid.remove')} onClick=${() => clearCell(i)}><${Icon} n="close" /></button>
     </header>
-    <div class="cm-tile-b">${term ? html`<div class="cm-term-wrap"><${SessionApprovals} session=${s} /><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} /></div>`
+    <div class="cm-tile-b">${s.native ? html`<${NativeThread} key=${s.id} id=${s.sessionId || s.id} target=${s.target || 'local'} session=${s} />` : term ? html`<div class="cm-term-wrap"><${SessionApprovals} session=${s} /><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} /></div>`
       : html`<${Conversation} key=${'c' + s.id} session=${s} compact onTerminal=${() => pick('term')} />`}</div>
   </section>`;
 }
@@ -60,7 +62,8 @@ function Tile({ s, i, focused, hidden }) {
 function EmptyCell({ i, focused, hidden, shown }) {
   const [over, setOver] = useState(false);
   useStore(agents, s => s.order);
-  const free = sessionList().filter(s => !shown.includes(s.id)).slice(0, 6);
+  useStore(nativeSessions,s=>s.rows);
+  const free = gridSessions().filter(s => !shown.includes(s.id)).slice(0, 6);
   return html`<section class=${cls('cm-tile cm-tile-empty', focused && 'focused', over && 'drop-on')} style=${hidden ? 'display:none' : ''}
       onPointerDownCapture=${() => focusCell(i)} ...${dropProps(i, setOver)}>
     <div class="cm-tile-free">
@@ -110,10 +113,12 @@ export function Grid() {
   const l = useStore(layout, x => x);
   const loaded = useStore(agents, s => s.loaded);
   useStore(agents, s => ({ order: s.order, sessions: s.sessions, approvals: s.approvals }));
-  const sessions = agents.get().sessions;
+  const nativeLoaded = useStore(nativeSessions, s=>s.loaded);
+  useStore(nativeSessions, s=>s.rows);
+  const sessions = Object.fromEntries(gridSessions().map(s=>[s.id,s]));
   const box = useRef();
   const [live, setLive] = useState({ col: null, row: null });
-  useEffect(() => { pruneCells(); }, [loaded, Object.keys(sessions).length]);
+  useEffect(() => { pruneCells(); }, [loaded, nativeLoaded, Object.keys(sessions).length]);
   useEffect(() => {
     const key = e => {
       if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;

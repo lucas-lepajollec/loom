@@ -24,6 +24,14 @@ func controlRequests(path string, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if r.Method == http.MethodPost && r.Body != nil {
+			// This endpoint validates a bounded stream of JSONL records itself.
+			if path == "/api/agents/native/transcript" {
+				controller := http.NewResponseController(w)
+				_ = controller.SetReadDeadline(time.Now().Add(2 * time.Minute))
+				defer controller.SetReadDeadline(time.Time{})
+				next(w, r)
+				return
+			}
 			limit := int64(1 << 20)
 			deadline := 30 * time.Second
 			if path == "/api/files/write" {

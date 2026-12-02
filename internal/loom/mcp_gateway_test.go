@@ -351,7 +351,7 @@ func TestGatewayHTTPShapes(t *testing.T) {
 		method, path, body string
 		fields             []string
 	}{
-		{"GET", "/api/mcp/gateway", "", []string{"url", "token_set", "agents", "last_used", "last_client"}},
+		{"GET", "/api/mcp/gateway", "", []string{"url", "token_set", "agents", "native_available", "last_used", "last_client"}},
 		{"POST", "/api/mcp/gateway/token", `{"rotate":true}`, []string{"ok", "url", "token", "token_set"}},
 	} {
 		w := call(tc.method, tc.path, tc.body)

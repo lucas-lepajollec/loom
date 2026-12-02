@@ -1,5 +1,8 @@
 # Agents module architecture
 
+This page describes the Codeman gateway. Loom-owned sessions use the [native runtime](native-runtime.md).
+
+
 Loom's Agents module is an interface for an independent
 [Codeman](https://github.com/Ark0N/Codeman) server. Codeman runs the native
 coding CLIs, their tmux panes, transcripts and schedules; Loom displays and

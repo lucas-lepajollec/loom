@@ -143,7 +143,7 @@ test('raw upload responses cannot publish an object as an attachment path', asyn
   let body = { ok: true, id: 'fixture', path: {} };
   const env = { validData, AbortController, t: x => x, request: async () => new Response(JSON.stringify(body)),
     FileReader: class { readAsDataURL() { this.result = 'data:;base64,eA=='; this.onload(); } } };
-  const source = fs.readFileSync(process.env.LOOM_COMPOSER_BASELINE || new URL('../next/js/features/chat/composer.js', import.meta.url), 'utf8');
+  const source = fs.readFileSync(process.env.LOOM_COMPOSER_BASELINE || new URL('../next/js/features/conversation/upload.js', import.meta.url), 'utf8');
   vm.runInNewContext(plain(source) + '\nglobalThis.attach = upload;', env);
   const file = { size: 1, name: 'file.txt', slice: () => null };
   await assert.rejects(env.attach(file));

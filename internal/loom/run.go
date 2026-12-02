@@ -5,6 +5,7 @@ package loom
 
 import (
 	"fmt"
+	"github.com/lucas-lepajollec/loom/internal/loom/nativeagent"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,10 @@ var Version = "0.3.1"
 
 // Main est le vrai main() du binaire (cmd/loom ne fait que l'appeler).
 func Main() {
+	if len(os.Args) == 4 && os.Args[1] == "native-agent-worker" {
+		mustExit(nativeagent.Worker(os.Args[2], os.Args[3]))
+		return
+	}
 	// Privileged updater never loads local dotenv, user data or harness state.
 	if len(os.Args) > 1 && os.Args[1] == "system-update" {
 		mustExit(cmdSystemUpdate(os.Args[2:]))

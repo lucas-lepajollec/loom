@@ -110,7 +110,7 @@ export function AgentAccess({ onMCPModeChanged } = {}) {
     setToolMode(r.tool_mode);
     onMCPModeChanged?.();
   };
-  const agents = gw?.agents === 'available' ? t('agent_access.agents_ok') : gw?.agents === 'codeman_cli_missing' ? t('agent_access.agents_cli') : t('agent_access.agents_off');
+  const agents = gw?.native_available ? t(gw.agents === 'available' ? 'native.access_legacy' : 'native.access') : t(gw?.agents === 'available' ? 'agent_access.agents_ok' : 'native.no_tmux');
   const last = gw?.last_used ? t('agent_access.last_value', { client: clientName(gw.last_client) || t('agent_access.an_agent'), when: since(gw.last_used) }) : t('agent_access.never');
   return html`<${Group} title=${t('agent_access.title')}>
     <${Line} label=${t('settings.page.adresse')} tip=${t('agent_access.tip')}><code class="mono">${url}</code></${Line}>
