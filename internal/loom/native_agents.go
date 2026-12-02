@@ -57,7 +57,20 @@ func handleNativeAgents(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 200, map[string]any{"ok": true, "available": nativeagent.Available(), "profiles": nativeagent.Profiles(), "sessions": s, "defaultDir": home, "targets": nativeTargets()})
 	case "POST":
 		var s nativeagent.Session
-		if !decodeNative(w, r, &s) || !nativePolicy(w, r, s) {
+		if !decodeNative(w, r, &s) {
+			return
+		}
+		if !filepath.IsAbs(s.Dir) {
+			nativeError(w, 400, "choose an absolute working directory")
+			return
+		}
+		dir, err := validateExistingDir(s.Dir)
+		if err != nil {
+			nativeError(w, 400, "working directory unavailable")
+			return
+		}
+		s.Dir = dir
+		if !nativePolicy(w, r, s) {
 			return
 		}
 		s, e := nativeagent.Create(r.Context(), nativeRoot(), s)

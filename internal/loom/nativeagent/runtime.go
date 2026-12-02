@@ -149,10 +149,11 @@ func Create(ctx context.Context, root string, s Session) (Session, error) {
 	if !filepath.IsAbs(s.Dir) {
 		return s, errors.New("choose an absolute working directory")
 	}
-	st, e := os.Stat(s.Dir)
-	if e != nil || !st.IsDir() {
+	resolved, e := platform.ExistingDirectory(s.Dir)
+	if e != nil {
 		return s, errors.New("working directory unavailable")
 	}
+	s.Dir = resolved
 	if len(s.Model) > 256 || len(s.Effort) > 32 || strings.ContainsAny(s.Model+s.Effort, "\x00\r\n") {
 		return s, errors.New("invalid model or effort")
 	}

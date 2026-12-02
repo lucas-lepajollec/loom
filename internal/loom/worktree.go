@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lucas-lepajollec/loom/internal/loom/platform"
 	"io"
 	"os"
 	"os/exec"
@@ -78,24 +79,7 @@ func slugifyWorktree(raw string) string {
 }
 
 func validateExistingDir(dir string) (string, error) {
-	dir = strings.TrimSpace(dir)
-	if dir == "" || strings.ContainsRune(dir, '\x00') {
-		return "", errors.New("working directory is required")
-	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
-	}
-	realPath, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", err
-	}
-	root, err := os.OpenRoot(realPath)
-	if err != nil {
-		return "", errors.New("working directory does not exist")
-	}
-	_ = root.Close()
-	return filepath.Clean(realPath), nil
+	return platform.ExistingDirectory(dir)
 }
 
 func execGitFixed(ctx context.Context, dir string, argv ...string) (string, error) {

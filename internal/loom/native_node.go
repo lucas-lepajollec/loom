@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/lucas-lepajollec/loom/internal/loom/nativeagent"
@@ -15,7 +16,7 @@ import (
 
 const nodeAgentsPath = "/api/node/agents/native"
 
-var nativeSessionPathID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
+var nativeSessionPathID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 
 // A paired node owns its own tmux server, data and CLI account. The main has
 // access only through the saved node credential and the existing terminal grant.
@@ -71,15 +72,25 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 		query.Set("attach", "1")
 	}
 	if cursor := r.URL.Query().Get("cursor"); cursor != "" {
-		query.Set("cursor", cursor)
+		offset, err := strconv.ParseInt(cursor, 10, 64)
+		if err != nil || offset < 0 {
+			nativeError(w, 400, "invalid cursor")
+			return
+		}
+		query.Set("cursor", strconv.FormatInt(offset, 10))
 	}
 	client := nodeControlClient(access.node)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	call := func(method, suffix string, b []byte) (*http.Response, error) {
-		req, e := http.NewRequestWithContext(r.Context(), method, base+path+suffix, bytes.NewReader(b))
+	call := func(method string, params url.Values, b []byte) (*http.Response, error) {
+		req, e := http.NewRequestWithContext(r.Context(), method, base, bytes.NewReader(b))
 		if e != nil {
 			return nil, e
 		}
+		// The paired record exclusively selects the HTTP authority. A request
+		// can select a session resource and a numeric journal offset on it.
+		req.URL.Path = strings.TrimSuffix(req.URL.Path, "/") + path
+		req.URL.RawPath = ""
+		req.URL.RawQuery = params.Encode()
 		req.Header.Set("Authorization", "Bearer "+access.Token)
 		req.Header.Set("Content-Type", "application/json")
 		return client.Do(req)
@@ -106,7 +117,7 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 			}
 			launch = a.Kind == "resume" || a.Kind == "terminal"
 			if launch {
-				resp, e := call("GET", "?metadata=1", nil)
+				resp, e := call("GET", url.Values{"metadata": {"1"}}, nil)
 				if e != nil {
 					nativeError(w, 502, "node unavailable")
 					return
@@ -122,7 +133,7 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	resp, e := call(r.Method, "?"+query.Encode(), raw)
+	resp, e := call(r.Method, query, raw)
 	if e != nil {
 		nativeError(w, 502, "node unavailable")
 		return
