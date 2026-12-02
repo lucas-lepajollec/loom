@@ -141,5 +141,4 @@ jobs:
         env:
           CRAWL_ENGINE: ${{ matrix.engine }}
           CRAWL_SHARD: ${{ matrix.shard }}
-          CRAWL_CONCURRENCY: '6'
         run: node tools/tests/ui-routes/crawl.mjs bin/loom
