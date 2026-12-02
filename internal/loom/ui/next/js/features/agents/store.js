@@ -3,7 +3,7 @@
 // (re)connexion relit l'état complet pour rattraper ce qui a été manqué.
 import { createStore, useStore, useEffect, useMemo } from '../../core/lib.js';
 import { singleFlight } from '../../core/poll.js';
-import { api, gateway, connectEvents, sendPrompt } from './client.js';
+import { api, gateway, connectEvents, sendPrompt, setMultiline } from './client.js';
 
 const SEEN_KEY = 'loom.agents.seen';
 function loadSeen() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch (_) { return {}; } }
@@ -163,9 +163,10 @@ export async function refreshConnection() {
   try {
     const [cfg, st] = await Promise.all([gateway.config(), gateway.status()]);
     const state = !st.reachable ? 'unreachable' : st.auth === 'ok' ? 'ready' : st.auth === 'rejected' ? (cfg.password_set ? 'rejected' : 'auth') : 'error';
-    const conn = { state, configured: !!cfg.configured, auth: st.auth, version: st.version || '', error: st.error || '', ui_url: st.ui_url || '', url: cfg.url, username: cfg.username, password_set: cfg.password_set, multi_user: !!st.multi_user, role: st.role };
+    const conn = { state, configured: !!cfg.configured, backend: cfg.backend || st.backend || 'codeman', auth: st.auth, version: st.version || '', error: st.error || '', ui_url: st.ui_url || '', url: cfg.url, username: cfg.username, password_set: cfg.password_set, multi_user: !!st.multi_user, role: st.role };
     const prev = agents.get().conn;
-    if (conn.url !== prev.url || conn.username !== prev.username || conn.role !== prev.role) {
+    setMultiline(conn.backend === 'loom');
+    if (conn.url !== prev.url || conn.username !== prev.username || conn.role !== prev.role || conn.backend !== prev.backend) {
       historyRevision++;
       historyRequested = false;
       agents.set({

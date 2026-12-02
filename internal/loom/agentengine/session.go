@@ -481,6 +481,16 @@ func (rs *runtimeSession) start(asShell bool) error {
 
 	settings := e.Settings()
 	opts.ClaudeMode = settings.ClaudeMode
+	def := func(k string) string { v, _ := settings.Raw[k].(string); return strings.TrimSpace(v) }
+	modelKey := map[string][2]string{
+		"claude": {"claudeModel", "thinkingEffort"}, "codex": {"codexModel", "codexReasoningEffort"}, "antigravity": {"antigravityModel", "antigravityEffort"},
+	}[mode]
+	if opts.Model == "" && modelKey[0] != "" {
+		opts.Model = def(modelKey[0])
+	}
+	if opts.Effort == "" && modelKey[1] != "" {
+		opts.Effort = def(modelKey[1])
+	}
 	switch mode {
 	case "codex":
 		opts.BypassApproval = settings.CodexBypass

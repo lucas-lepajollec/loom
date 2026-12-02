@@ -11,7 +11,8 @@ import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallbac
 import { Icon } from '../../ui/icons.js';
 import { toast } from '../../ui/dialog.js';
 import { md } from '../chat/md.js';
-import { api, sendPrompt, flattenPrompt } from './client.js';
+import { api, sendPrompt, promptText, keepsLines } from './client.js';
+import { useSlash } from './slash.js';
 import { agents, stateOf, capsOf, cliOf, pendingFor } from './store.js';
 import { agentDraftKey, interrupt } from './actions.js';
 import { SessionApprovals } from './approvals.js';
@@ -111,15 +112,17 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
   };
   const drop = key => setFiles(cur => { const f = cur.find(x => x.key === key); if (f?.preview) URL.revokeObjectURL(f.preview); return cur.filter(x => x.key !== key); });
   const pending = files.some(f => !f.path);
-  const body = () => [files.map(f => quotePath(f.path)).join(' '), text].filter(x => flattenPrompt(x)).join(' ');
-  const send = async () => {
-    if (inflight.current || !ready || pending || !flattenPrompt(body())) return;
+  const body = () => [files.map(f => quotePath(f.path)).join(' '), text].filter(x => promptText(x)).join(' ');
+  const send = async override => {
+    const prompt = typeof override === 'string' ? override : body();
+    if (inflight.current || !ready || pending || !promptText(prompt)) return;
     inflight.current = true; setSending(true);
     try {
-      await sendPrompt(session.id, body()); setText(''); files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)); setFiles([]);
+      await sendPrompt(session.id, prompt); setText(''); files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)); setFiles([]);
     } catch (e) { toast(e.code === 'NOT_DELIVERED' ? t('agents.composer.not_delivered') : e.code === 'CONFLICT' ? t('agents.approval.gone') : e.message, 'err'); }
     finally { inflight.current = false; setSending(false); area.current?.focus(); }
   };
+  const slash = useSlash({ sessionId: session.id, text, setText, onSend: cmd => send(cmd) });
   const onPaste = e => { const list = filesOf(e.clipboardData); if (list.length && ready) { e.preventDefault(); add(list); } };
   const dnd = {
     onDragOver: e => { if (hasFiles(e) && ready) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); } },
@@ -127,14 +130,15 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
     onDrop: e => { setOver(false); if (!hasFiles(e) || !ready) return; e.preventDefault(); add(filesOf(e.dataTransfer)); },
   };
   const touch = matchMedia('(hover: none)').matches;
-  const hint = state === 'starting' ? t('agents.composer.starting') : state === 'stopped' ? t('agents.composer.stopped') : /\n/.test(text) ? t('agents.composer.single_line') : '';
+  const hint = state === 'starting' ? t('agents.composer.starting') : state === 'stopped' ? t('agents.composer.stopped') : /\n/.test(text) && !keepsLines() ? t('agents.composer.single_line') : '';
   const placeholder = waiting ? t('agents.approval.waiting_before_send')
     : t('agents.composer.placeholder', { cli: phone ? session.name || cli.label : cli.label });
   const model = session.displayModel?.model;
-  const canSend = ready && !sending && !pending && !!flattenPrompt(body());
+  const canSend = ready && !sending && !pending && !!promptText(body());
   return html`<div class=${cls('composer-wrap cm-composer cv-comp', compact && 'compact', phone && 'phone-composer')} ...${dnd}>
     <div class="cv-stack">
       <${SessionApprovals} session=${session} onTerminal=${onTerminal} />
+      ${slash.view}
       <div class=${cls('composer', over && 'drop-on')}>
         ${files.length > 0 && html`<div class="cm-attach">${files.map(f => html`<span key=${f.key} class=${cls('cm-att', !f.path && 'busy')} title=${f.path || f.name}>
           ${f.preview ? html`<img src=${f.preview} alt="" />` : html`<${Icon} n="file" />`}
@@ -144,7 +148,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
         <textarea ref=${area} rows="1" value=${text} disabled=${!ready && state !== 'starting'}
           aria-label=${t('chat.composer.message')} placeholder=${placeholder}
           onInput=${e => setText(e.target.value)} onPaste=${onPaste}
-          onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey && !touch && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
+          onKeyDown=${e => { if (slash.onKeyDown(e)) return; if (e.key === 'Enter' && !e.shiftKey && !touch && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
         <div class="composer-bar">
           <button type="button" class="icon-btn" aria-label=${t('agents.composer.attach')} title=${t('agents.composer.attach_hint')} disabled=${!ready} onClick=${() => file.current.click()}><${Icon} n="plus" /></button>
           ${model && !phone && html`<span class="cv-chip" title=${t('agents.info.model')}>${model}</span>`}
