@@ -55,6 +55,9 @@ var codemanVoiceSettingsMu sync.Mutex
 func codemanConfigPath() string { return filepath.Join(LoomHome(), "codeman.json") }
 
 func loadCodemanConfig() codemanConfig {
+	if nativeAgents() {
+		return codemanConfig{URL: nativeAgentsURL, Username: "loom"}
+	}
 	c := savedCodemanConfig()
 	if c == nil {
 		return codemanConfig{URL: codemanDefaultURL, Username: codemanDefaultUser}
@@ -152,6 +155,9 @@ var codemanLoopbackTLS = &http.Client{
 }
 
 func codemanHTTP(base string) *http.Client {
+	if base == nativeAgentsURL {
+		return nativeAgentsClient
+	}
 	if strings.HasPrefix(base, "https://") && codemanLoopback(base) {
 		return codemanLoopbackTLS
 	}
@@ -159,6 +165,10 @@ func codemanHTTP(base string) *http.Client {
 }
 
 func codemanAuthHeader(c codemanConfig) string {
+	if c.URL == nativeAgentsURL {
+		// The engine is reached on Loom's private socket and has no account.
+		return "Bearer loom-native"
+	}
 	codemanMu.Lock()
 	defer codemanMu.Unlock()
 	active := savedCodemanConfig()
@@ -188,6 +198,8 @@ var codemanClient = &http.Client{
 }
 
 func registerCodemanRoutes(mux *http.ServeMux, api func(string, http.HandlerFunc)) {
+	api("/api/agents/backend", handleAgentsBackend)
+	api("/api/agents/import-codeman", handleAgentsImport)
 	api("/api/codeman/config", handleCodemanConfig)
 	api("/api/codeman/status", handleCodemanStatus)
 	api("/api/codeman/discover", handleCodemanDiscover)
@@ -206,9 +218,13 @@ func registerCodemanRoutes(mux *http.ServeMux, api func(string, http.HandlerFunc
 func handleCodemanConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
+		if nativeAgents() {
+			sendJSON(w, 200, map[string]any{"ok": true, "configured": true, "backend": agentsBackendLoom, "url": "", "username": "loom", "ui_url": "", "password_set": false})
+			return
+		}
 		c := loadCodemanConfig()
 		_, err := os.Stat(codemanConfigPath())
-		sendJSON(w, 200, map[string]any{"ok": true, "configured": err == nil, "url": c.URL, "username": c.Username, "ui_url": c.UIURL, "password_set": codemanPassword() != ""})
+		sendJSON(w, 200, map[string]any{"ok": true, "configured": err == nil, "backend": agentsBackendCodeman, "url": c.URL, "username": c.Username, "ui_url": c.UIURL, "password_set": codemanPassword() != ""})
 	case http.MethodPost:
 		var req struct {
 			URL           string `json:"url"`
@@ -282,7 +298,17 @@ func handleCodemanStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := loadCodemanConfig()
-	out := map[string]any{"ok": true, "url": c.URL, "ui_url": codemanUIURL(c, r), "password_set": codemanPassword() != "", "reachable": false, "auth": "unknown"}
+	out := map[string]any{"ok": true, "url": c.URL, "ui_url": codemanUIURL(c, r), "password_set": codemanPassword() != "", "reachable": false, "auth": "unknown", "backend": agentsBackend()}
+	if c.URL == nativeAgentsURL {
+		out["url"], out["ui_url"] = "", ""
+		if e := currentAgentEngine(); e == nil {
+			out["error"] = "Loom's agent engine is not running"
+			sendJSON(w, 200, out)
+			return
+		} else if !e.Available() {
+			out["reachable"], out["auth"], out["error"] = true, "ok", "tmux is not installed"
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), codemanProbeDeadline)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.URL+"/api/v1/me", nil)

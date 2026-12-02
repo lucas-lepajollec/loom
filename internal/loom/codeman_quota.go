@@ -167,6 +167,9 @@ func recordQuotaSample(s quotaSample, now time.Time) {
 
 // Lit la dernière mesure de Codeman (champ planUsage de /api/v1/status).
 func probeCodemanQuota(ctx context.Context) (quotaSample, bool) {
+	if nativeAgents() {
+		return quotaSample{}, false
+	}
 	if _, err := os.Stat(codemanConfigPath()); err != nil {
 		return quotaSample{}, false
 	}

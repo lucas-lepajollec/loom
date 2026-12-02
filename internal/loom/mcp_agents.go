@@ -40,6 +40,10 @@ var agentsMCP = tools.NewMCPManager(codemanMCPSource{}, mcpConnect)
 type codemanMCPSource struct{}
 
 func (codemanMCPSource) LoadMCPConfig() (map[string]resources.MCPServerConfig, error) {
+	// Loom's own engine is driven by the loom_subagent_* tools instead.
+	if nativeAgents() {
+		return nil, nil
+	}
 	// Only a connection the person saved: the default address is for discovery.
 	saved := savedCodemanConfig()
 	if saved == nil || saved.URL == "" {
