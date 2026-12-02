@@ -100,6 +100,15 @@ func setAgentsBackend(backend string) error {
 
 func nativeAgents() bool { return agentsBackend() == agentsBackendLoom }
 
+// activeCodemanConfig is the session API Loom's own code calls: the engine
+// when it is selected, else the saved Codeman connection (nil when none).
+func activeCodemanConfig() *codemanConfig {
+	if nativeAgents() {
+		return &codemanConfig{URL: nativeAgentsURL, Username: "loom"}
+	}
+	return savedCodemanConfig()
+}
+
 // nativeAgentsClient reaches the engine on its private unix socket.
 var nativeAgentsClient = &http.Client{
 	Transport: &http.Transport{

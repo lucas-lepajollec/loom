@@ -121,6 +121,12 @@ type agentOverview struct {
 
 // agentsState: available, codeman_not_connected or codeman_cli_missing.
 func agentsState() string {
+	if nativeAgents() {
+		if e := currentAgentEngine(); e != nil && e.Available() {
+			return "available"
+		}
+		return "codeman_not_connected"
+	}
 	cfg := savedCodemanConfig()
 	switch {
 	case cfg == nil || cfg.URL == "":
@@ -137,6 +143,9 @@ func agentsStatus() string {
 		return "unavailable: Codeman is not connected in Loom (Settings › Agents)"
 	case "codeman_cli_missing":
 		return "unavailable: the codeman command is not installed on the machine serving Loom"
+	}
+	if nativeAgents() {
+		return "available through the loom_subagent_* tools (Loom's agent engine)"
 	}
 	return "available through the agents__* tools"
 }

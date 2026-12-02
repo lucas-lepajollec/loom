@@ -48,3 +48,22 @@ func TestAgentTmuxSocketIsPerHome(t *testing.T) {
 		t.Fatalf("socket path too long: %d", len(p))
 	}
 }
+
+func TestInternalClientsFollowTheBackend(t *testing.T) {
+	testHome(t)
+	if err := saveCodemanConfig(codemanConfig{URL: "http://127.0.0.1:3000", Username: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := activeCodemanConfig(); c == nil || c.URL != "http://127.0.0.1:3000" {
+		t.Fatalf("codeman backend = %+v", c)
+	}
+	if err := setAgentsBackend(agentsBackendLoom); err != nil {
+		t.Fatal(err)
+	}
+	if c := activeCodemanConfig(); c == nil || c.URL != nativeAgentsURL {
+		t.Fatalf("loom backend = %+v", c)
+	}
+	if machineRoles()["codeman"] != "local" {
+		t.Fatal("agents role must be the local machine with Loom's engine")
+	}
+}

@@ -106,7 +106,7 @@ type codemanWaitResponse struct {
 }
 
 func codemanAPIRequest(ctx context.Context, method, apiPath string, body any, extraHeaders map[string]string, out any) error {
-	cfg := savedCodemanConfig()
+	cfg := activeCodemanConfig()
 	if cfg == nil || strings.TrimSpace(cfg.URL) == "" {
 		return errors.New("Codeman is not connected in Loom")
 	}
