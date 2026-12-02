@@ -470,7 +470,7 @@ try {
         if (await past.count() !== 10) throw new Error('Agents overview did not expand the history list');
         await checkTrigger(page.locator('.cm-server-actions button[aria-expanded]'), page.getByRole('menu'));
         await page.evaluate(async () => (await import('/next/js/features/agents/store.js')).agents.set({ creating: {} }));
-        await page.locator('.dialog .native-agents form').waitFor();
+        await page.locator('.dialog .cm-cli-grid').waitFor();
         await inspect(page, errors, label + ' new agent session dialog');
         await page.locator('.dialog-head .icon-btn').click();
       }
@@ -574,7 +574,7 @@ try {
         await page.getByRole('button', { name: dictionary['side.new_session'], exact: true }).click();
         const newSession = page.locator('.phone-new-session');
         await newSession.getByRole('tab', { name: dictionary['side.type_agent'], exact: true }).click();
-        await newSession.locator('.native-agents').waitFor();
+        await newSession.locator('.cm-cli-grid').waitFor();
         await newSession.getByRole('button',{name:dictionary['native.legacy_new'],exact:true}).click();
         await newSession.locator('.cm-cli-grid').waitFor();
         await newSession.getByRole('textbox', { name: dictionary['mobile.first_message'] }).waitFor();
