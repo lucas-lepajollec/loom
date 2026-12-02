@@ -574,7 +574,7 @@ try {
         await page.getByRole('button', { name: dictionary['side.new_session'], exact: true }).click();
         const newSession = page.locator('.phone-new-session');
         await newSession.getByRole('tab', { name: dictionary['side.type_agent'], exact: true }).click();
-        await newSession.locator('.native-agents').waitFor();
+        await newSession.locator('.cm-cli-grid').waitFor();
         await newSession.getByRole('button',{name:dictionary['native.legacy_new'],exact:true}).click();
         await newSession.locator('.cm-cli-grid').waitFor();
         await newSession.getByRole('textbox', { name: dictionary['mobile.first_message'] }).waitFor();
