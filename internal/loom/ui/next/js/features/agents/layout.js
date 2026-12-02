@@ -3,7 +3,6 @@
 // le focus et reçoit le clavier. Tout reste sur cet appareil (identifiants et
 // tailles seulement, jamais de contenu).
 import { createStore } from '../../core/lib.js';
-import { nativeSessions, nativeSessionRow } from './native-store.js';
 import { agents, stateOf, sessionList } from './store.js';
 
 export const COUNTS = [1, 2, 3, 4, 6];
@@ -49,9 +48,8 @@ export function setViewOf(id, v) { views[id] = v; const keys = Object.keys(views
 // Les sessions qui méritent un volet : celles qui travaillent, puis celles qui
 // attendent quelqu'un, puis les plus récemment actives ; les arrêtées en dernier.
 const RANK = { working: 0, waiting: 1, starting: 2, error: 3, idle: 4, stopped: 5, gone: 6 };
-export const gridSessions = () => [...sessionList(), ...nativeSessions.get().rows.map(nativeSessionRow)];
-export function ranked(rows=gridSessions()) {
-  return rows.map((s, i) => ({ s, i })).sort((a, b) => {
+export function ranked() {
+  return sessionList().map((s, i) => ({ s, i })).sort((a, b) => {
     const r = RANK[stateOf(a.s)] - RANK[stateOf(b.s)];
     return r || (b.s.lastActivityAt || 0) - (a.s.lastActivityAt || 0) || a.i - b.i;
   }).map(x => x.s.id);
@@ -63,11 +61,10 @@ export function setCount(count, currentId) {
   const l = layout.get();
   if (count === l.count) return;
   if (count === 1) { commit({ count: 1, cells: [currentId || l.cells[l.focus] || null], focus: 0, zoom: false, last: l.count > 1 ? l.count : l.last }); return; }
-  const rows=gridSessions(), byId=new Map(rows.map(s=>[s.id,s]));
   const keep = l.count > 1 ? l.cells.filter(Boolean) : [];
   const first = currentId || (l.count > 1 ? l.cells[l.focus] : null);
-  const ids = [...new Set([first, ...keep].filter(id => id && byId.has(id)))];
-  for (const id of ranked(rows)) { if (ids.length >= count) break; if (!ids.includes(id) && stateOf(byId.get(id)) !== 'stopped') ids.push(id); }
+  const ids = [...new Set([first, ...keep].filter(id => id && agents.get().sessions[id]))];
+  for (const id of ranked()) { if (ids.length >= count) break; if (!ids.includes(id) && stateOf(agents.get().sessions[id]) !== 'stopped') ids.push(id); }
   commit({ count, cells: Array.from({ length: count }, (_, i) => ids[i] || null), focus: 0, zoom: false, colFr: null, rowFr: null, last: count });
 }
 export const toggleGrid = currentId => setCount(gridOn() ? 1 : layout.get().last, currentId);
@@ -95,9 +92,8 @@ export const setFractions = (colFr, rowFr) => commit({ colFr, rowFr });
 // Une session disparue libère son volet.
 export function pruneCells() {
   const l = layout.get(); const st = agents.get();
-  if (!st.loaded || !nativeSessions.get().loaded) return;
-  const ids=new Set(gridSessions().map(s=>s.id));
-  if (l.cells.some(id => id && !ids.has(id))) commit({ cells:l.cells.map(id=>ids.has(id)?id:null) });
+  if (!st.loaded) return;
+  if (l.cells.some(id => id && !st.sessions[id])) commit({ cells: l.cells.map(id => (id && st.sessions[id] ? id : null)) });
 }
 
 // Volet voisin dans une direction, en sautant les cases vides.

@@ -73,7 +73,6 @@ func clampOrchestrationSettings(s OrchestrationSettings) OrchestrationSettings {
 }
 
 type OrchestrationNode struct {
-	Runtime       string `json:"runtime,omitempty"`
 	SessionID     string `json:"session_id"`
 	ParentID      string `json:"parent_id,omitempty"`
 	RootID        string `json:"root_id"`
@@ -677,7 +676,7 @@ func orchCanTarget(caller SessionScope, targetID string) (OrchestrationNode, err
 }
 
 // orchSyncWithLive reconciles stored active nodes with Codeman's live session set.
-func orchSyncWithLive(liveIDs map[string]bool, sampled int64) {
+func orchSyncWithLive(liveIDs map[string]bool) {
 	if liveIDs == nil {
 		return
 	}
@@ -688,7 +687,7 @@ func orchSyncWithLive(liveIDs map[string]bool, sampled int64) {
 	changed := false
 	var stoppedIDs []string
 	for id, n := range nodes {
-		if n.Status != "stopped" && n.UpdatedAt < sampled && !liveIDs[id] {
+		if n.Status != "stopped" && !liveIDs[id] {
 			n.Status = "stopped"
 			n.StoppedAt = now
 			n.UpdatedAt = now

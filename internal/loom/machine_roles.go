@@ -179,8 +179,8 @@ func machineRoles() map[string]string {
 	if v := strings.TrimSpace(getStr(bkState, "voice_machine")); v != "" {
 		roles["voice"] = v
 	}
-	if c := savedCodemanConfig(); c != nil && c.URL != "" {
-		roles["codeman"] = machineForURL(c.URL)
+	if c := loadCodemanConfig().URL; c != "" {
+		roles["codeman"] = machineForURL(c)
 	}
 	return roles
 }

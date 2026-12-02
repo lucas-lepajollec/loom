@@ -322,16 +322,15 @@ function SubagentView({ agent, onBack }) {
   </div>`;
 }
 
-export function SpawnSubagentForm({ session, onCancel, onSpawned, nativeProfiles }) {
+function SpawnSubagentForm({ session, onCancel, onSpawned }) {
   const allClis = useStore(agents, s => s.clis);
   const catalog = useStore(orchestration, o => o.catalog);
-  useEffect(() => { if (!nativeProfiles) refreshCatalog(); }, [!!nativeProfiles]);
+  useEffect(() => { refreshCatalog(); }, []);
   const clis = useMemo(() => {
-    if(nativeProfiles) return nativeProfiles;
     const catClis = (catalog?.clis || []).filter(c => c.installed && c.enabled);
     if (catClis.length) return catClis;
     return allClis.filter(c => c.enabled !== false && c.installed !== false && c.kind !== 'shell');
-  }, [catalog, allClis, nativeProfiles]);
+  }, [catalog, allClis]);
   const [role, setRole] = useState('');
   const [cli, setCli] = useState(session.mode && session.mode !== 'shell' ? session.mode : (clis[0]?.id || 'claude'));
   const [model, setModel] = useState('');
@@ -363,10 +362,7 @@ export function SpawnSubagentForm({ session, onCancel, onSpawned, nativeProfiles
       });
       toast(t('agents.orch.spawned', { role: created.role || chosenRole }));
       onSpawned?.(created);
-      if (openNow && created?.session_id) {
-        if(nativeProfiles)location.hash='#/agents/native/'+encodeURIComponent(created.session_id);
-        else openSession(created.session_id);
-      }
+      if (openNow && created?.session_id) openSession(created.session_id);
     } catch (err) {
       toast(err.message, 'err');
     } finally {

@@ -37,9 +37,9 @@ const terminalHref = id => '#/terminals/' + encodeURIComponent(id);
 // Ouvre un terminal et y emmène l'utilisateur (projets, harnesses, machines).
 const opening = new Map();
 let autoOpened = false;
-export async function openTerminalWith(spec, onRequest, navigate = true) {
+export async function openTerminalWith(spec, onRequest) {
   const body = { target: spec.target || 'local', dir: spec.dir || '', command: spec.command || '', title: spec.title || '' };
-  const key = JSON.stringify([body,navigate]);
+  const key = JSON.stringify(body);
   const prior = opening.get(key);
   if (prior) { onRequest?.(prior.id); return prior.promise; }
   const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
@@ -50,7 +50,7 @@ export async function openTerminalWith(spec, onRequest, navigate = true) {
       const r = await post('/api/terminals', body, { waitForApproval: true, timeout: 24 * 60 * 60 * 1000 });
       if (!r.ok) { toast(r.error || t("terminals.page.terminal_impossible"), 'err'); return null; }
       autoOpened = true;
-      if (navigate) go('terminals', r.terminal.id);
+      go('terminals', r.terminal.id);
       return r.terminal;
     } catch (e) { toast(e.message, 'err'); return null; }
     finally { opening.delete(key); refreshLoomApprovals(); }

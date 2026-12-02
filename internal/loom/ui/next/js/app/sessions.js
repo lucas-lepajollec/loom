@@ -2,7 +2,6 @@
 // les sessions d'agent de Codeman, rangées dans les mêmes dossiers puis de la
 // plus récente à la plus ancienne. Un dossier ne fait que ranger : aucun
 // contexte n'est partagé entre ses sessions.
-import { nativeSessions, refreshNative, nativeSessionRow, nativeBase } from '../features/agents/native-store.js';
 import { t } from '../core/i18n.js';
 import { html, useState, useStore, useEffect, useRef, cls, createStore, baseName } from '../core/lib.js';
 import { Icon } from '../ui/icons.js';
@@ -91,32 +90,9 @@ function chatMenu(it) {
 
 function agentMenu(it, hasKids = false) {
   const s = it.s;
-  if (s.native) {
-    const update = async (kind,text='') => {
-      try {
-        const response=await post(nativeBase(s.target || 'local')+'/'+encodeURIComponent(s.sessionId || s.id),{kind,text});
-        if(!response.ok)throw Error(response.error);
-        await refreshNative();
-      } catch(error){toast(error.message,'err');}
-    };
-    return [
-      {label:t('native.open'),icon:'agent',run:()=>go('agents','native',s.id)},
-      {label:t('app.shell.renommer'),icon:'edit',run:async()=>{
-        const name=await prompt(t('app.shell.renommer'),{value:s.name || ''});
-        if(name)await update('rename',name);
-      }},
-      {label:t(s.pinned?'app.shell.desepingler':'app.shell.epingler'),icon:'star',run:()=>update(s.pinned?'unpin':'pin')},
-      ...moveItems(it),
-    ];
-  }
   const node = nodeOf(s.id);
   const parents = sessionList().filter(x => x.id !== s.id && x.id !== node?.parent_id && nodeOf(x.id)?.parent_id !== s.id).slice(0, 6);
   return [
-    {label:t('native.copy'),icon:'copy',run:async()=>{
-      const r=await post('/api/agents/native/import',{sessionId:s.id});
-      if(!r.ok){toast(r.error,'err');return;}
-      refreshNative().catch(()=>{});go('agents','native',r.session.id);
-    }},
     { label: t('agents.orch.new_subagent'), icon: 'plus', run: () => {
       openSession(s.id);
       setPanelTab('subagents');
@@ -343,7 +319,6 @@ export function SessionsPage() {
 
 export function Sessions({ phone = false, mode }) {
   const { route, nav, workspaceMode } = useStore(app, s => ({ route: s.route, nav: s.nav, workspaceMode: s.workspaceMode }));
-  const nativeRows=useStore(nativeSessions,s=>s.rows);
   const conn = useStore(agents, s => s.conn);
   useStore(agents, s => ({ order: s.order, sessions: s.sessions }));
   const orchNodes = useStore(orchestration, o => o.nodes);
@@ -367,10 +342,6 @@ export function Sessions({ phone = false, mode }) {
   const chats = effectiveFilter === 'agents' ? [] : nav.conversations.map(c => ({ kind: 'chat', id: c.id, c, title: c.title || t('app.shell.nouvelle_discussion'), folder: c.project_id || '', pinned: !!c.fav, at: c.updated_at || c.saved_at || 0 }));
   const live = effectiveFilter === 'chats' || !agentsOn ? [] : sessionList().map(s => ({ kind: 'agent', id: s.id, s, title: s.name || s.id.slice(0, 8), folder: folderMap[s.id] || '', pinned: false, at: s.lastActivityAt || s.createdAt || 0 }));
 
-  if(effectiveFilter!=='chats')for(const row of nativeRows){
-    const s=nativeSessionRow(row);
-    live.push({kind:'agent',id:row.id,s,title:row.name || row.provider+' · '+projectOf(row.dir),folder:folderMap[row.id]||'',pinned:!!row.pinned,at:row.updated||row.created});
-  }
   // Imbriquer les sous-sessions sous leur parent (sans jamais perdre un enfant si le parent est fermé).
   const visibleAgentIds = new Set(live.map(it => it.id));
   const kidsMap = new Map();
@@ -395,7 +366,7 @@ export function Sessions({ phone = false, mode }) {
     .sort((a, b) => (b.pinned - a.pinned) || (b.at - a.at));
   const inFolder = id => all.filter(it => it.folder === id);
   const loose = all.filter(it => !it.folder);
-  const onAgents = route.section === 'agents' && ['s','native'].includes(route.sub);
+  const onAgents = route.section === 'agents' && route.sub === 's';
   const isCurrent = it => (it.kind === 'agent' ? onAgents && route.id === it.id : route.section === 'chat' && it.id === chatId);
 
   const newFolder = async () => {
@@ -406,7 +377,7 @@ export function Sessions({ phone = false, mode }) {
   };
   if (phone) return html`<${PhoneSessions} filter=${filter} setFilter=${setFilter} items=${all} kidsMap=${kidsMap} folders=${folders} openFolders=${openFolders}
     toggleFolder=${toggleFolder} cut=${cut} conn=${conn} newFolder=${newFolder} />`;
-  const mosaic = activeMode === 'agents' && (nativeRows.length || agentsOn && ready) && innerWidth > 760;
+  const mosaic = activeMode === 'agents' && agentsOn && ready && innerWidth > 760;
 
   return html`<div class="side-sec grow ses" key=${activeMode}>
     <div class="side-sec-h ses-h">
@@ -414,7 +385,7 @@ export function Sessions({ phone = false, mode }) {
       <span class="grow"></span>
       <button class="icon-btn" aria-label=${t('side.new_folder')} title=${t('side.new_folder')} onClick=${newFolder}><${Icon} n="folder" /></button>
       ${mosaic && html`<button class=${cls('icon-btn', layout.get().count > 1 && route.section === 'agents' && 'on')} aria-label=${t('side.mosaic')} title=${t('side.mosaic')}
-        onClick=${() => { if (layout.get().count === 1) toggleGrid(route.section === 'agents' && ['s','native'].includes(route.sub) ? route.id : ''); go('agents', 'grid'); }}><${Icon} n="grid" /></button>`}
+        onClick=${() => { if (layout.get().count === 1) toggleGrid(route.section === 'agents' && route.sub === 's' ? route.id : ''); go('agents', 'grid'); }}><${Icon} n="grid" /></button>`}
     </div>
     <div class=${cls('side-list', overLoose && 'drop-on')} ...${dropZone('', setOverLoose)}>
       ${activeMode === 'agents' && agentsOn && ready && cut.length > 0 && html`<a class="chat-link sub ses-restore" href="#/agents"><${Icon} n="refresh" /><span>${t('agents.restore.side', { n: cut.length })}</span></a>`}

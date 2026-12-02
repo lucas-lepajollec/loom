@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/lucas-lepajollec/loom/internal/loom/nativeagent"
 )
 
 var gatewayMu sync.Mutex
@@ -118,7 +116,7 @@ func handleMCPGateway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, err := loadGatewayState()
-	brainResponse(w, map[string]any{"url": gatewayURL(), "token_set": state.TokenHash != "", "agents": agentsState(), "native_available": nativeagent.Available(), "last_used": state.LastUsed, "last_client": state.LastClient}, err)
+	brainResponse(w, map[string]any{"url": gatewayURL(), "token_set": state.TokenHash != "", "agents": agentsState(), "last_used": state.LastUsed, "last_client": state.LastClient}, err)
 }
 
 func handleMCPGatewayMode(w http.ResponseWriter, r *http.Request) {
