@@ -32,6 +32,10 @@ systemctl --user disable --now codeman-web
 ```
 
 tmux keeps the imported panes alive; Codeman's attach clients stop with it.
+From a shell on Loom's machine, the same import is
+`POST /api/v1/import/codeman` on the engine socket
+(`<LOOM_HOME>/agent-engine/engine.sock`), and `<LOOM_HOME>/agents.json`
+(`{"backend":"loom"}`) selects the engine.
 To go back, start Codeman again and choose **Go back to Codeman**.
 
 ## Operate

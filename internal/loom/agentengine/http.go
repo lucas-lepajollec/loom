@@ -366,6 +366,20 @@ func (e *Engine) Handler() http.Handler {
 		return map[string]any{"updateAvailable": false, "current": e.cfg.Version, "engine": "loom"}, nil
 	})
 	h("GET /api/v1/compatibility", func(w http.ResponseWriter, r *http.Request) (any, error) { return e.Compatibility(), nil })
+	h("POST /api/v1/import/codeman", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var b struct {
+			Dir string `json:"dir"`
+		}
+		_ = decode(r, &b)
+		if b.Dir == "" {
+			home, _ := os.UserHomeDir()
+			b.Dir = filepath.Join(home, ".codeman")
+		}
+		if !filepath.IsAbs(b.Dir) {
+			return nil, &apiError{400, "INVALID_INPUT", "dir must be absolute"}
+		}
+		return e.ImportCodeman(b.Dir)
+	})
 	mux.HandleFunc("GET /api/v1/events", e.handleEvents)
 	mux.HandleFunc("GET /ws/sessions/{id}/terminal", e.handleTerminalWS)
 	mux.HandleFunc("POST /hook", e.handleHookPost)
