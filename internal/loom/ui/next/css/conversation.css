@@ -125,3 +125,9 @@
 @media (hover:none) and (pointer:coarse){
   .cv-choice kbd{display:none}
 }
+.cv-tool-h{width:100%;text-align:left;cursor:pointer}
+.cv-tool-h .cv-chev{width:12px;height:12px;flex:none;opacity:.6;transition:transform var(--fast) var(--ease)}
+.cv-tool.open .cv-chev{transform:rotate(90deg)}
+.cv-tool-b{margin:2px 0 6px 22px;display:flex;flex-direction:column;gap:4px;animation:in-fade var(--mid) var(--ease)}
+.cv-tool-l{font-size:11.5px;color:var(--text-4)}
+.cv-tool-pre{margin:0;max-height:260px;overflow:auto;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-2);font:12px/1.45 var(--mono);color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere}

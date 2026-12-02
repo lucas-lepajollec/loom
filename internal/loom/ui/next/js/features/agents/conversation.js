@@ -178,9 +178,28 @@ function Prompt({ text }) {
 }
 
 // Lignes de travail d'un tour : ce que l'agent dit en route, ses étapes.
+// Une étape d'outil dont le moteur connaît l'entrée ou la sortie se déplie.
 const WorkItems = ({ items }) => items.map((x, i) => x.k === 'say'
   ? html`<div key=${i} class="cv-say md" dangerouslySetInnerHTML=${{ __html: md(x.text) }}></div>`
+  : x.tool && (x.tool.input || x.tool.output) ? html`<${ToolStep} key=${i} item=${x} />`
   : html`<${Step} key=${i} icon=${x.kind === 'tool' ? 'terminal' : 'activity'} title=${x.full}>${x.text}</${Step}>`);
+
+const pretty = raw => { try { return JSON.stringify(JSON.parse(raw), null, 2); } catch (_) { return raw; } };
+
+function ToolStep({ item }) {
+  const [open, setOpen] = useState(false);
+  const tool = item.tool;
+  const failed = tool.status === 'error' || (Number.isInteger(tool.exitCode) && tool.exitCode !== 0);
+  return html`<div class=${cls('cv-tool', open && 'open')}>
+    <button type="button" class="cv-step cv-tool-h" aria-expanded=${String(open)} title=${item.full} onClick=${() => setOpen(!open)}>
+      <${Icon} n=${failed ? 'alert' : 'terminal'} /><span class="cv-step-t">${item.text}</span><${Icon} n="right" class="cv-chev" />
+    </button>
+    ${open && html`<div class="cv-tool-b">
+      ${tool.input && html`<div class="cv-tool-l">${t('agents.tool.input')}</div><pre class="cv-tool-pre">${pretty(tool.input)}</pre>`}
+      ${tool.output && html`<div class="cv-tool-l">${failed ? t('agents.tool.error') : t('agents.tool.output')}</div><pre class="cv-tool-pre">${tool.output}</pre>`}
+    </div>`}
+  </div>`;
+}
 
 function Turn({ turn, tools, waiting, loadDiff, model, workingDir, onPreview, onReview }) {
   const changes = useMemo(() => changedFiles(turn.edits), [turn.edits]);

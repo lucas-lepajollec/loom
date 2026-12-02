@@ -3825,4 +3825,7 @@ export default {
   "agents.slash.hint": "Type / for commands",
   "agents.admin.engine": "Loom agent engine",
   "agents.admin.engine_live": "On this machine",
+  "agents.tool.input": "Input",
+  "agents.tool.output": "Output",
+  "agents.tool.error": "Error",
 };

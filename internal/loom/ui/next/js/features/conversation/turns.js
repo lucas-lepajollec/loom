@@ -33,7 +33,7 @@ export function buildTurns(blocks, edits = [], live = false) {
     if (at) turn.end = Math.max(turn.end, at);
     if (b.kind === 'tool' || b.kind === 'status') {
       const label = stepLabel(b.text);
-      if (label) turn.items.push({ k: 'step', kind: b.kind, text: label, full: b.text });
+      if (label) turn.items.push({ k: 'step', kind: b.kind, text: label, full: b.text, tool: b.tool || null });
     } else if (b.text.trim()) turn.items.push({ k: 'say', text: b.text, at });
   }
   // Les modifications de fichiers se rangent dans le tour où elles ont eu lieu.

@@ -3825,4 +3825,7 @@ export default {
   "agents.slash.hint": "Tape / pour les commandes",
   "agents.admin.engine": "Moteur d’agents de Loom",
   "agents.admin.engine_live": "Sur cette machine",
+  "agents.tool.input": "Entrée",
+  "agents.tool.output": "Sortie",
+  "agents.tool.error": "Erreur",
 };
