@@ -138,12 +138,13 @@ export function Composer({ phone, dock } = {}) {
   return html`<div class=${cls('composer-wrap', phone && 'phone-composer')}>
     <div class="composer">
       ${files.length ? html`<div class="attach-row">${files.map((f, i) => html`<span class="file-pill"><${Icon} n="file" />${f.name}${typeof f.content === 'string' && html`<button title=${t('chat.composer.download_text')} aria-label=${t('chat.composer.download_text')} onClick=${() => downloadPaste(f)}><${Icon} n="download" /></button>`}<button aria-label="${t("chat.composer.retirer")}" onClick=${() => setFiles(files.filter((_, j) => j !== i))}><${Icon} n="close" /></button></span>`)}</div>` : ''}
-      ${phone && canAdd && html`<button type="button" class=${cls('icon-btn composer-add', activeTools.length && 'on')} aria-label=${t('mobile.add_tools')}
-        aria-haspopup="dialog" aria-expanded=${String(!!menu)} onClick=${e => setMenu(e.currentTarget)}><${Icon} n="plus" /></button>`}
       <textarea ref=${ta} rows="1" value=${text} onInput=${e => setText(e.target.value)} onKeyDown=${onKey} onPaste=${onPaste} enterkeyhint=${phone ? 'send' : undefined}
         placeholder=${exec.name ? t("chat.composer.ecrire_a") + exec.name + '…' : t('chat.composer.placeholder')} aria-label="${t("chat.composer.message")}"></textarea>
       ${canAttach && html`<input type="file" multiple hidden ref=${fileIn} onChange=${pick} />`}
       ${phone ? html`<div class="composer-bar">
+        ${canAdd && html`<button type="button" class=${cls('icon-btn composer-add', activeTools.length && 'on')} aria-label=${t('mobile.add_tools')}
+          aria-haspopup="dialog" aria-expanded=${String(!!menu)} onClick=${e => setMenu(e.currentTarget)}><${Icon} n="plus" /></button>`}
+        <span class="grow"></span>
         <button type="button" class=${cls('icon-btn', dictation.phase && 'on')} aria-label=${dictation.phase ? t('mobile.dictation_stop') : t('mobile.dictation')}
           aria-pressed=${String(!!dictation.phase)} disabled=${dictation.phase === 'finishing'} onClick=${dictation.toggle}>
           <${Icon} n=${dictation.phase === 'listening' ? 'stop' : 'mic'} />

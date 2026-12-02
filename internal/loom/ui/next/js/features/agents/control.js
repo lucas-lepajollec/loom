@@ -6,7 +6,7 @@ import { html, useState, useEffect, useStore, cls } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
 import { Modal, confirm, toast } from '../../ui/dialog.js';
 import { api, cm } from './client.js';
-import { agents, stateOf, projectOf, cliOf, onDomain, ensureHistory, loadHistory, refreshAll, useRestorable } from './store.js';
+import { agents, blocking, stateOf, projectOf, cliOf, onDomain, ensureHistory, loadHistory, refreshAll, useRestorable } from './store.js';
 import { interrupt } from './actions.js';
 import { StateDot, ago } from './rail.js';
 import { HistoryRow } from './side.js';
@@ -211,7 +211,7 @@ export function RestoreBanner() {
 export function ControlCenter({ phone }) {
   const order = useStore(agents, s => s.order);
   const sessions = useStore(agents, s => s.sessions);
-  const pending = useStore(agents, s => s.approvals.filter(a => a.kind !== 'idle').length + s.policy.length);
+  const pending = useStore(agents, s => s.approvals.filter(blocking).length + s.policy.length);
   const loaded = useStore(agents, s => s.loaded);
   const conn = useStore(agents, s => s.conn);
   const [jobs, setJobs] = useState(null);

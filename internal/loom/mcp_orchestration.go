@@ -628,7 +628,7 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 			m := map[string]codemanApprovalInfo{}
 			if list, err := codemanListApprovals(c); err == nil {
 				for _, a := range list {
-					if a.SessionID != "" && a.Kind != "idle" {
+					if a.SessionID != "" && a.Kind != "idle" && a.Kind != "menu" {
 						m[a.SessionID] = a
 					}
 				}

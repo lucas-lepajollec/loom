@@ -168,6 +168,7 @@ type claudeEntry struct {
 type claudeContent struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`
@@ -264,6 +265,11 @@ func (p *claudeParser) line(l []byte) {
 			case "text":
 				if strings.TrimSpace(c.Text) != "" {
 					texts = append(texts, c.Text)
+				}
+			case "thinking":
+				// Claude writes its reasoning in clear for some turns only.
+				if t := strings.TrimSpace(c.Thinking); t != "" && p.turn > 0 {
+					p.out = append(p.out, Block{Kind: "thinking", Label: "Thinking", Role: "assistant", Text: t, Timestamp: e.Timestamp, Turn: p.turn})
 				}
 			case "tool_use":
 				if p.turn == 0 {
@@ -498,6 +504,7 @@ func (p *codexParser) item(raw json.RawMessage, ts string) {
 		Server  string                     `json:"server"`
 		Tool    string                     `json:"tool"`
 		Query   string                     `json:"query"`
+		Summary []string                   `json:"summary_text"`
 	}
 	if json.Unmarshal(raw, &it) != nil {
 		return
@@ -513,6 +520,11 @@ func (p *codexParser) item(raw json.RawMessage, ts string) {
 	case "AgentMessage":
 		if t := strings.TrimSpace(codexText(it.Content)); t != "" {
 			p.modern = append(p.modern, Block{Kind: "response", Label: "Response", Role: "assistant", Text: t, Timestamp: ts, Turn: p.mTurn, Phase: it.Phase})
+		}
+	case "Reasoning":
+		// Codex keeps a readable summary of its reasoning when the model gives one.
+		if t := strings.TrimSpace(strings.Join(it.Summary, "\n\n")); t != "" && p.mTurn > 0 {
+			p.modern = append(p.modern, Block{Kind: "thinking", Label: "Thinking", Role: "assistant", Text: t, Timestamp: ts, Turn: p.mTurn})
 		}
 	case "CommandExecution":
 		cmd := codexCommand(it.Command)
@@ -593,6 +605,12 @@ func compactBlocks(blocks []Block, detailTurns int) []Block {
 	}
 	out := make([]Block, 0, len(blocks))
 	for _, b := range blocks {
+		if b.Kind == "thinking" {
+			if b.Turn <= lastTurn-detailTurns {
+				continue
+			}
+			b.Text = clip(b.Text, 4000)
+		}
 		if b.Tool != nil {
 			// Older turns keep their prompt and answers; their steps are
 			// served on demand (?detail=all), as before.

@@ -31,7 +31,9 @@ export function buildTurns(blocks, edits = [], live = false) {
     if (!turn) continue; // bannière du CLI avant la première demande
     const at = ms(b.timestamp);
     if (at) turn.end = Math.max(turn.end, at);
-    if (b.kind === 'tool' || b.kind === 'status') {
+    if (b.kind === 'thinking') {
+      if (b.text.trim()) turn.items.push({ k: 'think', text: b.text, at });
+    } else if (b.kind === 'tool' || b.kind === 'status') {
       const label = stepLabel(b.text);
       if (label) turn.items.push({ k: 'step', kind: b.kind, text: label, full: b.text, tool: b.tool || null });
     } else if (b.text.trim()) turn.items.push({ k: 'say', text: b.text, at });

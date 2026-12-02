@@ -2,6 +2,7 @@ package agentengine
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -218,21 +219,54 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 	prev := rs.dialog
 	rs.dialog = found
 	id := rs.s.ID
+	if found != "" && prev == "" {
+		// A picker the user opened with a / command is a menu: shown in the
+		// conversation, never counted as a request blocking the agent.
+		rs.dialogKind = "permission"
+		if strings.HasPrefix(rs.lastPrompt, "/") && time.Since(rs.lastPromptAt) < 20*time.Second {
+			rs.dialogKind = "menu"
+		}
+	}
+	kind := rs.dialogKind
 	rs.mu.Unlock()
 	if found != "" {
 		options := parseDialogOptions(found)
-		kind := "permission"
-		if strings.Contains(strings.ToLower(found), "trust") {
-			kind = "permission"
+		// Claude, Codex and Antigravity all pick a numbered option with its
+		// digit (checked on each CLI's real dialogs); the others are answered
+		// in their terminal.
+		answerable := p.DigitAnswers && len(options) > 0
+		title := dialogTitle(found)
+		if title == "" {
+			title = optionsHeading(found)
 		}
-		answerable := p.ID == "claude" && len(options) > 0
-		rs.e.approval.raiseFromScreen(id, kind, dialogTitle(found), found, options, !answerable)
+		rs.e.approval.raiseFromScreen(id, kind, title, found, options, !answerable)
 		if prev == "" {
 			rs.signal("blocked")
 		}
 	} else if prev != "" {
 		rs.e.approval.clearScreen(id)
 	}
+}
+
+// optionsHeading returns the line printed above a list's first option
+// ("Update Model Permissions").
+func optionsHeading(frame string) string {
+	lines := strings.Split(frame, "\n")
+	for i, line := range lines {
+		if !startsOption(strings.Trim(line, "│┃ ")) || !strings.Contains(line, "1.") {
+			continue
+		}
+		// The nearest short line above the list, skipping an explanatory
+		// sentence ("Your pick is the default for new sessions.").
+		for j := i - 1; j >= 0 && j >= i-4; j-- {
+			l := strings.TrimSpace(strings.Trim(lines[j], "│┃ ─"))
+			if l != "" && len([]rune(l)) <= 60 && !strings.HasSuffix(l, ".") {
+				return clip(l, 160)
+			}
+		}
+		return ""
+	}
+	return ""
 }
 
 func dialogTitle(frame string) string {
@@ -244,6 +278,57 @@ func dialogTitle(frame string) string {
 		}
 	}
 	return ""
+}
+
+// dialogSubject returns what a dialog asks about: the command, file, URL or
+// tool printed above the question.
+func dialogSubject(frame string) string {
+	lines := strings.Split(frame, "\n")
+	for i, line := range lines {
+		l := strings.TrimSpace(strings.Trim(line, "│┃ "))
+		if strings.HasPrefix(l, "Requesting permission for") {
+			var out []string
+			for _, next := range lines[i+1:] {
+				n := strings.TrimSpace(strings.Trim(next, "│┃ "))
+				if strings.HasSuffix(n, "?") || startsOption(n) {
+					break
+				}
+				if n != "" {
+					out = append(out, n)
+				}
+			}
+			return clip(strings.Join(out, "\n"), 2000)
+		}
+	}
+	// Codex prints the command as "$ cmd" under its question.
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(strings.Trim(lines[i], "│┃ "))
+		if strings.HasPrefix(l, "$ ") {
+			return clip(strings.TrimPrefix(l, "$ "), 2000)
+		}
+	}
+	return ""
+}
+
+func startsOption(l string) bool {
+	l = strings.TrimSpace(strings.TrimLeft(l, "❯›> "))
+	return len(l) > 3 && l[0] >= '1' && l[0] <= '9' && (l[1] == '.' || l[1] == ')') && l[2] == ' '
+}
+
+// optionShortcut matches the key hint some CLIs print after an option: (y), (esc).
+var optionShortcut = regexp.MustCompile(`\s+\((?:[a-z]|esc|shift\+tab|tab)\)$`)
+
+// splitOption separates an option's title from the description a CLI prints
+// in a second column ("Ask for approval   Read and edit workspace files…").
+func splitOption(label string) (string, string) {
+	label = optionShortcut.ReplaceAllString(strings.TrimSpace(label), "")
+	if i := strings.Index(label, "   "); i > 0 {
+		return strings.TrimSpace(label[:i]), strings.TrimSpace(label[i:])
+	}
+	if i := strings.Index(label, "  "); i > 0 && i < 40 {
+		return strings.TrimSpace(label[:i]), strings.TrimSpace(label[i:])
+	}
+	return label, ""
 }
 
 // parseDialogOptions reads the numbered options of a dialog (1. Yes / 2. …).
@@ -266,13 +351,19 @@ func parseDialogOptions(frame string) []ApprovalOption {
 			n = int(l[0] - '0')
 			label = strings.TrimSpace(l[3:])
 		}
+		title, hint := splitOption(label)
+		opt := ApprovalOption{N: n, Label: clip(title, 120), Hint: clip(hint, 240)}
 		switch {
 		case n > 0 && n == len(run)+1:
-			run = append(run, ApprovalOption{N: n, Label: clip(label, 120)})
+			run = append(run, opt)
 			gap = 0
 		case n == 1:
 			commit()
-			run = []ApprovalOption{{N: 1, Label: clip(label, 120)}}
+			run = []ApprovalOption{opt}
+		case len(run) > 0 && l != "" && gap == 0 && run[len(run)-1].Hint != "" && len(line)-len(strings.TrimLeft(line, " ")) >= 8:
+			// Wrapped description of the previous option.
+			last := &run[len(run)-1]
+			last.Hint = clip(last.Hint+" "+l, 240)
 		case len(run) > 0:
 			gap++
 			if gap > 3 {

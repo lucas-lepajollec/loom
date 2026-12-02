@@ -24,7 +24,6 @@ import { renameSession } from './actions.js';
 import { StateDot } from './rail.js';
 import { layout, COUNTS, setCount, toggleGrid, placeSession, viewOf, setViewOf } from './layout.js';
 import { Conversation } from './conversation.js';
-import { SessionApprovals } from './approvals.js';
 import { AgentTerminal } from './terminal.js';
 import { Inspector } from './inspector.js';
 import { panelState, previewFor, openPreview, setPanelTab } from './panel-state.js';
@@ -118,7 +117,7 @@ function SessionPane({ s, narrowView }) {
       </div>`}
       <div class=${cls('cm-body', 'v-' + mode)}>
         ${(mode === 'chat' || mode === 'split') && html`<${Conversation} key=${'c' + s.id} session=${s} onTerminal=${toTerm} terminalVisible=${mode === 'split'} phone=${narrowView} />`}
-        ${(mode === 'term' || mode === 'split') && html`<div class="cm-term-wrap">${mode === 'term' && html`<${SessionApprovals} session=${s} />`}<${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${agents.get().settings?.terminalScrollbackLines || 50000} focus=${mode === 'term'} phoneControls=${narrowView} /></div>`}
+        ${(mode === 'term' || mode === 'split') && html`<div class="cm-term-wrap"><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${agents.get().settings?.terminalScrollbackLines || 50000} focus=${mode === 'term'} phoneControls=${narrowView} /></div>`}
       </div>
     </div>
     ${narrowView ? (insp && html`<${Drawer} title=${t('agents.insp.info')} onClose=${() => setInsp(false)}><${Inspector} session=${s} open=${true} view=${mode} setView=${setView} narrowView /></${Drawer}>`)

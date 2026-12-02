@@ -10,7 +10,7 @@ import { app, go } from '../core/state.js';
 import { visibleRefresh } from '../core/poll.js';
 import { shortVersion } from '../core/version.js';
 import { notifications, notifyChatReply, clearChatReply, clearAllChatReplies, dismissNotice } from '../core/notifications.js';
-import { agents, attentionOf, stateOf, sessionList, markSeen, cliOf } from '../features/agents/store.js';
+import { agents, attentionOf, blocking, stateOf, sessionList, markSeen, cliOf } from '../features/agents/store.js';
 import { api as agentsApi } from '../features/agents/client.js';
 import { openSession } from '../features/agents/nav.js';
 import { readNodeUpdates } from '../features/machines/node-updates.js';
@@ -258,7 +258,7 @@ export function Activity({ hidden = false, onUpdateCount }) {
 
   const externalApprovals = useStore(loomApprovals);
   const approvals = useMemo(() => [
-    ...[...agentState.approvals.filter(a => a.kind !== 'idle'), ...agentState.policy].map(a => ({ id: a.id, target: a.id, title: a.sessionName })),
+    ...[...agentState.approvals.filter(blocking), ...agentState.policy].map(a => ({ id: a.id, target: a.id, title: a.sessionName })),
     ...[...externalApprovals.items, ...externalApprovals.discussions].map(a => ({ id: a.request_id, target: a.request_id, title: a.discussion_title })),
   ].filter(a => a.id), [agentState.approvals, agentState.policy, externalApprovals.items, externalApprovals.discussions]);
   useEffect(() => { onUpdateCount?.(activeUpdates.length); }, [activeUpdates.length]);

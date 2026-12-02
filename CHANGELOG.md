@@ -13,6 +13,20 @@
   sessions, schedules and defaults from Codeman. An installation connected to
   Codeman keeps it until it moves. `tools/check-agent-clis.sh` checks installed
   CLIs after an update.
+- **Agent requests are answered in the conversation.** Permission dialogs of
+  Codex and Antigravity now get the same card as Claude Code's, in the
+  conversation and in To do, with each option's description. The terminal
+  view no longer shows a banner above the terminal. A menu opened with a `/`
+  command (for example Codex `/permissions`) appears as a choice card without
+  counting as a request.
+- **Conversations** show the model's reasoning, folded, for Claude Code,
+  Codex and Antigravity when the CLI writes it. A turn that changed many files
+  lists five and links to the Changes tab for the rest.
+- **Faster reload.** The page preloads its modules in one round trip, the
+  session list and the open conversation reappear from the last known state,
+  and the list is read without waiting for the event stream.
+- **Phone.** The session panel uses the sheet's background with its tabs on
+  one scrolling row; the message field puts the text above its buttons.
 
 ## [0.3.1] - 2026-11-30
 
