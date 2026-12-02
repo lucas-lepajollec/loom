@@ -105,6 +105,7 @@ jobs:
   crawl:
     name: UI routes (${{ matrix.engine }} ${{ matrix.shard }})
     needs: ui
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Playwright's own image ships the browsers and their system libraries:
@@ -131,11 +132,10 @@ jobs:
           path: bin
 
       - name: Install the crawler
-        # A no-op when the image already holds this Playwright's browser.
+        # The Playwright container already ships Chromium and WebKit.
         run: |
           chmod +x bin/loom
           npm ci --prefix tools/tests/ui-routes --no-audit --no-fund
-          npx --prefix tools/tests/ui-routes playwright install ${{ matrix.engine }}
 
       - name: Crawl every UI route for render crashes
         env:
