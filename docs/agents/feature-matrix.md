@@ -13,7 +13,8 @@ a Codeman feature Loom did not use.
 | Conversation view | Per CLI: Claude (JSONL with tools), Codex (rollout with commands, file changes and errors), Antigravity (SQLite steps); terminal for the others |
 | `/` menu | Native: built-in commands, project and user commands, skills of the session's CLI |
 | Terminal and grid | Native: tmux capture with history, live WebSocket, resize arbitration between devices |
-| To do and approvals | Claude dialogs answered from Loom; Codex and Antigravity dialogs shown with their screen, answered in the terminal; Loom policy requests |
+| To do and approvals | Claude, Codex and Antigravity dialogs answered from the conversation and To do (numbered options, read from the screen and Claude hooks); menus opened by a `/` command shown as choice cards; other CLIs answered in their terminal; Loom policy requests |
+| Reasoning | Claude (when written in clear), Codex (reasoning summaries), Antigravity (each step) |
 | File changes and diffs | Native for Claude and Codex |
 | Git status, files, preview, uploads | Native, all repositories under the session folder |
 | Activity, subagents | Native (subagents: Claude) |

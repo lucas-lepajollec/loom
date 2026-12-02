@@ -19,9 +19,13 @@ func TestAntigravityDatabase(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got := kinds(blocks); got != "prompt,tool,response,response,prompt" {
+		if got := kinds(blocks); got != "prompt,thinking,tool,response,response,prompt" {
 			t.Fatalf("%s kinds = %s", name, got)
 		}
+		if blocks[1].Text == "" {
+			t.Fatalf("%s thinking is empty", name)
+		}
+		blocks = append(blocks[:1], blocks[2:]...)
 		if blocks[0].Text != "Create a file" || blocks[1].Tool.Status != "done" || blocks[1].Tool.Summary != "/w/hi.txt" {
 			t.Fatalf("%s blocks = %+v %+v", name, blocks[0], blocks[1].Tool)
 		}

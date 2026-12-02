@@ -383,11 +383,13 @@
   .phone-app .cm-approval-ctx summary{min-height:44px;align-content:center}
   .phone-app .cm-approval-ctx pre{white-space:pre-wrap;overflow-wrap:anywhere}
   .phone-composer{padding:4px var(--phone-right) calc(8px + var(--phone-bottom)) var(--phone-left)}
-  .phone-composer .composer{display:flex;flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:4px;min-height:50px;padding:3px 4px;border:0;border-radius:26px;background:var(--surface-2)}
-  .phone-composer .composer textarea{flex:1 1 80px;min-width:0;min-height:44px;max-height:132px;padding:10px 4px;font-size:16px}
+  /* Comme les apps de chat : le texte en haut sur toute la largeur, les
+     actions (ajouter à gauche, envoyer à droite) sur la ligne du dessous. */
+  .phone-composer .composer{display:flex;flex-direction:column;align-items:stretch;gap:0;min-height:50px;padding:4px 6px 6px;border:0;border-radius:24px;background:var(--surface-2)}
+  .phone-composer .composer textarea{flex:none;width:100%;min-width:0;min-height:40px;max-height:160px;padding:10px 10px 2px;font-size:16px}
   .phone-composer .composer textarea::placeholder{color:var(--text-2)}
   .phone-composer .composer .attach-row,.phone-composer .composer .cm-attach{flex:1 0 100%;min-width:0;padding:4px 8px 0}
-  .phone-composer .composer-bar{flex:none;gap:2px;padding:0;min-height:44px}
+  .phone-composer .composer-bar{display:flex;align-items:center;flex:none;width:100%;gap:2px;padding:0;min-height:44px}
   .phone-composer .composer-hint{display:block;overflow-wrap:anywhere}
   .phone-composer .composer-add,.phone-composer .composer-bar .icon-btn{border-radius:var(--r-pill)}
   .phone-composer .send,.inbox-reply .send,.cm-phone-line .send{width:44px;height:44px;flex:none;border-radius:var(--r-pill)}
@@ -427,10 +429,16 @@
   .palette .palette-list{flex-shrink:1}
   .palette-row .s{max-width:38%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .chat-inspector-sheet .insp-body{padding:0;overflow:visible}
-  .drawer-sheet .cm-insp{width:100%;border:0}
+  /* Le panneau posé dans la feuille : le fond est celui de la feuille et les
+     cartes un cran plus clair, comme sur ordinateur (pas de bloc plus sombre
+     encadré dans la feuille). */
+  .drawer-sheet .cm-insp{width:100%;border:0;--panel:transparent;--surface:var(--surface-2);--bg-2:var(--raised);background:transparent}
+  .drawer-sheet:has(.cm-insp){height:min(86dvh,calc(var(--app-h,100dvh) - var(--phone-top) - 12px))}
   .drawer-sheet .cm-panel-body{overflow:visible;padding:0}
-  .drawer-sheet .cm-panel-tabs-wrap{border-bottom:0;margin-bottom:8px}
-  .drawer-sheet .cm-panel-tabs{flex-wrap:wrap;gap:4px;padding:0;overflow:visible}
+  .drawer-sheet .cm-panel-tabs-wrap{border-bottom:0;margin:0 -16px 8px;background:transparent}
+  .drawer-sheet .cm-panel-tabs{flex-wrap:nowrap;gap:4px;padding:0 16px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+  .drawer-sheet .cm-panel-tabs::-webkit-scrollbar{display:none}
+  .drawer-sheet .cm-ptab{flex:none}
   .drawer-sheet .cm-ptab-scroll,.drawer-sheet .cm-ptab-ind{display:none}
   .drawer-sheet .cm-ptab{min-height:var(--touch-target);height:auto;padding:0 12px;border-radius:var(--r-pill);font-size:13.5px}
   .drawer-sheet .cm-ptab:is(.on,[aria-selected="true"]){background:var(--surface-2);color:var(--text)}

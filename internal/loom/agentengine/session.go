@@ -41,9 +41,12 @@ type runtimeSession struct {
 	workSeen time.Time
 	idleSeen time.Time
 	dialog   string
-	startAt  time.Time
-	trustOK  bool
-	reattach time.Time
+	// dialogKind: "menu" when the dialog on screen opened right after a
+	// / command sent from Loom, "permission" otherwise.
+	dialogKind string
+	startAt    time.Time
+	trustOK    bool
+	reattach   time.Time
 	// The last prompt Loom typed into the pane: it identifies the CLI's
 	// conversation file when several panes share a folder.
 	lastPrompt   string

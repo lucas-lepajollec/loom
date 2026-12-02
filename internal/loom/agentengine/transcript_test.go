@@ -29,7 +29,7 @@ func TestClaudeTranscript(t *testing.T) {
 	p := writeLines(t,
 		`{"type":"user","timestamp":"2026-12-02T10:00:00Z","message":{"content":"<system-reminder>hidden</system-reminder>"}}`,
 		`{"type":"user","timestamp":"2026-12-02T10:00:01Z","message":{"content":"Fix the bug"}}`,
-		`{"type":"assistant","timestamp":"2026-12-02T10:00:02Z","message":{"content":[{"type":"thinking","thinking":"..."}]}}`,
+		`{"type":"assistant","timestamp":"2026-12-02T10:00:02Z","message":{"content":[{"type":"thinking","thinking":"","signature":"x"}]}}`,
 		`{"type":"assistant","timestamp":"2026-12-02T10:00:03Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"go test ./..."}}]}}`,
 		`{"type":"user","timestamp":"2026-12-02T10:00:04Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
 		`{"type":"assistant","isSidechain":true,"timestamp":"2026-12-02T10:00:05Z","message":{"content":[{"type":"text","text":"subagent text"}]}}`,
@@ -192,5 +192,31 @@ func TestPickConversation(t *testing.T) {
 	}
 	if got := pickConversation([]string{"a"}, read, "", false, start); got != "a" {
 		t.Fatalf("single candidate = %q", got)
+	}
+}
+
+func TestThinkingBlocks(t *testing.T) {
+	p := writeLines(t,
+		`{"type":"user","timestamp":"2026-12-02T10:00:01Z","message":{"content":"Plan it"}}`,
+		`{"type":"assistant","timestamp":"2026-12-02T10:00:02Z","message":{"content":[{"type":"thinking","thinking":"Check the tests first."},{"type":"text","text":"Done."}]}}`,
+	)
+	blocks, err := readTranscript(p, newClaudeParser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(blocks); got != "prompt,thinking,response" || blocks[1].Text != "Check the tests first." {
+		t.Fatalf("claude kinds = %s %+v", got, blocks)
+	}
+	p = writeLines(t,
+		`{"timestamp":"2026-12-02T10:00:01Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"Plan it"}]}}}`,
+		`{"timestamp":"2026-12-02T10:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning","summary_text":[]}}}`,
+		`{"timestamp":"2026-12-02T10:00:03Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"Reasoning","summary_text":["Read the config."]}}}`,
+	)
+	blocks, err = readTranscript(p, newCodexParser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(blocks); got != "prompt,thinking" || blocks[1].Text != "Read the config." {
+		t.Fatalf("codex kinds = %s %+v", got, blocks)
 	}
 }

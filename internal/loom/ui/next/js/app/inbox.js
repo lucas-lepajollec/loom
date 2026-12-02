@@ -2,7 +2,7 @@ import { t } from '../core/i18n.js';
 import { html, useEffect, useRef, useStore, cls } from '../core/lib.js';
 import { Icon } from '../ui/icons.js';
 import { usePhone } from '../core/viewport.js';
-import { agents, projectOf, recentCompletionMs, refreshAll, refreshConnection, restorable, stateOf } from '../features/agents/store.js';
+import { agents, blocking, projectOf, recentCompletionMs, refreshAll, refreshConnection, restorable, stateOf } from '../features/agents/store.js';
 import { ApprovalTray } from '../features/agents/approvals.js';
 import { lt } from '../features/agents/labels.js';
 import { RestoreBanner } from '../features/agents/control.js';
@@ -14,7 +14,7 @@ import { BurgerButton } from './phone-nav.js';
 import { loomApprovals, LoomApproval, refreshLoomApprovals } from './approvals.js';
 
 export function inboxItems(st) {
-  const approvals = [...st.approvals, ...(st.policy || [])].filter(a => a.id && a.sessionId && a.kind !== 'idle');
+  const approvals = [...st.approvals, ...(st.policy || [])].filter(a => a.id && a.sessionId && blocking(a));
   const blocked = new Set(approvals.map(a => a.sessionId));
   const replies = new Map();
   for (const a of st.approvals) {

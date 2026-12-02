@@ -39,6 +39,8 @@ type Profile struct {
 	ContinueArg []string
 	// Dialogs read off the screen while the CLI waits for an answer.
 	Dialogs []*regexp.Regexp
+	// DigitAnswers: typing an option's number picks it in the CLI's dialogs.
+	DigitAnswers bool
 	// PageKeys: wheel is turned into PageUp/PageDown (full-screen transcript).
 	PageKeys bool
 	// Trust is the workspace-trust dialog shown on first launch in a folder;
@@ -63,6 +65,7 @@ type LaunchOptions struct {
 var profiles = []*Profile{
 	{
 		ID: "claude", Label: "Claude Code", ShortBadge: "CC", Kind: "agent", Binary: "claude",
+		DigitAnswers: true,
 		Install:      "npm install -g @anthropic-ai/claude-code",
 		Transcript:   "claude-jsonl",
 		Hooks:        true,
@@ -79,6 +82,7 @@ var profiles = []*Profile{
 	},
 	{
 		ID: "codex", Label: "Codex", ShortBadge: "CX", Kind: "agent", Binary: "codex",
+		DigitAnswers: true,
 		Install:      "npm install -g @openai/codex",
 		Transcript:   "codex-rollout",
 		WorkingLine:  regexp.MustCompile(`[Ee]sc to interrupt`),
@@ -95,6 +99,7 @@ var profiles = []*Profile{
 	},
 	{
 		ID: "antigravity", Label: "Antigravity", ShortBadge: "AG", Kind: "agent", Binary: "agy",
+		DigitAnswers: true,
 		Install:      "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 		Transcript:   "antigravity-db",
 		Hooks:        false,

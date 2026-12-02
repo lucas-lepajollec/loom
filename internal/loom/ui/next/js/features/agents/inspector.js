@@ -13,7 +13,7 @@ import { copyText } from '../../ui/clipboard.js';
 import { PreviewTab } from '../previews/tab.js';
 import { api, sendPrompt } from './client.js';
 import { ago } from './rail.js';
-import { agents, cliOf, onDomain, upsertSession, stateOf, attentionOf, approvalsFor, projectOf, hasConversation, sessionList, queueCommand } from './store.js';
+import { agents, blocking, cliOf, onDomain, upsertSession, stateOf, attentionOf, approvalsFor, projectOf, hasConversation, sessionList, queueCommand } from './store.js';
 import { closeSession, renameSession, createSession } from './actions.js';
 import { SessionApprovals } from './approvals.js';
 import { CliMark } from './new-session.js';
@@ -545,7 +545,7 @@ function SubagentsTab({ session, subState, refreshSub }) {
           const live = liveSessions[child.session_id] || null;
           const st = live ? attentionOf(live) : 'stopped';
           const busy = st === 'working' || st === 'starting';
-          const childApprovals = live ? approvalsFor(child.session_id).filter(a => a.kind !== 'idle') : [];
+          const childApprovals = live ? approvalsFor(child.session_id).filter(blocking) : [];
           return html`<li key=${child.session_id} class=${cls('cm-orch-card-wrap', !live && 'is-stopped')}>
             <div class="cm-orch-card">
               <button type="button" class="cm-orch-main" disabled=${!live} onClick=${() => live && openSession(child.session_id)}>

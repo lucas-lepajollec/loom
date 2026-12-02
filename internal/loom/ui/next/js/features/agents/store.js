@@ -52,8 +52,8 @@ export function cliOf(mode) {
 // l'écran ; les autres n'ont que idle/working/exit, détectés à l'écran.
 export const CAPS = {
   claude: { approvals: 'answer', stop: true, transcript: 'jsonl' },
-  codex: { approvals: 'terminal', stop: false, transcript: 'rollout' },
-  antigravity: { approvals: 'terminal', stop: false, transcript: 'db' },
+  codex: { approvals: 'answer', stop: false, transcript: 'rollout' },
+  antigravity: { approvals: 'answer', stop: false, transcript: 'db' },
   deepseek: { approvals: 'terminal', stop: true, transcript: 'jsonl' },
 };
 export const capsOf = mode => CAPS[mode] || (mode === 'shell' ? { approvals: 'none', stop: false, transcript: 'none' } : { approvals: 'terminal', stop: false, transcript: 'screen' });
@@ -71,14 +71,18 @@ export function approvalsFor(id, st = agents.get()) {
   return [...st.approvals, ...st.policy].filter(a => a.sessionId === id);
 }
 
+// Ce qui bloque l'agent : une autorisation ou une question. Une réponse
+// attendue (idle) et un menu ouvert par une commande / n'en sont pas.
+export const blocking = a => a.kind !== 'idle' && a.kind !== 'menu';
+
 export function pendingFor(st, id) {
-  return approvalsFor(id, st).filter(item => item.kind !== 'idle');
+  return approvalsFor(id, st).filter(blocking);
 }
 
 // État lisible d'une session, du plus urgent au plus calme.
 export function stateOf(s) {
   if (!s) return 'gone';
-  if (approvalsFor(s.id).some(a => a.kind !== 'idle')) return 'waiting';
+  if (approvalsFor(s.id).some(blocking)) return 'waiting';
   if (s.status === 'error') return 'error';
   // Arrêtée sur une limite d'abonnement, Codeman la relancera à la remise à zéro.
   if (s.autoResumeAt && s.autoResumeAt > Date.now()) return 'limited';
@@ -90,7 +94,7 @@ export function stateOf(s) {
 // un accord, une question, ou un travail fini qu'il n'a pas encore regardé.
 export function attentionOf(s) {
   if (!s) return 'gone';
-  const asks = approvalsFor(s.id).filter(a => a.kind !== 'idle');
+  const asks = approvalsFor(s.id).filter(blocking);
   if (asks.some(a => a.kind === 'question')) return 'question';
   if (asks.length) return 'approval';
   const state = stateOf(s);
@@ -126,10 +130,32 @@ export const sessionList = () => { const st = agents.get(); return st.order.map(
 export const projectOf = dir => String(dir || '').replace(/\/+$/, '').split('/').pop() || '/';
 
 // ---------- lectures ----------
+// Dernière liste de sessions connue, gardée dans le navigateur : au
+// rechargement, la barre latérale et la session ouverte s'affichent tout de
+// suite, puis la vraie liste les remplace dès qu'elle arrive.
+const SNAP_KEY = 'loom.agents.snapshot';
+const snapOwner = conn => [conn.backend, conn.url, conn.username, conn.role].join('|');
+let snapTimer = 0;
+function saveSnapshot(list) {
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => {
+    try { localStorage.setItem(SNAP_KEY, JSON.stringify({ owner: snapOwner(agents.get().conn), sessions: list.slice(0, 100) })); } catch (_) {}
+  }, 500);
+}
+function readSnapshot(conn) {
+  try {
+    const snap = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null');
+    if (snap?.owner !== snapOwner(conn) || !Array.isArray(snap.sessions)) return null;
+    const sessions = {}, order = [];
+    for (const s of snap.sessions) if (s && s.id) { sessions[s.id] = s; order.push(s.id); }
+    return { sessions, order };
+  } catch (_) { return null; }
+}
 function setSessions(list) {
   const sessions = {}, order = [];
   for (const s of list || []) { if (s && s.id) { sessions[s.id] = s; order.push(s.id); } }
   agents.set({ sessions, order });
+  saveSnapshot(order.map(id => sessions[id]));
 }
 function upsert(s) {
   if (!s || !s.id) return;
@@ -169,8 +195,9 @@ export async function refreshConnection() {
     if (conn.url !== prev.url || conn.username !== prev.username || conn.role !== prev.role || conn.backend !== prev.backend) {
       historyRevision++;
       historyRequested = false;
+      const snap = state === 'ready' ? readSnapshot(conn) : null;
       agents.set({
-        conn, sessions: {}, order: [], unified: [], historyOffset: 0, historyTotal: -1, historyError: '',
+        conn, sessions: snap?.sessions || {}, order: snap?.order || [], unified: [], historyOffset: 0, historyTotal: -1, historyError: '',
         approvals: [], restore: [], clis: [], cases: [], settings: {}, planUsage: null, turns: {}, completed: {}, loaded: false, live: false,
       });
       if (stop) {
@@ -178,6 +205,9 @@ export async function refreshConnection() {
         stop = state === 'ready' ? openEventStream() : null;
       }
     } else agents.set({ conn });
+    // La liste n'attend pas l'ouverture du flux d'événements, qui la relit
+    // aussi une fois branché.
+    if (state === 'ready' && !agents.get().loaded) refreshAll().catch(() => {});
     return state;
   } catch (e) {
     agents.set({ conn: { ...agents.get().conn, state: 'error', error: e.message } });

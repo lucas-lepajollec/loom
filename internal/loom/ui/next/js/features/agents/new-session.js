@@ -11,7 +11,7 @@ import { Modal, toast } from '../../ui/dialog.js';
 import { ListPick } from '../../ui/listpick.js';
 import { app, refreshLibrary, refreshWorkspace } from '../../core/state.js';
 import { api, flattenPrompt, sendPrompt } from './client.js';
-import { agents, cliLogo, ensureHistory, projectOf, queueCommand } from './store.js';
+import { agents, blocking, cliLogo, ensureHistory, projectOf, queueCommand } from './store.js';
 import { agentDraftKey, createSession, supportsModel } from './actions.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import { openSession } from './nav.js';
@@ -184,7 +184,7 @@ async function sendFirstMessage(id, mode, text) {
     if (mode === 'claude' || mode === 'shell') {
       const [session, pending] = await Promise.all([api.session(id), api.approvals()]);
       if (session?.pid != null && !session.isWorking && Array.isArray(pending?.approvals) &&
-          !pending.approvals.some(a => a.sessionId === id && a.kind !== 'idle')) {
+          !pending.approvals.some(a => a.sessionId === id && blocking(a))) {
         attempted = true;
         await sendPrompt(id, text);
         return;

@@ -271,6 +271,9 @@ func decodeAntigravity(path string) ([]Block, map[int]int, error) {
 			if turn == 0 {
 				continue
 			}
+			if text := strings.TrimSpace(pbString(fs, 20, 3)); text != "" {
+				out = append(out, Block{Kind: "thinking", Label: "Thinking", Role: "assistant", Text: text, Timestamp: ts, Turn: turn})
+			}
 			for _, call := range pbGet(fs, 20, 7) {
 				sub, ok := pbParse(call.bytes)
 				if !ok {

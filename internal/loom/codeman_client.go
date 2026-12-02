@@ -237,7 +237,14 @@ func codemanReadFullConversation(ctx context.Context, id string, maxMessages int
 	if err := codemanAPIRequest(ctx, http.MethodGet, "/sessions/"+url.PathEscape(id)+"/last-response?context=full", nil, nil, &resp); err != nil {
 		return nil, "", err
 	}
-	msgs := resp.Messages
+	// Reasoning is for the person watching the session, not for an
+	// orchestrator reading its outcome.
+	msgs := resp.Messages[:0]
+	for _, m := range resp.Messages {
+		if m.Kind != "thinking" {
+			msgs = append(msgs, m)
+		}
+	}
 	if len(msgs) > maxMessages {
 		msgs = msgs[len(msgs)-maxMessages:]
 	}

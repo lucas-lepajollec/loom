@@ -12,6 +12,7 @@ import (
 type ApprovalOption struct {
 	N     int    `json:"n"`
 	Label string `json:"label"`
+	Hint  string `json:"hint,omitempty"`
 }
 
 // Approval is a request a session is waiting on: a permission, a question,
@@ -157,7 +158,7 @@ func (a *approvals) raiseFromScreen(sessionID, kind, title, frame string, option
 		}
 		return
 	}
-	a.put(&Approval{SessionID: sessionID, Kind: kind, Message: title, Options: options, AnswerInTerminal: terminalOnly, Context: clip(frame, 4000), Source: "screen"})
+	a.put(&Approval{SessionID: sessionID, Kind: kind, Message: title, ToolSummary: dialogSubject(frame), Options: options, AnswerInTerminal: terminalOnly, Context: clip(frame, 4000), Source: "screen"})
 }
 
 // clearScreen resolves a dialog that left the screen.

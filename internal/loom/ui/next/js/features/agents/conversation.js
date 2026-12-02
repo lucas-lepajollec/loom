@@ -29,8 +29,27 @@ import { openPreview, openPreviewItem, openPanelTab, notePreviewMentions, collec
 // arrière-plan. Borné en nombre de sessions pour garder la mémoire légère.
 const CONV_CACHE_MAX = 24;
 const convCache = new Map();
+// La conversation ouverte survit aussi au rechargement de la page
+// (sessionStorage, une seule à la fois, bornée).
+const CONV_STORE = 'loom.agents.conv';
+function storedConversation(id) {
+  try {
+    const hit = JSON.parse(sessionStorage.getItem(CONV_STORE) || 'null');
+    return hit?.id === id && Array.isArray(hit.blocks) ? { blocks: hit.blocks, edits: hit.edits || [], scrollTop: 0, stick: true } : null;
+  } catch (_) { return null; }
+}
+let storeTimer = 0;
+function storeConversation(id, entry) {
+  clearTimeout(storeTimer);
+  storeTimer = setTimeout(() => {
+    try {
+      const raw = JSON.stringify({ id, blocks: entry.blocks, edits: entry.edits });
+      if (raw.length < 1_500_000) sessionStorage.setItem(CONV_STORE, raw);
+    } catch (_) {}
+  }, 800);
+}
 function cacheGet(id) {
-  const hit = convCache.get(id);
+  const hit = convCache.get(id) || storedConversation(id);
   if (!hit) return null;
   convCache.delete(id);
   convCache.set(id, hit);
@@ -40,11 +59,13 @@ function cacheSet(id, patch) {
   const next = { ...(convCache.get(id) || { blocks: null, edits: [], scrollTop: 0, stick: true }), ...patch };
   convCache.delete(id);
   convCache.set(id, next);
+  if (next.blocks && (patch.blocks || patch.edits)) storeConversation(id, next);
   while (convCache.size > CONV_CACHE_MAX) convCache.delete(convCache.keys().next().value);
 }
 export function evictConversationCache(id) {
   if (id) convCache.delete(id);
   else convCache.clear();
+  try { if (!id || storedConversation(id)) sessionStorage.removeItem(CONV_STORE); } catch (_) {}
 }
 
 function sameBlocks(a, b) {
@@ -181,8 +202,21 @@ function Prompt({ text }) {
 // Une étape d'outil dont le moteur connaît l'entrée ou la sortie se déplie.
 const WorkItems = ({ items }) => items.map((x, i) => x.k === 'say'
   ? html`<div key=${i} class="cv-say md" dangerouslySetInnerHTML=${{ __html: md(x.text) }}></div>`
+  : x.k === 'think' ? html`<${Thought} key=${i} text=${x.text} />`
   : x.tool && (x.tool.input || x.tool.output) ? html`<${ToolStep} key=${i} item=${x} />`
   : html`<${Step} key=${i} icon=${x.kind === 'tool' ? 'terminal' : 'activity'} title=${x.full}>${x.text}</${Step}>`);
+
+// Réflexion du modèle : une ligne « Réflexion » qui se déplie sur le texte.
+function Thought({ text }) {
+  const [open, setOpen] = useState(false);
+  const first = text.split('\n').map(l => l.trim()).find(Boolean) || '';
+  return html`<div class=${cls('cv-tool cv-think', open && 'open')}>
+    <button type="button" class="cv-step cv-tool-h" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
+      <${Icon} n="brain" /><span class="cv-step-t"><span>${t('conv.thinking')}</span>${!open && html`<span class="cv-think-peek"> · ${first.replace(/[*_#`]/g, '')}</span>`}</span><${Icon} n="right" class="cv-chev" />
+    </button>
+    ${open && html`<div class="cv-think-b md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>`}
+  </div>`;
+}
 
 const pretty = raw => { try { return JSON.stringify(JSON.parse(raw), null, 2); } catch (_) { return raw; } };
 

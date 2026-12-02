@@ -5,10 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 )
 
 func contentETag(b []byte) string {
@@ -111,6 +116,9 @@ func (a Assets) Next(w http.ResponseWriter, r *http.Request) {
 		}
 		ext = ".html"
 	}
+	if ext == ".html" {
+		b = cachedModulePreload(b, a.NextFS)
+	}
 	ApplySecurityHeaders(w)
 	w.Header().Set("Content-Type", nextContentType(ext))
 	if ext == ".html" {
@@ -137,6 +145,95 @@ func (a Assets) Next(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(b)
 	}
+}
+
+var (
+	staticImportRe = regexp.MustCompile(`(?m)^\s*(?:import|export)\s[^'";]*?\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]`)
+	importmapRe    = regexp.MustCompile(`<script type="importmap">([^<]*)</script>`)
+	moduleEntryRe  = regexp.MustCompile(`<script type="module" src="(/next/[^"]+)"></script>`)
+)
+
+var preloadCache struct {
+	sync.Mutex
+	key  string
+	at   time.Time
+	html []byte
+}
+
+// cachedModulePreload reuses the import graph for a few seconds: reading
+// every module on each page load would cost more than it saves.
+func cachedModulePreload(html []byte, nextFS fs.FS) []byte {
+	key := contentETag(html)
+	preloadCache.Lock()
+	defer preloadCache.Unlock()
+	if preloadCache.key != key || time.Since(preloadCache.at) > 10*time.Second {
+		preloadCache.key, preloadCache.at, preloadCache.html = key, time.Now(), withModulePreload(html, nextFS)
+	}
+	return preloadCache.html
+}
+
+// withModulePreload adds a <link rel="modulepreload"> for every module the
+// entry point imports statically. The UI ships as plain ES modules: without
+// the list, the browser discovers them one import level at a time, one round
+// trip per level, on every reload.
+func withModulePreload(html []byte, nextFS fs.FS) []byte {
+	m := moduleEntryRe.FindSubmatchIndex(html)
+	if m == nil || bytes.Contains(html, []byte(`rel="modulepreload"`)) {
+		return html
+	}
+	bare := map[string]string{}
+	if im := importmapRe.FindSubmatch(html); im != nil {
+		var spec struct {
+			Imports map[string]string `json:"imports"`
+		}
+		if json.Unmarshal(im[1], &spec) == nil {
+			bare = spec.Imports
+		}
+	}
+	entry := string(html[m[2]:m[3]])
+	seen := map[string]bool{entry: true}
+	queue := []string{entry}
+	for len(queue) > 0 {
+		url := queue[0]
+		queue = queue[1:]
+		b, err := fs.ReadFile(nextFS, "ui"+url)
+		if err != nil {
+			continue
+		}
+		for _, sm := range staticImportRe.FindAllSubmatch(b, -1) {
+			spec := string(sm[1])
+			if spec == "" {
+				spec = string(sm[2])
+			}
+			var dep string
+			switch {
+			case strings.HasPrefix(spec, "./"), strings.HasPrefix(spec, "../"):
+				dep = path.Join(path.Dir(url), spec)
+			case strings.HasPrefix(spec, "/next/"):
+				dep = spec
+			default:
+				dep = bare[spec]
+			}
+			if dep != "" && strings.HasPrefix(dep, "/next/") && !seen[dep] {
+				seen[dep] = true
+				queue = append(queue, dep)
+			}
+		}
+	}
+	delete(seen, entry)
+	list := make([]string, 0, len(seen))
+	for u := range seen {
+		list = append(list, u)
+	}
+	sort.Strings(list)
+	var links bytes.Buffer
+	for _, u := range list {
+		links.WriteString(`<link rel="modulepreload" href="` + u + "\">\n")
+	}
+	out := make([]byte, 0, len(html)+links.Len())
+	out = append(out, html[:m[0]]...)
+	out = append(out, links.Bytes()...)
+	return append(out, html[m[0]:]...)
 }
 
 // handleIndex sert l'interface à la racine.

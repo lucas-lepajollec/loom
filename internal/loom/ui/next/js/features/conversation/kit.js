@@ -61,14 +61,21 @@ function FileRow({ file, loadDiff }) {
 }
 
 // Carte « N fichiers modifiés +x −y » ; chaque fichier se déplie sur son diff.
+// Au-delà de CHANGES_MAX fichiers, la suite est dans l'onglet Modifications.
+export const CHANGES_MAX = 5;
 export function Changes({ changes, loadDiff, onReview }) {
+  const [all, setAll] = useState(false);
   if (!changes?.files.length) return null;
+  const rest = all ? 0 : Math.max(0, changes.files.length - CHANGES_MAX);
+  const shown = rest ? changes.files.slice(0, CHANGES_MAX) : changes.files;
   return html`<div class="cv-changes">
     <div class="cv-changes-h"><span>${t('conv.files_changed', { n: changes.files.length })}</span>
       <em class="cv-add">+${changes.added}</em><em class="cv-del">−${changes.removed}</em>
       <span class="grow"></span>
       ${onReview && html`<button type="button" class="cv-link" onClick=${onReview}>${t('conv.review')}<${Icon} n="right" /></button>`}</div>
-    ${changes.files.map(f => html`<${FileRow} key=${f.path} file=${f} loadDiff=${loadDiff} />`)}
+    ${shown.map(f => html`<${FileRow} key=${f.path} file=${f} loadDiff=${loadDiff} />`)}
+    ${rest > 0 && html`<button type="button" class="cv-file-more" onClick=${() => onReview ? onReview() : setAll(true)}>
+      <span>${t('conv.files_more', { n: rest })}</span><${Icon} n="right" /></button>`}
   </div>`;
 }
 
@@ -104,7 +111,7 @@ export function Tray({ icon = 'lock', title, meta, detail, context, choices, bus
     ${context}
     ${(choices.length > 0 || extra) && html`<div class=${cls('cv-acts', vertical && 'vertical')}>
       ${choices.map((c, i) => html`<button type="button" key=${i}
-          class=${cls('cv-choice', c.primary && 'primary', c.deny && 'deny')} disabled=${busy} onClick=${c.run}>
+          class=${cls('cv-choice', c.primary && 'primary', c.deny && 'deny', c.quiet && 'quiet')} disabled=${busy} onClick=${c.run}>
         <span class="cv-choice-t"><span>${c.label}</span>${c.sub && html`<small>${c.sub}</small>`}</span>
         ${c.hint && html`<kbd aria-hidden="true">${c.hint}</kbd>`}</button>`)}
       ${extra}

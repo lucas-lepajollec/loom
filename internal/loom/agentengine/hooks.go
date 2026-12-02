@@ -162,7 +162,7 @@ func (e *Engine) HandleHook(ev HookEvent) (string, error) {
 		if m := permissionToolRe.FindStringSubmatch(in.Message); m != nil {
 			tool = m[1]
 		}
-		if a := e.approval.forSession(id); a == nil || a.Kind == "idle" {
+		if a := e.approval.forSession(id); a == nil || a.Kind == "idle" || a.Kind == "menu" {
 			e.approval.raiseFromHook(id, "permission", tool, "", in.Message)
 		}
 		rs.signal("blocked")
