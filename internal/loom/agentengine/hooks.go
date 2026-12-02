@@ -67,8 +67,12 @@ type claudeHookInput struct {
 		ID          string `json:"id"`
 		DisplayName string `json:"display_name"`
 	} `json:"model"`
-	Version string `json:"version"`
-	Cost    struct {
+	Version    string `json:"version"`
+	RateLimits struct {
+		FiveHour *rateWindow `json:"five_hour"`
+		SevenDay *rateWindow `json:"seven_day"`
+	} `json:"rate_limits"`
+	Cost struct {
 		TotalCostUSD float64 `json:"total_cost_usd"`
 	} `json:"cost"`
 	ContextWindow struct {
@@ -170,7 +174,53 @@ func (e *Engine) HandleHook(ev HookEvent) (string, error) {
 	return "", nil
 }
 
+type rateWindow struct {
+	UsedPercentage *float64 `json:"used_percentage"`
+	ResetsAt       *float64 `json:"resets_at"`
+}
+
+func (w *rateWindow) usage() map[string]any {
+	if w == nil || w.UsedPercentage == nil || w.ResetsAt == nil || *w.ResetsAt <= 0 {
+		return nil
+	}
+	used := *w.UsedPercentage
+	if used < 0 {
+		used = 0
+	} else if used > 100 {
+		used = 100
+	}
+	return map[string]any{"usedPercentage": used, "resetAt": int64(*w.ResetsAt * 1000)}
+}
+
+// planFromStatus turns the status line's subscription limits into the
+// planUsage the interface shows (Claude's 5-hour and 7-day windows).
+func (e *Engine) planFromStatus(in claudeHookInput) {
+	five, seven := in.RateLimits.FiveHour.usage(), in.RateLimits.SevenDay.usage()
+	if five == nil && seven == nil {
+		return
+	}
+	next := map[string]any{}
+	for k, v := range e.planUsage() {
+		next[k] = v
+	}
+	changed := false
+	for k, v := range map[string]map[string]any{"fiveHour": five, "sevenDay": seven} {
+		if v == nil {
+			continue
+		}
+		if old, ok := next[k].(map[string]any); !ok || old["usedPercentage"] != v["usedPercentage"] || old["resetAt"] != v["resetAt"] {
+			changed = true
+		}
+		next[k] = v
+	}
+	if changed {
+		next["updatedAt"] = time.Now().UnixMilli()
+		e.SetPlanUsage(next)
+	}
+}
+
 func (e *Engine) statusline(rs *runtimeSession, in claudeHookInput) string {
+	e.planFromStatus(in)
 	rs.mu.Lock()
 	changed := false
 	if name := strings.TrimSpace(in.Model.DisplayName); name != "" && (rs.s.DisplayModel == nil || rs.s.DisplayModel.Model != name) {

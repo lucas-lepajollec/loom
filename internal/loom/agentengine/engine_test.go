@@ -281,3 +281,26 @@ func TestShellSessionInTmux(t *testing.T) {
 		t.Fatal("pane still running after close")
 	}
 }
+
+func TestStatuslinePlanUsage(t *testing.T) {
+	e := newTestEngine(t)
+	s, err := e.Create(CreateOptions{WorkingDir: t.TempDir(), Mode: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"session_id":"conv","model":{"display_name":"Opus 5.5"},"version":"2.1.334","cost":{"total_cost_usd":0.5},
+	"context_window":{"context_window_size":200000,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":49000}},
+	"rate_limits":{"five_hour":{"used_percentage":27,"resets_at":1796250000},"seven_day":{"used_percentage":4,"resets_at":1796800000}}}`
+	text, err := e.HandleHook(HookEvent{Event: "statusline", SessionID: s.ID, Payload: []byte(payload)})
+	if err != nil || text != "Opus 5.5 · 25%" {
+		t.Fatalf("status line = %q %v", text, err)
+	}
+	got, _ := e.Session(s.ID)
+	if got.ClaudeSessionID != "conv" || got.TotalCost != 0.5 || got.DisplayModel.Model != "Opus 5.5" {
+		t.Fatalf("session = %+v", got)
+	}
+	p := e.planUsage()
+	if p["fiveHour"].(map[string]any)["usedPercentage"] != 27.0 || p["sevenDay"].(map[string]any)["resetAt"] != int64(1796800000000) {
+		t.Fatalf("plan = %v", p)
+	}
+}
