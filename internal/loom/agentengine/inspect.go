@@ -62,9 +62,14 @@ type gitRepo struct {
 var gitEnv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C"}
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitWithStdin(ctx, dir, nil, args...)
+}
+
+func gitWithStdin(ctx context.Context, dir string, stdin io.Reader, args ...string) (string, error) {
 	base := []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.external=", "-c", "log.showSignature=false", "-c", "core.quotepath=false"}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
 	cmd.Dir = dir
+	cmd.Stdin = stdin
 	cmd.Env = append(os.Environ(), gitEnv...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -290,7 +295,7 @@ func (e *Engine) GitDiff(id, repo, path, kind string) (map[string]any, error) {
 	var err error
 	switch kind {
 	case "staged":
-		out, err = git(ctx, repo, "diff", "--no-ext-diff", "--no-textconv", "--cached", "--", path)
+		out, err = gitWithStdin(ctx, repo, strings.NewReader(path+"\x00"), "diff", "--no-ext-diff", "--no-textconv", "--cached", "--pathspec-from-file=-", "--pathspec-file-nul")
 	case "untracked":
 		full := filepath.Join(repo, path)
 		b, rerr := readHead(full, 256<<10)
@@ -308,7 +313,7 @@ func (e *Engine) GitDiff(id, repo, path, kind string) (map[string]any, error) {
 		}
 		out = sb.String()
 	default:
-		out, err = git(ctx, repo, "diff", "--no-ext-diff", "--no-textconv", "--", path)
+		out, err = gitWithStdin(ctx, repo, strings.NewReader(path+"\x00"), "diff", "--no-ext-diff", "--no-textconv", "--pathspec-from-file=-", "--pathspec-file-nul")
 	}
 	if err != nil {
 		return nil, err
@@ -322,7 +327,7 @@ func (e *Engine) GitDiff(id, repo, path, kind string) (map[string]any, error) {
 }
 
 func readHead(path string, n int64) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := hostOpen(path)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +445,7 @@ func (e *Engine) FileContent(id, p string, lines int) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := os.Stat(full)
+	st, err := hostStat(full)
 	if err != nil || st.IsDir() {
 		return nil, &apiError{404, "NOT_FOUND", "file not found"}
 	}
@@ -501,7 +506,7 @@ func (e *Engine) RegisterAttachment(id, p string) (Attachment, error) {
 	if err != nil {
 		return Attachment{}, &apiError{404, "NOT_FOUND", "file not found"}
 	}
-	st, err := os.Stat(real)
+	st, err := hostStat(real)
 	if err != nil || st.IsDir() {
 		return Attachment{}, &apiError{404, "NOT_FOUND", "file not found"}
 	}

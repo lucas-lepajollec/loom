@@ -3,7 +3,6 @@ package agentengine
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -54,7 +53,7 @@ func (e *Engine) ImportCodeman(dir string) (ImportReport, error) {
 
 func (e *Engine) importCodeman(dir, socket string) (ImportReport, error) {
 	rep := ImportReport{Settings: []string{}}
-	b, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	b, err := hostReadFile(filepath.Join(dir, "state.json"))
 	if err != nil {
 		return rep, errors.New("no Codeman state found in " + dir)
 	}
@@ -67,7 +66,7 @@ func (e *Engine) importCodeman(dir, socket string) (ImportReport, error) {
 		return rep, errors.New("Codeman state is unreadable")
 	}
 	muxNames := map[string]string{}
-	if mb, err := os.ReadFile(filepath.Join(dir, "mux-sessions.json")); err == nil {
+	if mb, err := hostReadFile(filepath.Join(dir, "mux-sessions.json")); err == nil {
 		var list []struct {
 			SessionID string `json:"sessionId"`
 			MuxName   string `json:"muxName"`
@@ -187,7 +186,7 @@ func (e *Engine) importCodeman(dir, socket string) (ImportReport, error) {
 		e.cron.mu.Unlock()
 		rep.Cron++
 	}
-	if sb, err := os.ReadFile(filepath.Join(dir, "settings.json")); err == nil {
+	if sb, err := hostReadFile(filepath.Join(dir, "settings.json")); err == nil {
 		var cs map[string]any
 		if json.Unmarshal(sb, &cs) == nil {
 			patch := map[string]any{}

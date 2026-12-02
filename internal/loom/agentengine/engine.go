@@ -475,7 +475,7 @@ func cleanDir(dir string) (string, error) {
 		return "", errors.New("workingDir must be an absolute path")
 	}
 	dir = filepath.Clean(dir)
-	st, err := os.Stat(dir)
+	st, err := hostStat(dir)
 	if err != nil || !st.IsDir() {
 		return "", fmt.Errorf("folder not found: %s", dir)
 	}

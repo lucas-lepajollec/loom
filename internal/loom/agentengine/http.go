@@ -470,7 +470,7 @@ func lastTurn(blocks []Block) []Block {
 }
 
 func serveFile(w http.ResponseWriter, r *http.Request, p string) {
-	f, err := os.Open(p)
+	f, err := hostOpen(p)
 	if err != nil {
 		sendError(w, &apiError{404, "NOT_FOUND", "file not found"})
 		return
@@ -498,7 +498,7 @@ func browse(p string) (map[string]any, error) {
 		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
 	}
 	p = filepath.Clean(p)
-	ents, err := os.ReadDir(p)
+	ents, err := hostReadDir(p)
 	if err != nil {
 		return nil, &apiError{404, "NOT_FOUND", "folder not found"}
 	}
@@ -511,7 +511,7 @@ func browse(p string) (map[string]any, error) {
 		full := filepath.Join(p, name)
 		isDir := en.IsDir()
 		if en.Type()&os.ModeSymlink != 0 {
-			if st, err := os.Stat(full); err == nil {
+			if st, err := hostStat(full); err == nil {
 				isDir = st.IsDir()
 			}
 		}
