@@ -21,6 +21,7 @@ import { AccessScreen } from './access.js';
 import { initTouch } from './touch.js';
 import { BackButton, BurgerButton, PhoneBackLink, PhoneDrawerMenu, PhoneTabs } from './phone-nav.js';
 import { groupOf } from './sections.js';
+import { useNativePresence } from '../features/agents/native-store.js';
 import { agents, useAgentsPresence } from '../features/agents/store.js';
 import { NewSessionHost } from '../features/agents/side.js';
 import { inboxItems } from './inbox.js';
@@ -101,6 +102,7 @@ function App() {
   });
   useEffect(() => visibleRefresh(refreshLoomApprovals, 4000), []);
   useAgentsPresence();
+  useNativePresence();
   useShortcuts(phone);
   return html`<div class=${cls('app', phone && 'phone-app')}>
     ${!phone && html`<${Sidebar} />`}

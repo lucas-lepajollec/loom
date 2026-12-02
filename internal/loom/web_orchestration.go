@@ -40,12 +40,7 @@ func handleOrchestrationState(w http.ResponseWriter, r *http.Request) {
 	// Best-effort quick sync with Codeman so deleted sessions mark stopped
 	// and live sessions always have their 0600 bridge file ready.
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	if live, err := codemanListSessions(ctx); err == nil {
-		ids := make(map[string]bool, len(live))
-		for _, s := range live {
-			ids[s.ID] = true
-		}
-		orchSyncWithLive(ids)
+	if live, ok := orchestrationSessions(ctx); ok {
 		orchEnsureBridgeFiles(live)
 	}
 	cancel()
@@ -70,7 +65,7 @@ func handleOrchestrationReparent(w http.ResponseWriter, r *http.Request) {
 	}
 	liveMap := map[string]codemanSessionInfo{}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	if live, err := codemanListSessions(ctx); err == nil {
+	if live, ok := orchestrationSessions(ctx); ok {
 		for _, s := range live {
 			liveMap[s.ID] = s
 		}
@@ -228,14 +223,14 @@ func handleOrchestrationStopTree(w http.ResponseWriter, r *http.Request) {
 	for i := len(targets) - 1; i >= 0; i-- {
 		node := targets[i]
 		if strings.ToLower(strings.TrimSpace(req.Mode)) == "interrupt" {
-			if err := codemanInterruptSession(r.Context(), node.SessionID); err != nil {
+			if err := orchestrationAction(r.Context(), node.SessionID, "interrupt"); err != nil {
 				errs = append(errs, node.SessionID+": "+err.Error())
 				continue
 			}
 			stopped = append(stopped, node.SessionID)
 			continue
 		}
-		if err := codemanDeleteSession(r.Context(), node.SessionID, true); err != nil {
+		if err := orchestrationAction(r.Context(), node.SessionID, "close"); err != nil {
 			low := strings.ToLower(err.Error())
 			if !strings.Contains(low, "not_found") && !strings.Contains(low, "not found") {
 				errs = append(errs, node.SessionID+": "+err.Error())

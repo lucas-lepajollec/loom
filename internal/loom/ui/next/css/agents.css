@@ -771,3 +771,17 @@ html.touch .cm-term-box{-webkit-text-size-adjust:100%}
   .attention-lane{padding:9px}
   .attention-session{min-height:var(--touch-target)}
 }
+
+.native-agents,.native-thread{padding:clamp(12px,3vw,32px);width:100%;min-width:0}
+.native-thread{display:flex;flex-direction:column;flex:1;min-height:0;gap:12px}
+.native-controls,.native-list .item{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.native-controls label{display:grid;gap:4px}
+.native-controls textarea{min-width:140px;resize:vertical}
+.native-list{display:grid;gap:6px;margin-block:16px}
+.native-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.native-row,.native-log details,.native-log .card{padding:8px 0;overflow-wrap:anywhere}
+.native-row>div,.native-log pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.native-row[data-kind=user]{border-inline-start:2px solid currentColor;padding-inline-start:10px}
+
+.native-thread>.term-view{flex:1;min-height:0;position:relative}
+.cm-tile-b>.native-thread{height:100%;padding:8px}

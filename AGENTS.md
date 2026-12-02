@@ -8,20 +8,18 @@ machine paths, model files or local state.
 ## Product boundaries
 
 Loom is a local-first workspace with two kinds of sessions in one list:
-discussions with a Local or Cloud model, and agent sessions run by Codeman.
+discussions with a Local or Cloud model, and agent sessions owned by Loom or by a connected Codeman.
 Folders only group sessions; no folder or project context is sent to models.
 It also manages engines, machines, voice and activity. Brain is being
-retired: do not add new Brain, project-context or shared-preference features. Coding harness
-integration is retired. Do not restore native agent installation, account
-login, model catalogs, sessions, quotas, ACP or other agent protocols. Existing
-transcripts and display events remain readable for migration; they cannot
-launch a retired executor. See [migration](docs/harness-retirement.md).
+retired: do not add new Brain, project-context or shared-preference features. Historical transcripts from retired executors remain readable.
+See [migration](docs/harness-retirement.md).
 
-The Agents module is an interface for an independent Codeman server, not a
-harness layer: Codeman runs the native CLIs and their accounts; Loom relays its
-official `/api/v1`, SSE and terminal WebSocket through `/api/codeman/*` with
-server-side credentials. Do not add agent SDKs, model calls for agents, CLI
-adapters or Codeman internals. See [Agents architecture](docs/agents/architecture.md).
+The native Agents runtime uses installed CLIs, per-installation tmux and
+provider-owned login. Develop its session and conversation contracts in
+`internal/loom/nativeagent`. Keep native login and provider credentials with
+the CLI. Agents using Codeman still use the authenticated gateway, including
+its terminal and event stream. See the [runtime and cutover criteria](docs/agents/native-runtime.md)
+and [gateway architecture](docs/agents/architecture.md).
 
 Loom controls external engines without reimplementing inference. Keep engine
 and model state separate; llama.cpp router model changes use its API rather

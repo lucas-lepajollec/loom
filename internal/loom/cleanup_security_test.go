@@ -172,6 +172,14 @@ func TestCleanupCodemanDestinationAndMethods(t *testing.T) {
 		io.WriteString(resp, `{"success":true,"data":{"voiceSettings":{"apiKey":"fixture-voice"}}}`)
 		return resp.Result(), nil
 	})}
+	disconnected := httptest.NewRecorder()
+	handleCodemanProxy(disconnected, httptest.NewRequest("GET", "/api/codeman/v1/settings", nil))
+	if disconnected.Code != http.StatusConflict || calls != 0 {
+		t.Fatalf("disconnected proxy reached an upstream: HTTP %d, calls %d", disconnected.Code, calls)
+	}
+	if err := updateCodemanConnection(b, "", true); err != nil {
+		t.Fatal(err)
+	}
 	for _, method := range []string{"GET", "PUT"} {
 		w := httptest.NewRecorder()
 		handleCodemanProxy(w, httptest.NewRequest(method, "/api/codeman/v1/%73ettings", nil))

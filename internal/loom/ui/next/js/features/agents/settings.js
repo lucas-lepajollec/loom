@@ -1,5 +1,7 @@
 // Codeman's settings are server-wide. Scalar fields save independently;
 // Codeman replaces nested settings objects, so edits to them are serialized.
+import { get } from '../../core/api.js';
+import { defaultLocalCLI, saveDefaultLocalCLI } from './native-store.js';
 import { t, locale } from '../../core/i18n.js';
 import { ListPick } from '../../ui/listpick.js';
 import { html, useState, useEffect, useLayoutEffect, useRef, useStore } from '../../core/lib.js';
@@ -413,6 +415,40 @@ function SettingsPanel({ group, s, save, disabled }) {
 }
 
 const merge = (current, patch) => ({ ...current, ...patch });
+
+export function AgentSettings({ legacy }) {
+  const configured = useStore(agents, s => s.conn.configured);
+  const [inventory, setInventory] = useState(null);
+  const [error, setError] = useState('');
+  const [preferred, setPreferred] = useState(defaultLocalCLI);
+  useEffect(() => {
+    let active = true;
+    if (!legacy) get('/api/agents/native').then(data => { if (active) setInventory(data); })
+      .catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [legacy]);
+  if (legacy) return html`<div><a class="btn sm" href="#/agents/settings">${t('agents.nav.settings')}</a><${CodemanSettings} /></div>`;
+  const installed = inventory?.profiles?.filter(p => p.available) || [];
+  const selectDefault = id => {
+    try { saveDefaultLocalCLI(id); setPreferred(id); }
+    catch (e) { setError(e.message); }
+  };
+  return html`<section class="cm-cfg-body native-settings"><h2>${t('agents.nav.settings')}</h2>
+    <${Group} title=${t('native.title')}>
+      ${error && html`<p class="msg-err" role="alert">${error}</p>`}
+      ${inventory && html`<${Line} label=${t('native.default_cli')} tip=${t('native.default_cli_hint')}>
+        <${Select} value=${installed.some(p=>p.id===preferred)?preferred:''} label=${t('native.default_cli')}
+          options=${[['',t('native.automatic')],...installed.map(p=>[p.id,p.id])]} onChange=${selectDefault} /></${Line}>
+        <${Line} label="tmux">${inventory.available?t('native.ready'):t('native.no_tmux')}</${Line}>
+        <${Line} label=${t('native.conversation')}>${installed.filter(p=>p.conversation).map(p=>p.id).join(', ') || '—'}</${Line}>
+        <${Line} label=${t('native.terminal')}>${installed.filter(p=>!p.conversation).map(p=>p.id).join(', ') || '—'}</${Line}>`}
+      <a class="btn" href="#/agents/new">${t('native.create')}</a>
+    </${Group}>
+    <details><summary>${t('native.compatibility')}</summary>
+      <a class="btn sm" href="#/agents/settings/legacy">${t('native.legacy_settings')}</a>
+      ${configured && html`<a class="btn sm" href="#/agents/new/legacy">${t('native.legacy_new')}</a>`}
+    </details></section>`;
+}
 
 export function CodemanSettings() {
   const conn = useStore(agents, s => s.conn);

@@ -1,4 +1,4 @@
-.PHONY: default help build api web dev test check-ui check-ui-routes clean
+.PHONY: default help build api web dev test check-ui check-ui-routes check-agent-runtime clean
 
 DEV_HOME ?= $(CURDIR)/.project-local/runtime
 DEV_HOST ?= 127.0.0.1
@@ -16,6 +16,7 @@ help:
 	  '                Set DEV_HOST to a LAN IP for phone testing (auth required)' \
 	  'make test       Run the full Go test suite (go test ./...)' \
 	  'make check-ui   Syntax-check ES modules and run Node UI tests' \
+	  'make check-agent-runtime  Test installed agent CLIs, tmux and the conversation UI locally' \
 	  'make clean      Remove bin/' \
 	  'make help       Show this target list'
 
@@ -51,3 +52,11 @@ check-ui-routes: build
 
 clean:
 	rm -rf bin/
+
+# Integration suite for a Unix host with tmux, the three CLIs and ui-routes Playwright.
+check-agent-runtime: build check-ui
+	go test -race ./internal/loom/nativeagent
+	go test -p 2 ./...
+	python3 tools/check-agent-clis.py
+	python3 tools/tests/native-agents/loopback.py --terminals --loom bin/loom
+	node tools/tests/ui-routes/native-agents.mjs bin/loom

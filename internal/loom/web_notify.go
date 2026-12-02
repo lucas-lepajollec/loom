@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/lucas-lepajollec/loom/internal/loom/events"
+	"github.com/lucas-lepajollec/loom/internal/loom/nativeagent"
 	"github.com/lucas-lepajollec/loom/internal/loom/notify"
 	"github.com/lucas-lepajollec/loom/internal/loom/policy"
 	agent "github.com/lucas-lepajollec/loom/internal/loom/runtime"
@@ -196,9 +197,10 @@ func (m *runtimeSessions) notifications(ctx context.Context) *notificationServic
 		return s
 	}
 	s.started = true
-	s.workers.Add(4)
+	s.workers.Add(5)
 	c, unsubscribe := m.events.Subscribe()
 	go func() { defer s.workers.Done(); s.monitorHealth(ctx) }()
+	go func() { defer s.workers.Done(); s.monitorNativeAgents(ctx) }()
 	go func() { defer s.workers.Done(); s.monitorCodemanPush(ctx) }()
 	go func() {
 		defer s.workers.Done()
@@ -257,7 +259,10 @@ func (m *runtimeSessions) notifications(ctx context.Context) *notificationServic
 					answerable := true
 					if e.Type == events.TaskWaiting {
 						answerable = false
-						if session, ok := s.manager.get(e.DiscussionID); ok {
+						if id, ok := nativeEventSession(e); ok {
+							current, err := nativeagent.Current(ctx, nativeRoot(), id)
+							answerable = err == nil && current.Pending > 0
+						} else if session, ok := s.manager.get(e.DiscussionID); ok {
 							for _, r := range session.PendingRequests {
 								if r.ID == e.RequestID {
 									answerable = true
@@ -354,6 +359,9 @@ func (s *notificationService) message(c notify.Config, e events.Event, summaryAl
 		} else if e.RequestID != "" {
 			link += "/" + url.PathEscape(e.RequestID)
 		}
+	}
+	if id, ok := nativeEventSession(e); ok {
+		link = base + "/#/agents/native/" + url.PathEscape(id)
 	}
 	if e.Type == events.ModelNew {
 		link = base + "/#/market"

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lucas-lepajollec/loom/internal/loom/nativeagent"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -278,9 +279,24 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 	}
 
 	// Resolve parent session metadata from Codeman when available (for defaults).
+	useNative := orchestrationNative(parentID)
+	owner := "codeman"
+	if useNative {
+		owner = "loom"
+	}
 	var parentLive *codemanSessionInfo
 	if parentID != "" {
-		if info, err := codemanGetSession(ctx, parentID); err == nil {
+		if useNative {
+			s, err := nativeagent.Read(nativeRoot(), parentID)
+			if err != nil {
+				return subagentSpawnResult{}, err
+			}
+			if s.Archive {
+				return subagentSpawnResult{}, errors.New("archived parent session")
+			}
+			info := nativeSessionInfo(s)
+			parentLive = &info
+		} else if info, err := codemanGetSession(ctx, parentID); err == nil {
 			parentLive = info
 		}
 	}
@@ -289,6 +305,7 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 	if parentID != "" {
 		if _, ok := orchGetNode(parentID); !ok {
 			pNode := OrchestrationNode{
+				Runtime:   owner,
 				SessionID: parentID,
 				RootID:    rootID,
 				Depth:     parentDepth,
@@ -332,6 +349,14 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 		return subagentSpawnResult{}, errors.New("workspace must be 'inherit' or 'worktree'")
 	}
 
+	if useNative {
+		if strings.TrimSpace(args.Task) != "" && cli != "claude" && cli != "codex" && cli != "antigravity" {
+			return subagentSpawnResult{}, errors.New("initial prompts require a conversation-capable CLI")
+		}
+		if err := authorizeNativeSubagent(ctx, workingDir, cli); err != nil {
+			return subagentSpawnResult{}, err
+		}
+	}
 	var wtInfo WorktreeInfo
 	if workspaceMode == "worktree" {
 		var err error
@@ -361,7 +386,13 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 	}
 	applyCLIModelConfig(&createReq, cli, args.Model, args.Effort)
 
-	created, err := codemanCreateSession(ctx, createReq, parentID)
+	var created *codemanSessionInfo
+	var err error
+	if useNative {
+		created = &codemanSessionInfo{ID: nativeagent.NewID()}
+	} else {
+		created, err = codemanCreateSession(ctx, createReq, parentID)
+	}
 	if err != nil {
 		if wtInfo.WorktreePath != "" {
 			_ = removeLoomWorktree(ctx, wtInfo.RepoRoot, wtInfo.WorktreePath, true)
@@ -376,18 +407,30 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 	// Mint scoped session token and write owner-only bridge file BEFORE
 	// POST /sessions/:id/interactive spawns the CLI process.
 	if settings.AutoInjectMCP {
-		if tok, err := mintSessionToken(SessionScope{
-			SessionID:  created.ID,
-			ParentID:   parentID,
-			RootID:     effectiveRoot,
-			Depth:      nextDepth,
-			WorkingDir: workingDir,
-		}); err == nil {
-			_ = writeSessionBridgeFile(created.ID, gatewayURL(), tok)
+		scope := SessionScope{SessionID: created.ID, ParentID: parentID, RootID: effectiveRoot, Depth: nextDepth, WorkingDir: workingDir}
+		tok, tokenErr := mintSessionToken(scope)
+		if tokenErr == nil {
+			tokenErr = writeSessionBridgeFile(created.ID, gatewayURL(), tok)
+			if tokenErr != nil {
+				deleteRawSessionToken(tok)
+			}
+		}
+		if useNative && tokenErr != nil {
+			return subagentSpawnResult{}, tokenErr
+		}
+	}
+	if useNative {
+		if err := startNativeSubagent(ctx, created.ID, args, createReq); err != nil {
+			revokeSessionToken(created.ID)
+			if wtInfo.WorktreePath != "" {
+				_ = removeLoomWorktree(ctx, wtInfo.RepoRoot, wtInfo.WorktreePath, false)
+			}
+			return subagentSpawnResult{}, err
 		}
 	}
 
 	node, err := orchRegisterNode(OrchestrationNode{
+		Runtime:       owner,
 		SessionID:     created.ID,
 		ParentID:      parentID,
 		RootID:        effectiveRoot,
@@ -405,19 +448,30 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 		Status:        "active",
 	})
 	if err != nil {
+		if useNative {
+			_ = nativeagent.Send(ctx, nativeRoot(), created.ID, nativeagent.Action{ID: nativeagent.NewID(), Kind: "close"})
+			revokeSessionToken(created.ID)
+		}
 		return subagentSpawnResult{}, err
 	}
 
-	if err := startSubagentWithPermissions(ctx, created.ID, cli, workspaceMode, settings); err != nil {
+	if !useNative {
+		err = startSubagentWithPermissions(ctx, created.ID, cli, workspaceMode, settings)
+	}
+	if err != nil {
 		orchMarkStopped(created.ID)
 		return subagentSpawnResult{}, fmt.Errorf("session %s created but failed to start: %w", created.ID, err)
 	}
 
 	taskSent := false
 	if promptText := buildInitialWorkerPrompt(role, args.Task, parentID, effectiveRoot, wtInfo.Branch); promptText != "" {
-		codemanWaitReady(ctx, created.ID, cli, 10*time.Second)
-		if _, err := codemanSendPrompt(ctx, created.ID, promptText, false, 0); err == nil {
-			taskSent = true
+		if useNative {
+			taskSent = nativeInitialSend(ctx, created.ID, promptText) == nil
+		} else {
+			codemanWaitReady(ctx, created.ID, cli, 10*time.Second)
+			if _, err := codemanSendPrompt(ctx, created.ID, promptText, false, 0); err == nil {
+				taskSent = true
+			}
 		}
 	}
 
@@ -428,7 +482,7 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 		FromRole:    "orchestrator",
 		ToSession:   created.ID,
 		Kind:        "handoff",
-		Text:        fmt.Sprintf("Spawned %s (%s%s)", role, cli, func() string {
+		Text: fmt.Sprintf("Spawned %s (%s%s)", role, cli, func() string {
 			if wtInfo.Branch != "" {
 				return ", branch " + wtInfo.Branch
 			}
@@ -527,13 +581,10 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 		}
 		settings := loadOrchestrationSettings()
 		liveMap := map[string]codemanSessionInfo{}
-		if live, err := codemanListSessions(ctx); err == nil {
-			liveIDs := make(map[string]bool, len(live))
+		if live, ok := orchestrationSessions(ctx); ok {
 			for _, s := range live {
 				liveMap[s.ID] = s
-				liveIDs[s.ID] = true
 			}
-			orchSyncWithLive(liveIDs)
 		}
 		var nodes []OrchestrationNode
 		if rootID != "" {
@@ -577,7 +628,7 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 		if timeoutMs <= 0 {
 			timeoutMs = 60000
 		}
-		wr, err := codemanSendPrompt(ctx, args.SessionID, args.Message, args.Wait, timeoutMs)
+		wr, err := orchestrationSend(ctx, args.SessionID, args.Message, args.Wait, timeoutMs)
 		if err != nil {
 			return nil, subagentSendResult{}, err
 		}
@@ -660,7 +711,7 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 					}
 					return
 				}
-				wr, err := codemanWaitSession(waitCtx, node.SessionID, codemanWaitSignals(node.CLI), timeoutMs, false)
+				wr, err := orchestrationWait(waitCtx, node.SessionID, node.CLI, timeoutMs)
 				if err != nil {
 					outcomes[idx] = subagentWaitOutcome{SessionID: node.SessionID, Role: node.Role, Error: err.Error()}
 					return
@@ -711,7 +762,17 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 			Branch:    node.Branch,
 			Mode:      readMode,
 		}
-		if readMode == "full" {
+		if orchestrationNative(args.SessionID) {
+			msgs, txt, e := nativeWorkerTranscript(ctx, args.SessionID, args.MaxMessages)
+			if e != nil {
+				return nil, subagentReadResult{}, e
+			}
+			res.Source = "loom"
+			res.Response = txt
+			if readMode == "full" {
+				res.Messages = msgs
+			}
+		} else if readMode == "full" {
 			msgs, lastTxt, err := codemanReadFullConversation(ctx, args.SessionID, args.MaxMessages)
 			if err == nil && (len(msgs) > 0 || lastTxt != "") {
 				res.Source = "transcript"
@@ -733,7 +794,7 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 			res.Source = src
 			res.Response = txt
 		}
-		if args.IncludeEdits {
+		if args.IncludeEdits && res.Source != "loom" {
 			if files, err := codemanReadEdits(ctx, args.SessionID); err == nil {
 				res.EditedFiles = files
 			}
@@ -762,12 +823,12 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 		}
 		mode := strings.ToLower(strings.TrimSpace(args.Mode))
 		if mode == "interrupt" {
-			if err := codemanInterruptSession(ctx, node.SessionID); err != nil {
+			if err := orchestrationAction(ctx, node.SessionID, "interrupt"); err != nil {
 				return nil, subagentStopResult{}, err
 			}
 			return nil, subagentStopResult{SessionID: node.SessionID, Action: "interrupted"}, nil
 		}
-		if err := codemanDeleteSession(ctx, node.SessionID, true); err != nil {
+		if err := orchestrationAction(ctx, node.SessionID, "close"); err != nil {
 			// If Codeman already dropped it, still mark stopped locally.
 			if !strings.Contains(strings.ToLower(err.Error()), "not_found") && !strings.Contains(strings.ToLower(err.Error()), "not found") {
 				return nil, subagentStopResult{}, err
