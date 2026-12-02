@@ -49,6 +49,10 @@ type codemanSessionState struct {
 // data folder. Live tmux panes are adopted where they run (same session ids,
 // nothing restarted); an import repeated later only adds what is new.
 func (e *Engine) ImportCodeman(dir string) (ImportReport, error) {
+	return e.importCodeman(dir, "codeman")
+}
+
+func (e *Engine) importCodeman(dir, socket string) (ImportReport, error) {
 	rep := ImportReport{Settings: []string{}}
 	b, err := os.ReadFile(filepath.Join(dir, "state.json"))
 	if err != nil {
@@ -80,7 +84,7 @@ func (e *Engine) ImportCodeman(dir string) (ImportReport, error) {
 			order = append(order, id)
 		}
 	}
-	t := e.tmuxFor("codeman")
+	t := e.tmuxFor(socket)
 	for _, id := range order {
 		raw, ok := st.Sessions[id]
 		if !ok {
@@ -104,7 +108,7 @@ func (e *Engine) ImportCodeman(dir string) (ImportReport, error) {
 		s := &Session{
 			ID: cs.ID, Mode: cs.Mode, Name: cs.Name, NameSource: cs.NameSource, WorkingDir: cs.WorkingDir,
 			CreatedAt: cs.CreatedAt, LastActivityAt: cs.LastActivityAt, Status: "stopped", Engine: "loom",
-			Socket: "codeman", MuxName: mux, Adopted: "codeman", DisplayModel: cs.DisplayModel, CLIVersion: cs.CLIVersion,
+			Socket: socket, MuxName: mux, Adopted: "codeman", DisplayModel: cs.DisplayModel, CLIVersion: cs.CLIVersion,
 			TotalCost: cs.TotalCost, InputTokens: cs.InputTokens, OutputTokens: cs.OutputTokens, ContextWindowSize: cs.ContextWindowSize,
 			AutoCompactEnabled: cs.AutoCompact, AutoClearEnabled: cs.AutoClear, AutoResumeEnabled: cs.AutoResume,
 			Pinned: cs.Pinned, PinnedAt: cs.PinnedAt, ParentSessionID: cs.ParentSessionID, LastSubmitAt: cs.LastSubmitAt,

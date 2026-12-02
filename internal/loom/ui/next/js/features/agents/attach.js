@@ -1,5 +1,5 @@
 // Pièces jointes d'un prompt : images collées, fichiers déposés ou choisis.
-// Codeman les range dans le dossier de la session (.codeman-uploads) et rend
+// Le moteur les range dans le dossier de la session (.loom-uploads) et rend
 // leur chemin, que le prompt mentionne : le CLI lit le fichier lui-même.
 import { t } from '../../core/i18n.js';
 import { api } from './client.js';

@@ -1,48 +1,26 @@
-# Codeman feature matrix
+# Agents feature matrix
 
-Status of each Codeman capability in Loom's Agents module (Codeman 1.43.0).
-Categories: **API** = native through the official API, **Partial** = supported
-with documented gaps, **Terminal** = needs the native screen, **External** =
-kept in the official Codeman interface.
+Status of each capability with Loom's engine. **Native** = served by the
+engine; **Per CLI** = depends on what the CLI exposes; **Not carried over** =
+a Codeman feature Loom did not use.
 
-Per-CLI signals: Claude = hooks (stop, answerable approvals, JSONL transcript);
-Codex = rollout transcript, screen-read dialogs (answer in terminal);
-OpenCode/Antigravity/Pi/Gemini = screen-detected idle/working, screen-segmented
-transcript, approvals in terminal; Shell = terminal only.
-
-| Capability | Codeman route / event | Category | Loom status |
-| --- | --- | --- | --- |
-| Connection, auth, version | `GET /me`, `GET /status` | API | Done: server-side Basic auth, sealed password, status/version, official UI link |
-| Live session list and state | `GET /sessions`, `session:*` SSE | API | Done: rail grouped by folder, live state dots, SSE with heartbeat and full resync on reconnect |
-| History and resume | `GET /sessions/unified`, `POST /sessions` + resume fields | API | Done: Claude exact, Codex by thread id, OpenCode/Pi/Grok/Copilot/OMP/DeepSeek latest; Gemini/Antigravity open a fresh session (no resume exposed) |
-| Create session for any CLI | `GET /clis`, `POST /sessions`, `/interactive`, `/shell` | API | Done for every enabled CLI in the registry; model field where the schema accepts it |
-| Send prompt | `POST /sessions/:id/input` | API | Done: single line + `\r`, `clientId`/`seq`, no double send, gated on readiness |
-| Interrupt | input `Esc` | API | Done |
-| Conversation view | `GET /sessions/:id/last-response?context=full` | Partial | Done; structured for Claude/Codex, screen-segmented otherwise; live screen shown when no prompt can be identified |
-| Native terminal | `WS /ws/sessions/:id/terminal`, `GET /terminal?full=1&tail=&lines=` | API | Done: xterm.js, tmux history as Codeman loads it, wheel forwarded to full-screen CLIs (SGR for Claude, page keys otherwise), Ctrl+V kept from the CLI, reconnect, resize with confirmed geometry (focus reclaims it), conversation/terminal/side-by-side |
-| Tile grid (tmux-like) | same WebSocket per pane | API | Done: 2, 3 (main + stack), 4 or 6 panes, draggable dividers, focus and zoom with keyboard chords, drag-and-drop from the sidebar, conversation or terminal per pane, inspector follows focus, per-device layout |
-| To do and conversation approvals | `GET /approvals`, `approval:*` SSE, `answer`, `viewed` and Loom policy requests | Done | Claude and Loom choices are actionable in both views. Codex and other terminal-only dialogs show a captured excerpt and open the live terminal to answer. |
-| Close / detach / restart | `DELETE /sessions/:id?killMux=`, `/interactive` | API | Done with confirmation |
-| Rename | `PUT /sessions/:id/name` | API | Done |
-| Attach files | `POST /sessions/:id/paste-image` (+ `?kind=video`) | API | Done: paste an image or drop files in the composer (thumbnails) or the terminal (path typed); images, documents, videos ≤ 64 MB through Loom; the gateway sends Codeman's `X-Codeman-CSRF` |
-| Activity timeline | `GET /sessions/:id/run-summary` | API | Done |
-| Git status and diffs | `GET /git-status`, `GET /git-diff` | API | Done, read-only, multi-repository |
-| Files | `GET /files`, `GET /file-content` | API | Done: tree and text preview; editing stays in Codeman |
-| Subagents | `GET /sessions/:id/subagents`, `/subagents/:id/transcript`, `subagent:*` | API | Done (Claude) |
-| Session info and options | session state, `/auto-compact`, `/auto-clear` | API | Done: model, CLI version, tokens, cost, prompt cache, auto-compact/clear |
-| Scheduled jobs | `/cron/jobs`, `/cron/runs`, `cron:*` | API | Done: create/edit/enable/run now/delete, run history |
-| Control center | aggregate of the above | API | Done: needs-attention queue, board by state, next runs, latest launches, update check |
-| Plan usage limits | `planUsage` in `/status`, `session:statusTelemetry` | API | Done: Activity → Quotas (Claude, Codex, Antigravity, Copilot), pace, available subscription resets (Codex ones usable from Loom after confirmation), 14-day history per subscription sampled by Loom, quota chip in the Agents bar |
-| Token stats | `GET /token-stats` | API | Done: tokens and Codeman's estimated cost per day |
-| Server settings and CLI registry | `GET/PUT /settings`, `PUT /clis/:id`, `POST /clis/:id/install` | API | Done: sessions, Claude Code, Codex, tracking, terminal/system, CLI enable/install, advanced switches; voice, notifications, tunnel and respawn presets stay in Codeman |
-| Reboot restore | `/reboot-restore`, `/restore`, `/dismiss` | API | Done |
-| Folder browser | `GET /filesystem/browse` | API | Done (Codeman host's view) |
-| Respawn controller, Ralph loops, orchestrator, plans | `/respawn/*`, `/ralph-*`, `/orchestrator/*`, `/plan/*` | External | Reachable through the gateway; UI kept in Codeman (deep link) |
-| Worktrees, cases, linked/remote/Docker cases | `/cases/*`, `/worktrees`, `/docker-*`, `/remote-hosts` | External | Reachable; UI in Codeman |
-| Custom model endpoints, custom CLI entries, MCP sync runs | `/model-endpoints`, `POST /clis`, `/mcp-sync` | External | Switched on from Loom's Settings tab; their editors stay in Codeman |
-| Web tabs, HTML view, voice dictation, Read My Mind | `/webviews`, `/html-view`, `/ws/voice`, `/readmymind` | External | HTML view and voice need Codeman's own origin; kept in Codeman |
-| Push/webhook notifications, tunnel/QR, multi-user admin, self-update | `/push`, `/webhook`, `/tunnel`, `/admin`, `/system/update` | External | Kept in Codeman; Loom shows update availability |
-| Codeman login/logout, hooks | `/auth/*`, `/logout`, `/hook-event` | Blocked | Never relayed by Loom |
-
-Everything marked External is still callable by the gateway, so a later Loom
-screen needs no backend change.
+| Capability | Status |
+| --- | --- |
+| Session list, state, live updates | Native: SSE events, working/idle from the CLI's working line, Claude hooks |
+| Create, start, restart, close, detach, rename, pin | Native |
+| Resume a past conversation | Native: Claude by id, Codex by thread, Antigravity by conversation, others "latest" |
+| Prompts | Native: multi-line paste, Enter re-sent while the composer holds the text, at-most-once delivery |
+| Conversation view | Per CLI: Claude (JSONL with tools), Codex (rollout with commands, file changes and errors), Antigravity (SQLite steps); terminal for the others |
+| `/` menu | Native: built-in commands, project and user commands, skills of the session's CLI |
+| Terminal and grid | Native: tmux capture with history, live WebSocket, resize arbitration between devices |
+| To do and approvals | Claude dialogs answered from Loom; Codex and Antigravity dialogs shown with their screen, answered in the terminal; Loom policy requests |
+| File changes and diffs | Native for Claude and Codex |
+| Git status, files, preview, uploads | Native, all repositories under the session folder |
+| Activity, subagents | Native (subagents: Claude) |
+| Model, cost, context, tokens | Claude (status line), Codex (rollout); quotas from Loom's quota reader |
+| Scheduled tasks | Native: once, interval, daily, weekly, run now, history, capability-folder tasks |
+| Reboot restore | Native: sessions a host reboot stopped are offered for restart |
+| Workspace trust on first launch | Native: confirmed for the folder the user chose (Claude, Codex, Antigravity) |
+| CLI management | Native: enable/disable, install with the documented command, version check against the verified baseline |
+| Import from Codeman | Native: sessions (live panes adopted), schedules, defaults |
+| Respawn/Ralph loops, orchestrator plans, Docker/remote cases, tunnel, voice, web tabs, multi-user | Not carried over (Loom has its own machines, voice, orchestration and access control) |

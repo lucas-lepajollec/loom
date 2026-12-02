@@ -167,7 +167,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
 
 // Demande de l'utilisateur : les fichiers joints (chemins déposés par Codeman)
 // deviennent des puces ; une interruption est une simple ligne.
-const UPLOAD = /(?:^|\s)(\/\S*\.codeman-uploads\/\S+)/g;
+const UPLOAD = /(?:^|\s)(\/\S*\.(?:loom|codeman)-uploads\/\S+)/g;
 function Prompt({ text }) {
   if (/^\[Request interrupted by user[^\]]*\]$/.test(text.trim())) return html`<div class="cv-note">${t('conv.interrupted')}</div>`;
   const files = [...text.matchAll(UPLOAD)].map(m => m[1]);

@@ -193,7 +193,16 @@ func claudeContents(raw json.RawMessage) (string, []claudeContent) {
 }
 
 func (p *claudeParser) pushUser(text, ts string, queued bool) {
-	if len(p.out) == 0 || p.out[len(p.out)-1].Role != "user" {
+	// Consecutive human inputs (a prompt queued while the agent works) share
+	// one turn; tool steps in between do not start a new one.
+	last := ""
+	for i := len(p.out) - 1; i >= 0; i-- {
+		if p.out[i].Kind != "tool" {
+			last = p.out[i].Role
+			break
+		}
+	}
+	if last != "user" {
 		p.turn++
 	}
 	p.out = append(p.out, Block{Kind: "prompt", Label: "Prompt", Role: "user", Text: text, Timestamp: ts, Turn: p.turn, Queued: queued})

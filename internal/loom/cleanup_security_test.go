@@ -140,6 +140,9 @@ func TestCleanupFilesForwardToOneMachine(t *testing.T) {
 
 func TestCleanupCodemanDestinationAndMethods(t *testing.T) {
 	testHome(t)
+	if err := setAgentsBackend(agentsBackendCodeman); err != nil {
+		t.Fatal(err)
+	}
 	a := codemanConfig{URL: "http://first.test", Username: "admin"}
 	b := codemanConfig{URL: "http://second.test", Username: "admin"}
 	if err := updateCodemanConnection(a, "fixture", false); err != nil {
