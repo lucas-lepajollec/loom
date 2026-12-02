@@ -427,14 +427,14 @@ export function AgentSettings({ legacy }) {
       .catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [legacy]);
-  if (legacy) return html`<div class="cm-admin"><div class="native-legacy-back"><a class="btn sm" href="#/agents/settings"><${Icon} n="left" /><span>${t('agents.nav.settings')}</span></a></div><${CodemanSettings} /></div>`;
+  if (legacy) return html`<div class="cm-cc"><div class="native-legacy-back"><a class="btn sm" href="#/agents/settings"><${Icon} n="left" /><span>${t('agents.nav.settings')}</span></a></div><${CodemanSettings} /></div>`;
   const profiles = Array.isArray(inventory?.profiles) ? inventory.profiles : [];
   const installed = profiles.filter(p => p.available);
   const selectDefault = id => {
     try { saveDefaultLocalCLI(id); setPreferred(id); }
     catch (e) { setError(e.message); }
   };
-  return html`<div class="cm-admin native-settings">
+  return html`<div class="cm-cc native-settings">
     <section class="cm-cfg-body">
       <${Group} title=${t('native.title')}>
         ${error && html`<p class="msg-err" role="alert">${error}</p>`}

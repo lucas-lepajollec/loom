@@ -54,7 +54,7 @@ function Tile({ s, i, focused, hidden }) {
         onClick=${() => { focusCell(i); toggleZoom(); }}><${Icon} n=${zoom && focused ? 'shrink' : 'expand'} /></button>
       <button class="icon-btn" aria-label=${t('agents.grid.remove')} title=${t('agents.grid.remove')} onClick=${() => clearCell(i)}><${Icon} n="close" /></button>
     </header>
-    <div class="cm-tile-b">${s.native ? html`<${NativeThread} key=${s.id} id=${s.sessionId || s.id} target=${s.target || 'local'} session=${s} />` : term ? html`<div class="cm-term-wrap"><${SessionApprovals} session=${s} /><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} /></div>`
+    <div class="cm-tile-b">${s.native ? html`<${NativeThread} key=${s.id} id=${s.sessionId || s.id} target=${s.target || 'local'} session=${s} compact />` : term ? html`<div class="cm-term-wrap"><${SessionApprovals} session=${s} /><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} /></div>`
       : html`<${Conversation} key=${'c' + s.id} session=${s} compact onTerminal=${() => pick('term')} />`}</div>
   </section>`;
 }

@@ -7,16 +7,17 @@ import {
 import { get, post, request } from '../../core/api.js';
 import { go } from '../../core/state.js';
 import { t, locale } from '../../core/i18n.js';
-import { usePhone } from '../../core/viewport.js';
+import { isPhone, usePhone } from '../../core/viewport.js';
 import { BackButton } from '../../app/phone-nav.js';
 import { Icon } from '../../ui/icons.js';
 import { Menu } from '../../ui/controls.js';
+import { Drawer } from '../../ui/drawer.js';
 import { confirm, prompt, toast } from '../../ui/dialog.js';
-import { JumpBottom } from '../conversation/kit.js';
+import { JumpBottom, Step } from '../conversation/kit.js';
 import { openTerminalWith, TermView } from '../terminals/page.js';
-import { SpawnSubagentForm } from './inspector.js';
 import { ConversationItem } from './native-conversation.js';
 import { conversationRows, localCommands, slashMatches } from './native-events.js';
+import { NativeInspector } from './native-inspector.js';
 import { CliMark, NativeNewStudio } from './new-session.js';
 import { projectOf } from './store.js';
 import { ago } from './rail.js';
@@ -94,7 +95,7 @@ export function NativeOverview({ phone }) {
     ...(targetsCount > 0 ? [`${targetsCount} node${targetsCount > 1 ? 's' : ''}`] : []),
   ];
 
-  return html`<div class="cm-scroll"><div class="cm-admin">
+  return html`<div class="cm-scroll"><div class="cm-cc">
     <section class="cm-server">
       <i class=${cls('dot', inventory?.available ? 'green' : 'amber')}></i>
       <div class="cm-server-info">
@@ -170,11 +171,14 @@ export function NativeOverview({ phone }) {
   </div></div>`;
 }
 
-export function NativeThread({ id, session, target }) {
+export function NativeThread({ id, session: sessionProp, target, compact = false }) {
   const narrowView = usePhone();
+  const [meta, setMeta] = useState(null);
   const [terminal, setTerminal] = useState(null);
-  const [childProfiles, setChildProfiles] = useState(null);
-  const [menuAnchor, setMenuAnchor] = useState(null);
+  const [insp, setInspState] = useState(() => {
+    if (compact) return false;
+    try { return !narrowView && innerWidth > 1180 && localStorage.getItem('loom.codeman.inspOpen') !== '0'; } catch { return false; }
+  });
   const [events, setEvents] = useState([]);
   const [live, setLive] = useState(false);
   const [error, setError] = useState('');
@@ -193,14 +197,19 @@ export function NativeThread({ id, session, target }) {
 
   const routeId = routeKey(target, id);
   const endpoint = baseFor(target) + '/' + encodeURIComponent(id);
+  const session = sessionProp || meta;
 
-  async function showChildForm() {
-    try {
-      const data = await get(localBase);
-      const list = Array.isArray(data?.profiles) ? data.profiles : [];
-      setChildProfiles(list.filter(p => p.available && p.conversation).map(p => ({ id: p.id, label: nativeCliLabel(p.id) })));
-    } catch (e) { setError(e.message); }
-  }
+  const setInsp = v => {
+    setInspState(v);
+    if (!isPhone()) try { localStorage.setItem('loom.codeman.inspOpen', v ? '1' : '0'); } catch {}
+  };
+
+  useEffect(() => {
+    if (sessionProp) return;
+    let active = true;
+    get(endpoint + '?metadata=1').then(data => { if (active && data?.id) setMeta(data); }).catch(() => {});
+    return () => { active = false; };
+  }, [endpoint, sessionProp]);
 
   useEffect(() => {
     let active = true, cursor = 0, timer;
@@ -236,6 +245,14 @@ export function NativeThread({ id, session, target }) {
   const status = live ? events.findLast(e => e.kind === 'state')?.key || 'starting' : 'stopped';
   const models = events.findLast(e => e.kind === 'models')?.options || [];
   const model = events.findLast(e => e.kind === 'model')?.text || '';
+  const usage = events.findLast(e => e.kind === 'usage')?.text || '';
+  const settingsMap = useMemo(() => {
+    const map = {};
+    for (const e of events) {
+      if (e.kind === 'setting' && e.key) map[e.key] = e;
+    }
+    return map;
+  }, [events]);
 
   // Auto-deliver any first prompt queued from NativeNewStudio once the CLI is ready.
   useEffect(() => {
@@ -292,18 +309,31 @@ export function NativeThread({ id, session, target }) {
   const rename = async () => {
     const next = await prompt(t('agents.session.rename'), { value: session?.name || '' });
     if (next && next !== session?.name) {
-      post(endpoint, { kind: 'rename', text: next }).then(r => { if (!r.ok) throw Error(r.error); refreshNative().catch(() => {}); }).catch(e => toast(e.message, 'err'));
+      post(endpoint, { kind: 'rename', text: next }).then(r => {
+        if (!r.ok) throw Error(r.error);
+        if (meta) setMeta({ ...meta, name: next });
+        refreshNative().catch(() => {});
+      }).catch(e => toast(e.message, 'err'));
     }
   };
   const togglePin = () => {
     const kind = session?.pinned ? 'unpin' : 'pin';
-    post(endpoint, { kind }).then(r => { if (!r.ok) throw Error(r.error); refreshNative().catch(() => {}); }).catch(e => toast(e.message, 'err'));
+    post(endpoint, { kind }).then(r => {
+      if (!r.ok) throw Error(r.error);
+      if (meta) setMeta({ ...meta, pinned: kind === 'pin' });
+      refreshNative().catch(() => {});
+    }).catch(e => toast(e.message, 'err'));
   };
+  const closeSession = async () => {
+    if (await confirm(t('native.close'), '', { danger: true })) act('close');
+  };
+  const toggleTerminal = () => terminal ? setTerminal(null) : act('terminal');
 
   const providerCommands = events.findLast(e => e.kind === 'commands')?.options || [];
-  const local = localCommands.filter(c => c === '/model' ? models.length : c === '/effort' || c === '/permissions' ? events.some(e => e.kind === 'setting' && e.key === c.slice(1)) : true);
+  const local = localCommands.filter(c => c === '/model' ? models.length : c === '/effort' || c === '/permissions' ? !!settingsMap[c.slice(1)] : true);
   const external = providerCommands.filter(o => !localCommands.includes(o.id));
   const commands = [...local, ...external.map(o => o.id)];
+  const slashItems = menu === '/help' ? commands : draft.startsWith('/') ? slashMatches(draft, commands) : [];
 
   function command(cmd) {
     if (external.some(o => o.id === cmd)) {
@@ -324,10 +354,11 @@ export function NativeThread({ id, session, target }) {
     if (draft.trim() && status === 'ready') act('send', draft);
   }
 
-  const setting = events.findLast(e => e.kind === 'setting' && e.key === menu.slice(1));
-  const visible = rows.filter(e => !['identity', 'models', 'state', 'model', 'setting', 'commands'].includes(e.kind));
+  const setting = menu.startsWith('/') ? settingsMap[menu.slice(1)] : null;
+  const visible = rows.filter(e => !['identity', 'models', 'state', 'model', 'setting', 'commands', 'usage'].includes(e.kind));
   const working = status === 'working' || status === 'starting';
-  const cliName = nativeCliLabel(session?.provider || 'claude');
+  const provider = session?.provider || 'claude';
+  const cliName = nativeCliLabel(provider);
   const title = session?.name || cliName;
   const canSend = !busy && !!draft.trim() && (status === 'ready' || draft.startsWith('/'));
   const dnd = {
@@ -336,67 +367,67 @@ export function NativeThread({ id, session, target }) {
     onDrop: e => { setOver(false); if (target === 'local' && e.dataTransfer?.files?.length) { e.preventDefault(); attach(e.dataTransfer.files); } },
   };
 
-  return html`<div class="cm-pane native-thread">
+  const inspectorProps = {
+    id, routeId, target, session, status, live, busy,
+    model, models, settings: settingsMap, usage, terminal,
+    open: insp, onClose: () => setInsp(false), narrowView,
+    onToggleTerminal: toggleTerminal, onAct: act,
+    onRename: rename, onTogglePin: togglePin, onCloseSession: closeSession,
+  };
+
+  return html`<div class=${cls('cm-pane native-thread', insp && !narrowView && 'with-insp')}>
     <div class="cm-main">
       ${narrowView ? html`<header class="cm-sh phone-session-head">
         <${BackButton} />
         <div class="phone-agent-title">
-          <span><${CliMark} mode=${session?.provider || 'claude'} size="xs" /><b class=${cls('trunc', working && 'shimmer-text')}>${title}</b></span>
+          <span><${CliMark} mode=${provider} size="xs" /><b class=${cls('trunc', working && 'shimmer-text')}>${title}</b></span>
           <small role="status" class=${cls('st-' + status, working && 'shimmer-text')}>${working && html`<span class="loom-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}<span class="trunc">${[t(`native.${status}`), model, session?.dir && projectOf(session.dir)].filter(Boolean).join(' · ')}</span></small>
         </div>
-        <button type="button" class="icon-btn" disabled=${busy || !live || status === 'working'} aria-label=${terminal ? t('agents.view.chat') : t('native.terminal')} onClick=${() => terminal ? setTerminal(null) : act('terminal')}><${Icon} n=${terminal ? 'chat' : 'terminal'} /></button>
-        <button type="button" class="icon-btn" aria-label=${t('agents.admin.server_menu')} aria-haspopup="menu" aria-expanded=${!!menuAnchor} onClick=${e => setMenuAnchor(e.currentTarget)}><${Icon} n="more" /></button>
+        <button type="button" class="icon-btn" disabled=${busy || !live || status === 'working'} aria-label=${terminal ? t('agents.view.chat') : t('native.terminal')} onClick=${toggleTerminal}><${Icon} n=${terminal ? 'chat' : 'terminal'} /></button>
+        <button type="button" class=${cls('icon-btn', insp && 'on')} aria-label=${t('agents.insp.title')} aria-expanded=${String(insp)} onClick=${() => setInsp(!insp)}><${Icon} n="more" /></button>
       </header>`
       : html`<header class="cm-sh">
-        <span class="cm-sh-cli"><${CliMark} mode=${session?.provider || 'claude'} size="sm" /><b>${cliName}</b>${model && html`<span class="muted">${model}</span>`}</span>
+        <span class="cm-sh-cli"><${CliMark} mode=${provider} size="sm" /><b>${cliName}</b>${model && html`<span class="muted">${model}</span>`}</span>
         <span class="cm-sh-sep" aria-hidden="true">/</span>
         <button type="button" class="btn sm cm-sh-name" onClick=${rename} title=${t('agents.session.rename')}><span class="trunc">${title}</span></button>
         ${session?.dir && html`<span class="cm-sh-branch mono trunc" title=${session.dir}>${projectOf(session.dir)}</span>`}
         <span class="grow"></span>
         <span role="status" class=${cls('cm-sh-state', 'st-' + status)}>${working && html`<span class="loom-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}<span class=${cls(working && 'shimmer-text')}>${t(`native.${status}`)}</span></span>
-        <button type="button" class="btn sm" disabled=${busy || !live || status === 'working'} onClick=${() => terminal ? setTerminal(null) : act('terminal')}>
+        <button type="button" class="btn sm" disabled=${busy || !live || status === 'working'} onClick=${toggleTerminal}>
           <${Icon} n=${terminal ? 'chat' : 'terminal'} /><span>${terminal ? t('agents.view.chat') : t('native.terminal')}</span>
         </button>
-        ${live && target === 'local' && html`<button type="button" class="icon-btn" aria-label=${t('agents.orch.new_subagent')} title=${t('agents.orch.new_subagent')} onClick=${showChildForm}><${Icon} n="agent" /></button>`}
-        <button type="button" class="icon-btn" aria-label=${t('agents.admin.server_menu')} aria-haspopup="menu" aria-expanded=${!!menuAnchor} onClick=${e => setMenuAnchor(e.currentTarget)}><${Icon} n="more" /></button>
+        ${!compact && html`<button type="button" class=${cls('icon-btn', insp && 'on')} aria-label=${t('agents.insp.title')} title=${t('agents.insp.title')} aria-pressed=${String(!!insp)} onClick=${() => setInsp(!insp)}><${Icon} n="panel" /></button>`}
       </header>`}
-
-      ${menuAnchor && html`<${Menu} anchor=${menuAnchor} onClose=${() => setMenuAnchor(null)} items=${[
-        { label: t('agents.session.rename'), icon: 'edit', run: rename },
-        { label: t(session?.pinned ? 'app.shell.desepingler' : 'app.shell.epingler'), icon: 'star', run: togglePin },
-        ...(live && target === 'local' ? [{ label: t('agents.orch.new_subagent'), icon: 'plus', run: showChildForm }] : []),
-        ...(live ? [{ label: t('native.close'), icon: 'close', danger: true, run: async () => { if (await confirm(t('native.close'), '', { danger: true })) act('close'); } }] : []),
-      ]} />`}
-
-      ${childProfiles && html`<div class="native-subagent-wrap"><${SpawnSubagentForm} session=${{ id, mode: session?.provider }} nativeProfiles=${childProfiles} onCancel=${() => setChildProfiles(null)} onSpawned=${() => { setChildProfiles(null); refreshNative().catch(() => {}); }} /></div>`}
 
       ${terminal ? html`<div class="cm-body v-term"><div class="cm-term-wrap">
         <${TermView} t=${terminal} machineName=${target} phone=${narrowView} onExit=${() => setTerminal(null)} />
       </div></div>`
-      : html`<div class="cm-body v-chat"><div class="cm-conv">
+      : html`<div class="cm-body v-chat"><div class=${cls('cm-conv', compact && 'compact')}>
         <div class="cv-wrap">
           <div class="thread native-log" ref=${scroller} onScroll=${e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
             <div class="thread-in">
               ${visible.length === 0 && !error && html`<div class="cm-conv-empty"><p>${working ? t('agents.conv.empty_starting', { cli: cliName }) : t('agents.conv.empty', { cli: cliName })}</p></div>`}
               ${visible.map((row, i) => html`<${ConversationItem} key=${i} item=${row} active=${live && pending.has(row.key)} busy=${busy} answer=${(key, value, values) => act('answer', value, key, values)} />`)}
+              ${status === 'working' && pending.size === 0 && html`<div class="cv-turn msg-ai"><${Step} live>${t('conv.working')}</${Step}></div>`}
               <div ref=${end}></div>
             </div>
           </div>
           <${JumpBottom} scroller=${scroller} watch=${visible.length} />
         </div>
 
-        <div class=${cls('composer-wrap cm-composer cv-comp', narrowView && 'phone-composer')} ...${dnd}>
+        <div class=${cls('composer-wrap cm-composer cv-comp', compact && 'compact', narrowView && 'phone-composer')} ...${dnd}>
           <div class="cv-stack">
             ${error && html`<p role="alert" class="msg-err">${error}</p>`}
             ${!live && events.some(e => e.kind === 'identity') && html`<div class="native-resume-bar">
               <span class="muted">${t('native.stopped')}</span>
               <button type="button" class="btn sm primary" disabled=${busy} onClick=${() => act('resume')}><${Icon} n="play" /><span>${t('native.resume')}</span></button>
             </div>`}
-            ${(menu === '/help' || draft.startsWith('/')) && html`<div class="native-slash-tray" role="listbox" aria-label=${t('native.commands')}>
-              ${(menu === '/help' ? commands : slashMatches(draft, commands)).map(cmd => {
+            ${slashItems.length > 0 && html`<div class="native-slash-pop" role="listbox" aria-label=${t('native.commands')}>
+              ${slashItems.map(cmd => {
                 const desc = external.find(o => o.id === cmd)?.label || '';
-                return html`<button type="button" class="btn sm native-slash-item" aria-label=${cmd} title=${desc} onClick=${() => command(cmd)}>
-                  <span class="mono">${cmd}</span>${desc && html`<small class="muted trunc">${desc}</small>`}
+                return html`<button type="button" key=${cmd} class="native-slash-row" aria-label=${cmd} title=${desc} onClick=${() => command(cmd)}>
+                  <span class="mono native-slash-cmd">${cmd}</span>
+                  ${desc && html`<small class="native-slash-desc">${desc}</small>`}
                 </button>`;
               })}
             </div>`}
@@ -426,7 +457,10 @@ export function NativeThread({ id, session, target }) {
               <input type="file" multiple hidden ref=${picker} onChange=${e => attach(e.target.files)} />
               <textarea ref=${composer} rows="1" aria-label=${t('native.prompt')} placeholder=${t('agents.composer.placeholder', { cli: cliName })} value=${draft}
                 onInput=${e => { setDraft(e.target.value); setMenu(''); }}
-                onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) submit(e); }}></textarea>
+                onKeyDown=${e => {
+                  if (e.key === 'Escape' && menu) { e.preventDefault(); setMenu(''); return; }
+                  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) submit(e);
+                }}></textarea>
               <div class="composer-bar">
                 <button type="button" class="icon-btn" disabled=${busy || !live || target !== 'local'} aria-label=${t('native.attach')} title=${t('native.attach')} onClick=${() => picker.current?.click()}><${Icon} n="plus" /></button>
                 <button type="button" class=${cls('icon-btn', menu && 'on')} aria-label=${t('native.commands')} title=${t('native.commands')} onClick=${() => setMenu(menu ? '' : '/help')}><span class="mono">/</span></button>
@@ -442,5 +476,8 @@ export function NativeThread({ id, session, target }) {
         </div>
       </div></div>`}
     </div>
+    ${!compact && (narrowView
+      ? (insp && html`<${Drawer} title=${t('agents.insp.title')} onClose=${() => setInsp(false)}><${NativeInspector} ...${inspectorProps} open=${true} /></${Drawer}>`)
+      : html`<${NativeInspector} ...${inspectorProps} />`)}
   </div>`;
 }
