@@ -13,6 +13,48 @@ export function saveDefaultLocalCLI(id) {
   else localStorage.removeItem(defaultCLIKey);
 }
 
+const CLI_LABELS = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+  opencode: 'OpenCode',
+  gemini: 'Gemini CLI',
+  deepseek: 'DeepSeek',
+  grok: 'Grok',
+  pi: 'Pi',
+  omp: 'OMP',
+  copilot: 'Copilot',
+  jcode: 'jcode',
+  shell: 'Shell',
+};
+export function nativeCliLabel(id) {
+  return CLI_LABELS[id] || String(id || '');
+}
+
+export function nativeUuid() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
+}
+
+const pendingPromptPrefix = 'loom.native.pending.';
+export function savePendingNativePrompt(routeId, payload) {
+  try {
+    if (payload && (payload.text || payload.files?.length)) {
+      sessionStorage.setItem(pendingPromptPrefix + routeId, JSON.stringify(payload));
+    }
+  } catch {}
+}
+export function takePendingNativePrompt(routeId) {
+  try {
+    const raw = sessionStorage.getItem(pendingPromptPrefix + routeId);
+    if (!raw) return null;
+    sessionStorage.removeItem(pendingPromptPrefix + routeId);
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
 export const nativeSessions = createStore({ rows: [], loaded: false });
 export function nativeSessionRow(row) {
   return {...row, native:true, mode:row.provider, workingDir:row.dir,

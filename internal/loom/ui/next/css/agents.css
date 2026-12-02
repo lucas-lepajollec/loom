@@ -772,16 +772,29 @@ html.touch .cm-term-box{-webkit-text-size-adjust:100%}
   .attention-session{min-height:var(--touch-target)}
 }
 
-.native-agents,.native-thread{padding:clamp(12px,3vw,32px);width:100%;min-width:0}
-.native-thread{display:flex;flex-direction:column;flex:1;min-height:0;gap:12px}
-.native-controls,.native-list .item{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.native-controls label{display:grid;gap:4px}
-.native-controls textarea{min-width:140px;resize:vertical}
-.native-list{display:grid;gap:6px;margin-block:16px}
-.native-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.native-row,.native-log details,.native-log .card{padding:8px 0;overflow-wrap:anywhere}
-.native-row>div,.native-log pre{white-space:pre-wrap;overflow-wrap:anywhere}
-.native-row[data-kind=user]{border-inline-start:2px solid currentColor;padding-inline-start:10px}
-
-.native-thread>.term-view{flex:1;min-height:0;position:relative}
-.cm-tile-b>.native-thread{height:100%;padding:8px}
+.native-modal-form{display:grid;gap:14px}
+.native-modal-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.native-settings-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px}
+.native-legacy-back{margin-bottom:12px}
+.native-subagent-wrap{padding:12px 16px;border-bottom:1px solid var(--line)}
+.native-slash-tray{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-lg,14px);background:var(--panel)}
+.native-slash-item{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.native-setting-bar,.native-resume-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-lg,14px);background:var(--panel)}
+.native-setting-bar label{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.native-setting-bar select{max-width:260px}
+.native-chip-btn{cursor:pointer;border:1px solid var(--line);background:transparent}
+.native-chip-btn:hover{background:var(--hover)}
+.native-tool>summary{display:flex;align-items:center;gap:8px}
+.native-tool pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0}
+.native-plan-intro{margin:6px 0}
+.native-plan-steps{margin:6px 0 0;padding-left:20px;display:grid;gap:4px}
+.native-request{border:1px solid var(--line);border-radius:var(--r-lg,14px);padding:12px 14px;background:var(--panel);display:grid;gap:10px;margin:8px 0}
+.native-request .cm-appr-h{display:flex;align-items:center;gap:8px}
+.native-request .cm-appr-done{margin-left:auto;font-size:12px;color:var(--muted)}
+.native-request .cm-appr-body{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px}
+.native-request .cm-appr-actions{display:flex;flex-wrap:wrap;gap:8px}
+.native-req-field{border:0;padding:0;margin:0;display:grid;gap:6px}
+.native-req-field legend{font-size:12.5px;color:var(--muted);margin-bottom:4px}
+.native-thread .cm-term-wrap{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+.native-thread .term-view{flex:1;min-height:0;position:relative}
+.cm-tile-b>.native-thread{height:100%}

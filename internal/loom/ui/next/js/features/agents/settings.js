@@ -1,7 +1,7 @@
 // Codeman's settings are server-wide. Scalar fields save independently;
 // Codeman replaces nested settings objects, so edits to them are serialized.
 import { get } from '../../core/api.js';
-import { defaultLocalCLI, saveDefaultLocalCLI } from './native-store.js';
+import { defaultLocalCLI, saveDefaultLocalCLI, nativeCliLabel } from './native-store.js';
 import { t, locale } from '../../core/i18n.js';
 import { ListPick } from '../../ui/listpick.js';
 import { html, useState, useEffect, useLayoutEffect, useRef, useStore } from '../../core/lib.js';
@@ -427,27 +427,37 @@ export function AgentSettings({ legacy }) {
       .catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [legacy]);
-  if (legacy) return html`<div><a class="btn sm" href="#/agents/settings">${t('agents.nav.settings')}</a><${CodemanSettings} /></div>`;
-  const installed = inventory?.profiles?.filter(p => p.available) || [];
+  if (legacy) return html`<div class="cm-admin"><div class="native-legacy-back"><a class="btn sm" href="#/agents/settings"><${Icon} n="left" /><span>${t('agents.nav.settings')}</span></a></div><${CodemanSettings} /></div>`;
+  const profiles = Array.isArray(inventory?.profiles) ? inventory.profiles : [];
+  const installed = profiles.filter(p => p.available);
   const selectDefault = id => {
     try { saveDefaultLocalCLI(id); setPreferred(id); }
     catch (e) { setError(e.message); }
   };
-  return html`<section class="cm-cfg-body native-settings"><h2>${t('agents.nav.settings')}</h2>
-    <${Group} title=${t('native.title')}>
-      ${error && html`<p class="msg-err" role="alert">${error}</p>`}
-      ${inventory && html`<${Line} label=${t('native.default_cli')} tip=${t('native.default_cli_hint')}>
-        <${Select} value=${installed.some(p=>p.id===preferred)?preferred:''} label=${t('native.default_cli')}
-          options=${[['',t('native.automatic')],...installed.map(p=>[p.id,p.id])]} onChange=${selectDefault} /></${Line}>
-        <${Line} label="tmux">${inventory.available?t('native.ready'):t('native.no_tmux')}</${Line}>
-        <${Line} label=${t('native.conversation')}>${installed.filter(p=>p.conversation).map(p=>p.id).join(', ') || '—'}</${Line}>
-        <${Line} label=${t('native.terminal')}>${installed.filter(p=>!p.conversation).map(p=>p.id).join(', ') || '—'}</${Line}>`}
-      <a class="btn" href="#/agents/new">${t('native.create')}</a>
-    </${Group}>
-    <details><summary>${t('native.compatibility')}</summary>
-      <a class="btn sm" href="#/agents/settings/legacy">${t('native.legacy_settings')}</a>
-      ${configured && html`<a class="btn sm" href="#/agents/new/legacy">${t('native.legacy_new')}</a>`}
-    </details></section>`;
+  return html`<div class="cm-admin native-settings">
+    <section class="cm-cfg-body">
+      <${Group} title=${t('native.title')}>
+        ${error && html`<p class="msg-err" role="alert">${error}</p>`}
+        ${!inventory && !error && html`<div class="skeleton" style="height:96px"></div>`}
+        ${inventory && html`<${Line} label=${t('native.default_cli')} tip=${t('native.default_cli_hint')}>
+          <${Select} value=${installed.some(p => p.id === preferred) ? preferred : ''} label=${t('native.default_cli')}
+            options=${[['', t('native.automatic')], ...installed.map(p => [p.id, nativeCliLabel(p.id)])]} onChange=${selectDefault} />
+        </${Line}>
+        <${Line} label="tmux"><span>${inventory.available ? t('native.ready') : t('native.no_tmux')}</span></${Line}>
+        <${Line} label=${t('native.conversation')}><span>${installed.filter(p => p.conversation).map(p => nativeCliLabel(p.id)).join(', ') || '—'}</span></${Line}>
+        <${Line} label=${t('native.terminal')}><span>${installed.filter(p => !p.conversation).map(p => nativeCliLabel(p.id)).join(', ') || '—'}</span></${Line}>`}
+        <div class="native-settings-actions">
+          <a class="btn sm primary" href="#/agents/new"><${Icon} n="plus" /><span>${t('native.create')}</span></a>
+        </div>
+      </${Group}>
+      <details class="cm-cfg-group native-compat"><summary>${t('native.compatibility')}</summary>
+        <div class="native-settings-actions">
+          <a class="btn sm" href="#/agents/settings/legacy"><${Icon} n="plug" /><span>${t('native.legacy_settings')}</span></a>
+          ${configured && html`<a class="btn sm" href="#/agents/new/legacy">${t('native.legacy_new')}</a>`}
+        </div>
+      </details>
+    </section>
+  </div>`;
 }
 
 export function CodemanSettings() {

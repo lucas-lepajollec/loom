@@ -9,12 +9,18 @@ import { AmbientField } from '../../ui/ambient.js';
 import { Popover, Menu, Seg } from '../../ui/controls.js';
 import { Modal, toast } from '../../ui/dialog.js';
 import { ListPick } from '../../ui/listpick.js';
-import { app, refreshLibrary, refreshWorkspace } from '../../core/state.js';
+import { get, post } from '../../core/api.js';
+import { app, go, refreshLibrary, refreshWorkspace } from '../../core/state.js';
+import { FolderPicker } from '../../ui/folder.js';
+import { upload } from '../conversation/upload.js';
 import { api, flattenPrompt, sendPrompt } from './client.js';
 import { agents, cliLogo, ensureHistory, projectOf, queueCommand } from './store.js';
 import { agentDraftKey, createSession, supportsModel } from './actions.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
-import { NativeAgents } from './native.js';
+import {
+  defaultLocalCLI, nativeBase, nativeCliLabel, nativeRoute,
+  nativeSessions, nativeUuid, refreshNative, savePendingNativePrompt,
+} from './native-store.js';
 import { openSession } from './nav.js';
 import { fileAgent } from '../../app/sessions.js';
 import { defaultModel, startPhoneDiscussion } from '../../app/phone-discussion.js';
@@ -157,7 +163,7 @@ export function NewSession({ onClose, onCreated, preset, phone, initialType = 'a
     ${phone && discussion && html`<div class="field"><span>${t('chat.picker.choisir_un_modele')}</span>
       <${ListPick} label=${t('chat.picker.choisir_un_modele')} value=${chatModel} onChange=${setChatModel} options=${chatChoices.options} />
     </div>`}
-    ${nativeForm && html`<${NativeAgents} onNavigate=${onClose} initialDir=${preset?.workingDir} initialProvider=${preset?.mode} />`}
+    ${nativeForm && html`<${NativeModalForm} phone=${phone} onClose=${onClose} onCreated=${onCreated} initialDir=${preset?.workingDir} initialProvider=${preset?.mode} folder=${folder} projects=${projects} firstMessage=${firstMessage} setFirstMessage=${setFirstMessage} setFolder=${setFolder} />`}
     ${!discussion && configured && html`<button type="button" class="btn sm" onClick=${()=>setLegacy(!legacy)}>${t(nativeForm?'native.legacy_new':'native.title')}</button>`}
     ${phone && !discussion && !nativeForm && !ready && html`<a class="btn" href="#/agents/settings/legacy" onClick=${onClose}>${t('mobile.connect_agents')}</a>`}
     ${!discussion && !nativeForm && (!phone || ready) && html`
@@ -413,7 +419,7 @@ export function AgentNewStudio({ onCreated }) {
   const dirLabel = dir ? projectOf(dir) : t('agents.studio.folder_pick');
   const modelLabel = model || t('agents.studio.default_model');
 
-  return html`<div class="cm-main cm-studio"><a class="btn" href="#/agents/native">${t('native.title')}</a>
+  return html`<div class="cm-main cm-studio">
     <${AmbientField} variant="calm" />
     <div class="cm-studio-in anim-rise">
       <div class="cm-studio-head">
@@ -503,5 +509,302 @@ export function AgentNewStudio({ onCreated }) {
     </${Popover}>`}
     ${effortPop && html`<${Menu} anchor=${effortPop} place="above" onClose=${() => setEffortPop(null)} items=${effortItems} label=${t('agents.cfg.effort')} />`}
     ${permPop && html`<${Menu} anchor=${permPop} place="above" onClose=${() => setPermPop(null)} items=${permItems} label=${t('agents.cfg.claude_mode')} />`}
+  </div>`;
+}
+
+function useNativeInventory(target, initialDir = '', initialProvider = '') {
+  const [targets, setTargets] = useState([]);
+  const [inventory, setInventory] = useState(null);
+  const [provider, setProvider] = useState('');
+  const [dir, setDir] = useState(initialDir || '');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const base = nativeBase(target);
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setError(''); setInventory(null);
+    if (target !== 'local') {
+      get(nativeBase('local')).then(r => { if (active) setTargets(Array.isArray(r?.targets) ? r.targets : []); }).catch(() => {});
+    }
+    get(base).then(r => {
+      if (!active) return;
+      const profiles = Array.isArray(r?.profiles) ? r.profiles : [];
+      const sessions = Array.isArray(r?.sessions) ? r.sessions : [];
+      const targetsList = Array.isArray(r?.targets) ? r.targets : [];
+      setInventory({ ...(r && typeof r === 'object' ? r : {}), profiles, sessions, targets: targetsList });
+      setDir(initialDir || r?.defaultDir || '');
+      if (target === 'local') setTargets(targetsList);
+      const pref = initialProvider || (target === 'local' ? defaultLocalCLI() : '');
+      const chosen = profiles.find(p => p.available && p.id === pref)?.id
+        || profiles.find(p => p.available && p.conversation)?.id
+        || profiles.find(p => p.available)?.id
+        || 'shell';
+      setProvider(chosen);
+      setLoading(false);
+    }).catch(e => {
+      if (active) { setError(e.message); setLoading(false); }
+    });
+    return () => { active = false; };
+  }, [target, initialDir, initialProvider]);
+  return { base, targets, inventory, provider, setProvider, dir, setDir, error, setError, loading };
+}
+
+function NativeModalForm({ phone, onClose, onCreated, initialDir = '', initialProvider = '', folder, projects = EMPTY_LIST, firstMessage = '', setFirstMessage, setFolder }) {
+  const [target, setTarget] = useState('local');
+  const { base, targets, inventory, provider, setProvider, dir, setDir, error, setError, loading } = useNativeInventory(target, initialDir, initialProvider);
+  const nativeRows = useStore(nativeSessions, s => s.rows);
+  const [browse, setBrowse] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const retry = useRef(null);
+  const recent = useMemo(() => [...new Set(nativeRows.filter(r => (r.target || 'local') === target).map(r => r.dir).filter(Boolean))].slice(0, 6), [nativeRows, target]);
+  const profiles = inventory?.profiles || EMPTY_LIST;
+  const activeProfile = profiles.find(p => p.id === provider);
+  const canStart = !loading && !busy && !!inventory?.available && !!dir.trim() && activeProfile?.available !== false;
+
+  const submit = async e => {
+    e?.preventDefault();
+    if (!canStart) return;
+    setBusy(true); setError('');
+    const signature = JSON.stringify([target, provider, dir.trim()]);
+    if (retry.current?.signature !== signature) retry.current = { signature, id: nativeUuid() };
+    try {
+      const r = await post(base, { id: retry.current.id, provider, dir: dir.trim() }, { waitForApproval: true });
+      if (!r.ok) throw Error(r.error);
+      retry.current = null;
+      const routeId = nativeRoute(target, r.session.id);
+      if (phone && folder) await fileAgent(routeId, folder).catch(err => toast(err.message, 'err'));
+      if (phone && firstMessage.trim()) savePendingNativePrompt(routeId, { text: firstMessage.trim(), files: [] });
+      refreshNative().catch(() => {});
+      onCreated?.(routeId);
+      go('agents', 'native', routeId);
+      onClose?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return html`<form class="native-modal-form" data-machine=${target} onSubmit=${submit}>
+    ${error && html`<p role="alert" class="msg-err">${error}</p>`}
+    ${targets.length > 0 && html`<div class="field"><span>${t('native.machine')}</span>
+      <${ListPick} label=${t('native.machine')} value=${target} onChange=${v => { setTarget(v); setBrowse(false); }}
+        options=${[{ value: 'local', label: t('native.local') }, ...targets.map(m => ({ value: m.id, label: m.name || m.id }))]} />
+    </div>`}
+    <div class="field"><span>${t('agents.new.cli')}</span>
+      ${loading ? html`<div class="skeleton" style="height:72px"></div>`
+        : html`<div class="cm-cli-grid" role="group" aria-label=${t('agents.new.cli')}>${profiles.map(p => html`<button type="button" key=${p.id}
+            class=${cls('btn cm-cli', !p.available && 'missing')} disabled=${!p.available}
+            onClick=${() => setProvider(p.id)} aria-pressed=${String(provider === p.id)}>
+            <${CliMark} mode=${p.id} size="sm" />
+            <span class="cm-cli-copy">${nativeCliLabel(p.id)}<small>${!p.available ? t('agents.new.not_installed') : p.conversation ? t('native.conversation') : t('native.terminal')}</small></span>
+            ${provider === p.id && html`<${Icon} n="check" class="cm-cli-check" />`}
+          </button>`)}</div>`}
+    </div>
+    <div class="field"><span><label for="native-modal-dir">${t('agents.new.folder')}</label></span>
+      <div class="cm-dir"><${Icon} n="folder" />
+        <input id="native-modal-dir" class="input mono" required value=${dir} onInput=${e => setDir(e.target.value)} />
+        <button type="button" class="btn" onClick=${() => setBrowse(true)}>${t('agents.new.browse')}</button>
+      </div>
+      ${recent.length > 0 && html`<div class="chips">${recent.map(f => html`<button type="button" key=${f} class="btn sm" aria-pressed=${String(dir === f)} onClick=${() => setDir(f)} title=${f}>${projectOf(f)}</button>`)}</div>`}
+    </div>
+    ${inventory && !inventory.available && html`<p role="status" class="note">${t('native.no_tmux')}</p>`}
+    ${phone && projects.length > 0 && html`<div class="field"><span>${t('mobile.session_folder')}</span>
+      <${ListPick} label=${t('mobile.session_folder')} value=${folder} onChange=${setFolder}
+        options=${[{ value: '', label: t('mobile.no_folder') }, ...projects.map(p => ({ value: p.id, label: p.name }))]} />
+    </div>`}
+    ${phone && setFirstMessage && html`<label class="field"><span>${t('mobile.first_message')}</span><textarea class="textarea" rows="2" disabled=${busy}
+      placeholder=${t('chat.composer.placeholder')} value=${firstMessage} onInput=${e => setFirstMessage(e.target.value)}></textarea></label>`}
+    <div class="native-modal-foot">
+      <button type="submit" class="btn primary" disabled=${!canStart}>${busy ? t('agents.new.starting') : t('native.create')}</button>
+    </div>
+    ${browse && html`<${FolderPicker} listFolders=${target === 'local' ? undefined : path => get('/api/machines/folders?' + new URLSearchParams({ machine: target, path }))}
+      start=${dir} onClose=${() => setBrowse(false)} onPick=${p => { setDir(p); setBrowse(false); }} />`}
+  </form>`;
+}
+
+export function NativeNewStudio({ initialTarget = 'local', onCreated }) {
+  const [target, setTarget] = useState(initialTarget || 'local');
+  const { base, targets, inventory, provider, setProvider, dir, setDir, error, setError, loading } = useNativeInventory(target);
+  const nativeRows = useStore(nativeSessions, s => s.rows);
+  const [promptText, setPromptText] = useState('');
+  const [files, setFiles] = useState([]);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [machinePop, setMachinePop] = useState(null);
+  const [dirPop, setDirPop] = useState(null);
+  const [cliPop, setCliPop] = useState(null);
+  const [showBrowse, setShowBrowse] = useState(false);
+  const taRef = useRef(null);
+  const fileRef = useRef(null);
+  const retry = useRef(null);
+  const submitting = useRef(false);
+
+  useEffect(() => { if (initialTarget && initialTarget !== target) setTarget(initialTarget); }, [initialTarget]);
+  useEffect(() => () => files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)), []);
+  useEffect(() => {
+    const el = taRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 220) + 'px';
+  }, [promptText]);
+
+  const recent = useMemo(() => [...new Set(nativeRows.filter(r => (r.target || 'local') === target).map(r => r.dir).filter(Boolean))].slice(0, 8), [nativeRows, target]);
+  const profiles = inventory?.profiles || EMPTY_LIST;
+  const activeProfile = profiles.find(p => p.id === provider);
+  const canStart = !loading && !busy && !!inventory?.available && !!dir.trim() && activeProfile?.available !== false;
+  const hasContent = !!promptText.trim() || files.length > 0;
+
+  const addFiles = list => {
+    if (!list.length || target !== 'local') return;
+    const next = list.map(f => ({
+      key: Math.random().toString(36).slice(2),
+      file: f,
+      name: f.name,
+      preview: /^image\//.test(f.type) ? URL.createObjectURL(f) : '',
+    }));
+    setFiles(cur => [...cur, ...next]);
+    taRef.current?.focus();
+  };
+  const dropFile = key => setFiles(cur => {
+    const found = cur.find(x => x.key === key);
+    if (found?.preview) URL.revokeObjectURL(found.preview);
+    return cur.filter(x => x.key !== key);
+  });
+
+  const launch = async () => {
+    if (submitting.current || !canStart) return;
+    submitting.current = true;
+    setBusy(true);
+    setError('');
+    const initial = promptText.trim();
+    const queued = [...files];
+    const signature = JSON.stringify([target, provider, dir.trim()]);
+    if (retry.current?.signature !== signature) retry.current = { signature, id: nativeUuid() };
+    try {
+      let uploadedPaths = [];
+      if (queued.length && target === 'local') {
+        for (const item of queued.slice(0, 16)) {
+          const res = await upload(item.file);
+          if (res?.path) uploadedPaths.push(res.path);
+        }
+      }
+      const r = await post(base, { id: retry.current.id, provider, dir: dir.trim() }, { waitForApproval: true });
+      if (!r.ok) throw Error(r.error);
+      retry.current = null;
+      const routeId = nativeRoute(target, r.session.id);
+      if (initial || uploadedPaths.length) {
+        savePendingNativePrompt(routeId, { text: initial, files: uploadedPaths });
+      }
+      setPromptText('');
+      queued.forEach(f => f.preview && URL.revokeObjectURL(f.preview));
+      setFiles([]);
+      refreshNative().catch(() => {});
+      if (onCreated) onCreated(routeId);
+      else go('agents', 'native', routeId);
+    } catch (e) {
+      setError(e.message);
+      toast(e.message, 'err');
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  };
+
+  const onKey = e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      launch();
+    }
+  };
+  const onPaste = e => {
+    const list = filesOf(e.clipboardData);
+    if (list.length && target === 'local') { e.preventDefault(); addFiles(list); }
+  };
+  const dnd = {
+    onDragOver: e => { if (hasFiles(e) && target === 'local') { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); } },
+    onDragLeave: e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: e => { setOver(false); if (!hasFiles(e) || target !== 'local') return; e.preventDefault(); addFiles(filesOf(e.dataTransfer)); },
+  };
+
+  const dirLabel = dir ? projectOf(dir) : t('agents.studio.folder_pick');
+  const cliLabel = nativeCliLabel(provider || 'claude');
+  const targetName = target === 'local' ? t('native.local') : (targets.find(m => m.id === target)?.name || target);
+
+  return html`<div class="cm-main cm-studio" data-machine=${target}>
+    <${AmbientField} variant="calm" />
+    <div class="cm-studio-in anim-rise">
+      <div class="cm-studio-head">
+        <div class="welcome-mark"><${LoomMark} /></div>
+        <h1>${t('agents.studio.title')}</h1>
+        <p>${t('agents.studio.sub')}</p>
+      </div>
+      ${error && html`<p role="alert" class="msg-err">${error}</p>`}
+      ${inventory && !inventory.available && html`<p role="status" class="note">${t('native.no_tmux')}</p>`}
+      <div class=${cls('cm-studio-composer composer', over && 'drop-on')} ...${dnd}>
+        ${files.length > 0 && html`<div class="cm-attach">${files.map(f => html`<span key=${f.key} class="cm-att" title=${f.name}>
+          ${f.preview ? html`<img src=${f.preview} alt="" />` : html`<${Icon} n="file" />`}
+          <span class="trunc">${f.name}</span>
+          <button type="button" class="cm-att-x" aria-label=${t('agents.attach.remove')} onClick=${() => dropFile(f.key)}><${Icon} n="close" /></button>
+        </span>`)}</div>`}
+        <input type="file" multiple hidden ref=${fileRef} onChange=${e => { const list = [...(e.target.files || [])]; e.target.value = ''; addFiles(list); }} />
+        <textarea ref=${taRef} rows="1" value=${promptText} disabled=${busy}
+          onInput=${e => setPromptText(e.target.value)} onKeyDown=${onKey} onPaste=${onPaste}
+          placeholder=${t('agents.studio.placeholder', { cli: cliLabel })}
+          aria-label=${t('agents.studio.title')}></textarea>
+        <div class="composer-bar">
+          ${target === 'local' && html`<button type="button" class="icon-btn" aria-label=${t('agents.composer.attach')} title=${t('agents.composer.attach_hint')} disabled=${busy} onClick=${() => fileRef.current?.click()}><${Icon} n="paperclip" /></button>`}
+          ${over && html`<span class="cm-studio-hint">${t('agents.attach.drop')}</span>`}
+          <span class="grow"></span>
+          <button type="button" class="send" disabled=${!canStart} aria-label=${hasContent ? t('agents.composer.send') : t('native.create')} title=${hasContent ? t('agents.composer.send') : t('native.create')} onClick=${launch}>${busy ? html`<span class="spinner"></span>` : html`<${Icon} n="arrowUp" />`}</button>
+        </div>
+      </div>
+      <div class="cm-studio-dock">
+        ${targets.length > 0 && html`<button type="button" class=${cls('cm-dock-pill', machinePop && 'on')} aria-haspopup="dialog" aria-expanded=${String(!!machinePop)} onClick=${e => setMachinePop(machinePop ? null : e.currentTarget)}>
+          <${Icon} n="server" /><span class="trunc">${targetName}</span><${Icon} n="chevron" class="cm-dock-caret" />
+        </button>`}
+        <button type="button" class=${cls('cm-dock-pill', dirPop && 'on', !dir && 'empty')} aria-haspopup="dialog" aria-expanded=${String(!!dirPop)} title=${dir || t('agents.new.folder')} onClick=${e => setDirPop(dirPop ? null : e.currentTarget)}>
+          <${Icon} n="folder" /><span class="mono trunc">${dirLabel}</span><${Icon} n="chevron" class="cm-dock-caret" />
+        </button>
+        <button type="button" class=${cls('cm-dock-pill', cliPop && 'on')} aria-haspopup="dialog" aria-expanded=${String(!!cliPop)} onClick=${e => setCliPop(cliPop ? null : e.currentTarget)}>
+          <${CliMark} mode=${provider || 'claude'} size="xs" /><span class="trunc">${cliLabel}</span><${Icon} n="chevron" class="cm-dock-caret" />
+        </button>
+      </div>
+    </div>
+    ${machinePop && html`<${Popover} sheet anchor=${machinePop} place="above" onClose=${() => setMachinePop(null)} label=${t('native.machine')} width=${280} class="cm-dock-pop">
+      <div class="cm-dock-list">
+        <button type="button" class=${cls('item', target === 'local' && 'active')} onClick=${() => { setTarget('local'); setMachinePop(null); }}>
+          <${Icon} n="server" /><span class="item-label"><span class="item-title">${t('native.local')}</span></span>
+          ${target === 'local' && html`<${Icon} n="check" class="item-check" />`}
+        </button>
+        ${targets.map(m => html`<button type="button" key=${m.id} class=${cls('item', target === m.id && 'active')} onClick=${() => { setTarget(m.id); setMachinePop(null); }}>
+          <${Icon} n="server" /><span class="item-label"><span class="item-title">${m.name || m.id}</span></span>
+          ${target === m.id && html`<${Icon} n="check" class="item-check" />`}
+        </button>`)}
+      </div>
+    </${Popover}>`}
+    ${dirPop && html`<${Popover} sheet anchor=${dirPop} place="above" onClose=${() => setDirPop(null)} label=${t('agents.new.folder')} width=${420} class="cm-dock-pop">
+      <div class="cm-dock-pop-in">
+        <div class="cm-dir">
+          <${Icon} n="folder" />
+          <input class="input sm mono" value=${dir} placeholder=${t('agents.studio.path_ph')} onInput=${e => setDir(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') setDirPop(null); }} />
+          <button type="button" class="btn sm" onClick=${() => { setDirPop(null); setShowBrowse(true); }}>${t('agents.new.browse')}</button>
+        </div>
+        ${recent.length > 0 && html`<div class="cm-dock-list">${recent.map(f => html`<button type="button" key=${f} class=${cls('item', dir === f && 'active')} onClick=${() => { setDir(f); setDirPop(null); }}>
+          <${Icon} n="folder" /><span class="item-label"><span class="item-title">${projectOf(f)}</span><small class="mono trunc">${f}</small></span>
+          ${dir === f && html`<${Icon} n="check" class="item-check" />`}
+        </button>`)}</div>`}
+      </div>
+    </${Popover}>`}
+    ${cliPop && html`<${Popover} sheet anchor=${cliPop} place="above" onClose=${() => setCliPop(null)} label=${t('agents.new.cli')} width=${300} class="cm-dock-pop">
+      <div class="cm-dock-list">${profiles.map(p => html`<button type="button" key=${p.id} class=${cls('item', provider === p.id && 'active')} disabled=${!p.available} onClick=${() => { setProvider(p.id); setCliPop(null); }}>
+        <${CliMark} mode=${p.id} size="xs" />
+        <span class="item-label"><span class="item-title">${nativeCliLabel(p.id)}</span>
+          <small>${!p.available ? t('agents.new.not_installed') : p.conversation ? t('native.conversation') : t('native.terminal')}</small></span>
+        ${provider === p.id && html`<${Icon} n="check" class="item-check" />`}
+      </button>`)}</div>
+    </${Popover}>`}
+    ${showBrowse && html`<${FolderPicker} listFolders=${target === 'local' ? undefined : path => get('/api/machines/folders?' + new URLSearchParams({ machine: target, path }))}
+      start=${dir} onClose=${() => setShowBrowse(false)} onPick=${p => { setDir(p); setShowBrowse(false); }} />`}
   </div>`;
 }
