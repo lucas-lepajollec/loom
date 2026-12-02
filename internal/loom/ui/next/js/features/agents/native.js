@@ -49,8 +49,13 @@ export function NativeAgents({ id: path = '', onNavigate, initialDir = '', initi
     if(target!=='local')get(localBase).then(r=>{if(active)setTargets(r.targets||[]);}).catch(()=>{});
     get(base).then(r => {
       if (!active) return;
-      setInventory(r);setDir(initialDir || r.defaultDir);if(target==='local')setTargets(r.targets||[]);
-      setProvider(r.profiles.find(p => p.available && p.id === (initialProvider || (target === 'local' && defaultLocalCLI())))?.id || r.profiles.find(p => p.available && p.conversation)?.id || 'shell');
+      const profiles = Array.isArray(r?.profiles) ? r.profiles : [];
+      const sessions = Array.isArray(r?.sessions) ? r.sessions : [];
+      const targetsList = Array.isArray(r?.targets) ? r.targets : [];
+      setInventory({ ...(r && typeof r === 'object' ? r : {}), profiles, sessions, targets: targetsList });
+      setDir(initialDir || r?.defaultDir || '');
+      if (target === 'local') setTargets(targetsList);
+      setProvider(profiles.find(p => p.available && p.id === (initialProvider || (target === 'local' && defaultLocalCLI())))?.id || profiles.find(p => p.available && p.conversation)?.id || 'shell');
     }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [id,target,initialDir,initialProvider]);

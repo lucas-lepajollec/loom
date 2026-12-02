@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -45,7 +44,31 @@ func registerNativeNode(api func(string, http.HandlerFunc)) {
 			h(w, r)
 		}
 	}
-	api(nodeAgentsPath, gate(handleNativeAgents))
+	api(nodeAgentsPath, gate(func(w http.ResponseWriter, r *http.Request) {
+		if sid := r.Header.Get("X-Loom-Native-Session"); sid != "" {
+			cleanID, ok := parseNativeSessionID(sid)
+			if !ok {
+				nativeError(w, 404, "unknown session")
+				return
+			}
+			r2 := r.Clone(r.Context())
+			r2.SetPathValue("id", cleanID)
+			q := r2.URL.Query()
+			if r.Header.Get("X-Loom-Native-Attach") == "1" {
+				q.Set("attach", "1")
+			}
+			if r.Header.Get("X-Loom-Native-Metadata") == "1" {
+				q.Set("metadata", "1")
+			}
+			if c := r.Header.Get("X-Loom-Native-Cursor"); c != "" {
+				q.Set("cursor", c)
+			}
+			r2.URL.RawQuery = q.Encode()
+			handleNativeSession(w, r2)
+			return
+		}
+		handleNativeAgents(w, r)
+	}))
 	api(nodeAgentsPath+"/{id}", gate(handleNativeSession))
 }
 func nativeTargets() []map[string]string {
@@ -80,7 +103,6 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 		nativeError(w, 502, "invalid node address")
 		return
 	}
-	path := nodeAgentsPath
 	id := ""
 	if rawID != "" {
 		cleanID, ok := parseNativeSessionID(rawID)
@@ -89,32 +111,40 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id = cleanID
-		path += "/" + cleanID
 	}
-	query := url.Values{}
-	if r.URL.Query().Get("attach") == "1" {
-		query.Set("attach", "1")
-	}
+	attach := r.URL.Query().Get("attach") == "1"
+	cursorText := ""
 	if cursor := r.URL.Query().Get("cursor"); cursor != "" {
 		offset, err := strconv.ParseInt(cursor, 10, 64)
 		if err != nil || offset < 0 {
 			nativeError(w, 400, "invalid cursor")
 			return
 		}
-		query.Set("cursor", strconv.FormatInt(offset, 10))
+		cursorText = strconv.FormatInt(offset, 10)
 	}
 	client := nodeControlClient(access.node)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	call := func(method string, params url.Values, b []byte) (*http.Response, error) {
-		req, e := http.NewRequestWithContext(r.Context(), method, base, bytes.NewReader(b))
+	call := func(reqMethod string, metadata bool, b []byte) (*http.Response, error) {
+		// The paired record exclusively selects the HTTP authority and path.
+		// Session identity and journal cursor travel in headers so no request
+		// input modifies the outbound URL.
+		req, e := http.NewRequestWithContext(r.Context(), reqMethod, base+nodeAgentsPath, bytes.NewReader(b))
 		if e != nil {
 			return nil, e
 		}
-		// The paired record exclusively selects the HTTP authority. A request
-		// can select a session resource and a numeric journal offset on it.
-		req.URL.Path = strings.TrimSuffix(req.URL.Path, "/") + path
-		req.URL.RawPath = ""
-		req.URL.RawQuery = params.Encode()
+		if id != "" {
+			req.Header.Set("X-Loom-Native-Session", id)
+		}
+		if metadata {
+			req.Header.Set("X-Loom-Native-Metadata", "1")
+		} else {
+			if attach {
+				req.Header.Set("X-Loom-Native-Attach", "1")
+			}
+			if cursorText != "" {
+				req.Header.Set("X-Loom-Native-Cursor", cursorText)
+			}
+		}
 		req.Header.Set("Authorization", "Bearer "+access.Token)
 		req.Header.Set("Content-Type", "application/json")
 		return client.Do(req)
@@ -141,7 +171,7 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 			}
 			launch = a.Kind == "resume" || a.Kind == "terminal"
 			if launch {
-				resp, e := call("GET", url.Values{"metadata": {"1"}}, nil)
+				resp, e := call(http.MethodGet, true, nil)
 				if e != nil {
 					nativeError(w, 502, "node unavailable")
 					return
@@ -157,7 +187,7 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	resp, e := call(method, query, raw)
+	resp, e := call(method, false, raw)
 	if e != nil {
 		nativeError(w, 502, "node unavailable")
 		return
