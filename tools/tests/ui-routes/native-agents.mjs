@@ -173,7 +173,7 @@ try {
   await page.setViewportSize({width:1280,height:800});
   await page.goto(base+'/#/agents/grid');
   await page.getByText('Recovered',{exact:true}).waitFor();
-  await page.locator('.native-thread button').filter({hasText:/terminal/i}).click();
+  await page.locator('.native-thread header button').filter({hasText:/terminal/i}).click();
   await page.locator('.native-thread .xterm').waitFor();
   assert.match(page.url(), /agents\/grid$/);
   await page.locator('.native-thread header [role="status"]').filter({hasText:'Terminal'}).waitFor();
