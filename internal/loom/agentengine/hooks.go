@@ -151,8 +151,11 @@ func (e *Engine) HandleHook(ev HookEvent) (string, error) {
 	case "subagent_stop":
 		e.bus.publish("subagent:completed", map[string]any{"sessionId": id, "agentId": in.AgentID, "agentType": in.AgentType})
 	case "permission_request":
-		summary := toolSummary(in.ToolName, in.ToolInput)
-		e.approval.raiseFromHook(id, "permission", in.ToolName, summary, "")
+		if in.ToolName == "AskUserQuestion" {
+			e.approval.raiseFromHook(id, "question", "", "", askedQuestion(in.ToolInput))
+		} else {
+			e.approval.raiseFromHook(id, "permission", in.ToolName, toolSummary(in.ToolName, in.ToolInput), "")
+		}
 		rs.signal("blocked")
 	case "permission_prompt":
 		tool := ""
@@ -331,4 +334,18 @@ func (e *Engine) waitTranscriptAnswer(id string, max time.Duration) {
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
+}
+
+// askedQuestion is the first question of an AskUserQuestion call.
+func askedQuestion(raw json.RawMessage) string {
+	var in struct {
+		Questions []struct {
+			Question string `json:"question"`
+			Header   string `json:"header"`
+		} `json:"questions"`
+	}
+	if json.Unmarshal(raw, &in) != nil || len(in.Questions) == 0 {
+		return ""
+	}
+	return firstNonEmpty(in.Questions[0].Question, in.Questions[0].Header)
 }

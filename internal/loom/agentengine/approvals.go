@@ -114,11 +114,28 @@ func (a *approvals) raiseFromHook(sessionID, kind, tool, summary, message string
 	it := &Approval{SessionID: sessionID, Kind: kind, ToolName: tool, ToolSummary: summary, Message: message, Source: "hook"}
 	if rs := a.e.get(sessionID); rs != nil {
 		rs.mu.Lock()
-		frame := rs.dialog
+		frame, name := rs.dialog, rs.s.MuxName
 		rs.mu.Unlock()
+		// The hook can fire before the dialog is drawn: read the screen now,
+		// then once more shortly after.
+		if frame == "" && name != "" {
+			if text, err := rs.tmux().captureText(name); err == nil {
+				frame = bottom(text, 30)
+			}
+		}
 		if frame != "" {
 			it.Options = parseDialogOptions(frame)
 			it.Context = clip(frame, 4000)
+		}
+		if len(it.Options) == 0 && name != "" {
+			go func() {
+				time.Sleep(600 * time.Millisecond)
+				if text, err := rs.tmux().captureText(name); err == nil {
+					if opts := parseDialogOptions(bottom(text, 30)); len(opts) > 0 {
+						a.raiseFromScreen(sessionID, kind, "", bottom(text, 30), opts, false)
+					}
+				}
+			}()
 		}
 	}
 	a.put(it)
