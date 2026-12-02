@@ -18,6 +18,21 @@ const nodeAgentsPath = "/api/node/agents/native"
 
 var nativeSessionPathID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 
+func parseNativeSessionID(raw string) (string, bool) {
+	if !nativeSessionPathID.MatchString(raw) {
+		return "", false
+	}
+	p1, err1 := strconv.ParseUint(raw[0:8], 16, 32)
+	p2, err2 := strconv.ParseUint(raw[9:13], 16, 16)
+	p3, err3 := strconv.ParseUint(raw[14:18], 16, 16)
+	p4, err4 := strconv.ParseUint(raw[19:23], 16, 16)
+	p5, err5 := strconv.ParseUint(raw[24:36], 16, 48)
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || err5 != nil {
+		return "", false
+	}
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", p1, p2, p3, p4, p5), true
+}
+
 // A paired node owns its own tmux server, data and CLI account. The main has
 // access only through the saved node credential and the existing terminal grant.
 func registerNativeNode(api func(string, http.HandlerFunc)) {
@@ -44,11 +59,17 @@ func nativeTargets() []map[string]string {
 }
 func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method != "GET" && r.Method != "POST" {
+	var method string
+	switch r.Method {
+	case http.MethodGet:
+		method = http.MethodGet
+	case http.MethodPost:
+		method = http.MethodPost
+	default:
 		nativeError(w, 405, "method not allowed")
 		return
 	}
-	machine, id := r.PathValue("machine"), r.PathValue("id")
+	machine, rawID := r.PathValue("machine"), r.PathValue("id")
 	access, e := nodeMachineAccessForModule(machine, "terminal")
 	if e != nil {
 		nativeError(w, 409, e.Error())
@@ -60,12 +81,15 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := nodeAgentsPath
-	if id != "" {
-		if !nativeSessionPathID.MatchString(id) {
+	id := ""
+	if rawID != "" {
+		cleanID, ok := parseNativeSessionID(rawID)
+		if !ok {
 			nativeError(w, 404, "unknown session")
 			return
 		}
-		path += "/" + id
+		id = cleanID
+		path += "/" + cleanID
 	}
 	query := url.Values{}
 	if r.URL.Query().Get("attach") == "1" {
@@ -96,7 +120,7 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 		return client.Do(req)
 	}
 	var raw []byte
-	if r.Method == "POST" {
+	if method == http.MethodPost {
 		raw, e = io.ReadAll(http.MaxBytesReader(w, r.Body, 100<<10))
 		if e != nil {
 			nativeError(w, 413, "request too large")
@@ -133,7 +157,7 @@ func handleRemoteNative(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	resp, e := call(r.Method, query, raw)
+	resp, e := call(method, query, raw)
 	if e != nil {
 		nativeError(w, 502, "node unavailable")
 		return

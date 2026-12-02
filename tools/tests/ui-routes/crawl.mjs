@@ -470,7 +470,7 @@ try {
         if (await past.count() !== 10) throw new Error('Agents overview did not expand the history list');
         await checkTrigger(page.locator('.cm-server-actions button[aria-expanded]'), page.getByRole('menu'));
         await page.evaluate(async () => (await import('/next/js/features/agents/store.js')).agents.set({ creating: {} }));
-        await page.locator('.dialog .cm-cli-grid').waitFor();
+        await page.locator('.dialog .native-agents form').waitFor();
         await inspect(page, errors, label + ' new agent session dialog');
         await page.locator('.dialog-head .icon-btn').click();
       }
