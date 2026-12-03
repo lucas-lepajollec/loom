@@ -71,8 +71,8 @@ export function ChatView({ route }) {
   const hasTitle = !!useChatTitle();
   if (voice) return html`<div class="view chat-view"><${VoiceMode} discussionId=${voice.discussion} internet=${!!voice.internet} onClose=${async injected => { app.set({ voiceMode: null }); if (injected && voice.discussion) await open(voice.discussion, true); }} /></div>`;
   return html`<div class="view chat-view">
-    <div class=${cls('chat-col', empty && 'is-empty')}>
-      ${empty && !phone && html`<${AmbientField} variant="calm" />`}
+    <div class=${cls('chat-col', empty && 'is-empty', !phone && 'with-ambient')}>
+      ${!phone && html`<${AmbientField} variant="calm" />`}
       <header class=${cls('topbar', phone && 'phone-session-head')}>
         ${phone ? html`<${BackButton} /><div class=${cls('phone-chat-model', hasTitle && 'has-title')}><${Picker} phone /><${ChatTitle} phone /></div>` : html`<${ChatTitle} /><span class="grow"></span>`}
         <button class=${cls('icon-btn', insp && pane === 'preview' && 'on')} aria-label=${t('agents.insp.preview')} title=${t('agents.insp.preview')} onClick=${() => show('preview')}><${Icon} n="eye" /></button>

@@ -124,12 +124,14 @@ func TestSecurityAuditMCPPolicyMachineScopeDefaultsAndRevocation(t *testing.T) {
 		t.Fatalf("machine-scoped deny rule bypassed: called=%v res=%+v", called, ctr)
 	}
 
-	// 2. High-impact tools default to Confirm (fail closed when canceled without approval).
+	// 2. High-impact tools and sensitive node commands default to Confirm
+	// (fail closed when canceled without approval).
 	for _, tc := range []struct {
 		name string
 		args string
 	}{
-		{"loom_machine_run", `{"machine":"local","command":"id"}`},
+		{"loom_machine_run", `{"machine":"local","command":"rm -rf /tmp/sensitive-test"}`},
+		{"loom_machine_run", `{"machine":"local","command":"shutdown -h now"}`},
 		{"agents__start_session", `{"cli":"claude"}`},
 	} {
 		called = false
@@ -146,6 +148,20 @@ func TestSecurityAuditMCPPolicyMachineScopeDefaultsAndRevocation(t *testing.T) {
 		if called || !ctr.IsError {
 			t.Fatalf("%s executed without approval under default policy: called=%v res=%+v", tc.name, called, ctr)
 		}
+	}
+
+	// 2b. Routine node commands are allowed when "Ask me before acting" is OFF,
+	// and require confirmation once a global confirm rule is active.
+	called = false
+	routineReq := &mcp.ServerRequest[*mcp.CallToolParamsRaw]{
+		Params: &mcp.CallToolParamsRaw{Name: "loom_machine_run", Arguments: json.RawMessage(`{"machine":"local","command":"id"}`)},
+	}
+	resRoutine, err := mw(context.Background(), "tools/call", routineReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !called || resRoutine.(*mcp.CallToolResult).IsError {
+		t.Fatalf("routine loom_machine_run blocked when Ask before acting is off: called=%v res=%+v", called, resRoutine)
 	}
 
 	// 3. Read-only discovery tools remain Allow by default.

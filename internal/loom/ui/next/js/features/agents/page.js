@@ -107,8 +107,10 @@ function SessionPane({ s, narrowView }) {
   const canChat = hasConversation(s.mode);
   const mode = narrowView ? (phoneTerminal || !canChat ? 'term' : 'chat') : canChat ? view : 'term';
   const toTerm = () => setView(narrowView ? 'term' : 'split');
+  const showAmbient = !narrowView && (mode === 'chat' || mode === 'split');
   return html`<div class=${cls('cm-pane', insp && !narrowView && 'with-insp')}>
-    <div class="cm-main">
+    <div class=${cls('cm-main', showAmbient && 'with-ambient')}>
+      ${showAmbient && html`<${AmbientField} variant="calm" />`}
       <${SessionHeader} s=${s} narrowView=${narrowView} insp=${insp} setInsp=${setInsp} />
       ${narrowView && canChat && html`<div class="phone-agent-views">
         <${Seg} value=${mode} onChange=${setView} label=${t('agents.view.label')} options=${[

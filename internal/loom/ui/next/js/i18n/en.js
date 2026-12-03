@@ -70,7 +70,7 @@ export default {
   "approvals.allow": "Allow",
   "approvals.deny": "Deny",
   "approvals.failed": "Could not answer",
-  "agent_access.ask_tip": "Before an agent runs a command on a machine or starts an agent session, Loom waits for your approval. Reading, searching and following its own sessions stay free. Both rules show in Permissions.",
+  "agent_access.ask_tip": "When enabled, Loom waits for your approval before any machine command or new agent session. When disabled, routine commands on nodes run directly while sensitive actions (deletions, shutdown, disk ops, etc.) still ask for confirmation.",
   "agent_access.ask": "Ask me before acting",
   "agent_access.never": "None yet",
   "agent_access.an_agent": "An agent",
