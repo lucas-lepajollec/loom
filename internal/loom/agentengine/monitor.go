@@ -210,6 +210,10 @@ var (
 	questionScreen = regexp.MustCompile(`(?m)^\s*Question \d+/\d+\b|☐|☒`)
 	planScreen     = regexp.MustCompile(`(?i)Implement this plan\?|ready to execute\. Would you like to proceed\?`)
 	artifactFooter = regexp.MustCompile(`(\d+) artifacts? · /artifact to review`)
+	// Settings screens recognisable on their own (after a Loom restart the
+	// / command that opened them is unknown).
+	menuScreen = regexp.MustCompile(`(?i)Select model|Switch Model|Select Reasoning Level|Update Model Permissions|Enter to save|to use this session only|\bs session\b|←/→ to adjust`)
+	menuLegend = regexp.MustCompile(`(?i)\b(?:esc|enter) to (?:save|confirm|select|cancel|close|exit|go back|submit|continue|apply|change)|↑/↓|←/→|\bNavigate\b`)
 )
 
 // detectDialog raises an approval while a CLI dialog is on screen and
@@ -229,6 +233,12 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 	}
 	rs.mu.Lock()
 	prev := rs.dialog
+	slash := strings.HasPrefix(rs.lastPrompt, "/") && time.Since(rs.lastPromptAt) < 20*time.Second
+	// Any interactive screen a / command opens (a slider, a settings list,
+	// tabs) ends with a key legend: it is a menu too.
+	if found == "" && (slash || prev != "") && menuLegend.MatchString(bottom(text, 6)) {
+		found = tail
+	}
 	rs.dialog = found
 	id := rs.s.ID
 	working := rs.working
@@ -237,7 +247,7 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 		// conversation, never counted as a request blocking the agent.
 		rs.dialogKind = "permission"
 		switch {
-		case strings.HasPrefix(rs.lastPrompt, "/") && time.Since(rs.lastPromptAt) < 20*time.Second:
+		case slash || menuScreen.MatchString(found):
 			rs.dialogKind = "menu"
 		case planScreen.MatchString(found):
 			rs.dialogKind = "plan"
@@ -252,13 +262,25 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 		// Claude, Codex and Antigravity pick an option with its digit or
 		// with the arrow keys (checked on each CLI's real dialogs); the
 		// others are answered in their terminal.
-		answerable := p.DigitAnswers && len(list.Options) > 0
+		answerable := p.DigitAnswers && (len(list.Options) > 0 || kind == "menu")
 		title := dialogTitle(found)
 		if title == "" {
 			title = optionsHeading(found)
 		}
+		if title == "" && !list.Numbered {
+			title = menuHeading(found, list.Options)
+		}
 		it := &Approval{SessionID: id, Kind: kind, Message: title, ToolSummary: dialogSubject(found), Options: list.Options,
 			AnswerInTerminal: !answerable, Context: clip(found, 4000), Source: "screen", SessionScope: sessionScopeHint.MatchString(found)}
+		if kind == "menu" {
+			if list.Cursor >= 0 {
+				c := list.Cursor
+				it.Cursor = &c
+			}
+			it.Slider = parseSlider(found, p.Efforts)
+			it.Search = searchField(found)
+			it.More = moreOptions(found)
+		}
 		rs.e.enrichScreenRequest(rs, p, it)
 		rs.e.approval.raiseScreen(it)
 		if prev == "" {
@@ -419,3 +441,14 @@ func clip(s string, n int) string {
 }
 
 func sortStrings(s []string) { sort.Strings(s) }
+
+// refreshDialog re-reads the screen right after Loom typed into a dialog,
+// so a menu card follows the CLI without waiting for the next tick.
+func (rs *runtimeSession) refreshDialog() {
+	p := profileFor(rs.snapshot().Mode)
+	if p == nil || p.Kind == "shell" {
+		return
+	}
+	time.Sleep(160 * time.Millisecond)
+	rs.detectDialog(p, rs.frame())
+}

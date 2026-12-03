@@ -3,6 +3,7 @@ package agentengine
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -267,7 +268,12 @@ func (e *Engine) Conversation(id string) ([]Block, error) {
 		if path == "" {
 			return []Block{}, nil
 		}
-		return readTranscript(path, newClaudeParser)
+		blocks, err := readTranscript(path, newClaudeParser)
+		if errors.Is(err, os.ErrNotExist) {
+			// Claude names its file at launch and writes it with the first prompt.
+			return []Block{}, nil
+		}
+		return blocks, err
 	case "codex":
 		if s.TranscriptPath == "" {
 			e.trackConversation(rs)

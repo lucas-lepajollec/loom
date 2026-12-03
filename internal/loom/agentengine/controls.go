@@ -273,11 +273,12 @@ func (rs *runtimeSession) claudeModel(p *Profile, model, effort string) error {
 		if err != nil {
 			return err
 		}
-		i := findOption(parseList(bottom(f, 30)).Options, model)
+		opts := parseList(bottom(f, 30)).Options
+		i := findOption(opts, model)
 		if i < 0 {
 			return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
 		}
-		if !rs.moveTo(i) {
+		if !rs.moveTo(opts[i].N) {
 			return errMoveFailed
 		}
 		rs.keys("s")
@@ -375,7 +376,7 @@ func (rs *runtimeSession) codexModel(p *Profile, model, effort string) error {
 			return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
 		}
 	}
-	if i < 0 || !rs.moveTo(i) {
+	if i < 0 || !rs.moveTo(l.Options[i].N) {
 		return errMoveFailed
 	}
 	rs.keys("Enter")
@@ -389,7 +390,7 @@ func (rs *runtimeSession) codexModel(p *Profile, model, effort string) error {
 	if effort != "" {
 		j = findOption(l.Options, codexEffortLabels[effort])
 		if j < 0 && !keep && (effort == "max" || effort == "ultra") {
-			if k := findOption(l.Options, "More reasoning"); k >= 0 && rs.moveTo(k) {
+			if k := findOption(l.Options, "More reasoning"); k >= 0 && rs.moveTo(l.Options[k].N) {
 				rs.keys("Enter")
 				if f, ok = rs.waitFrame(3*time.Second, func(f string) bool { return strings.Contains(f, "Advanced Reasoning") }); ok {
 					l = parseList(bottom(f, 30))
@@ -403,7 +404,7 @@ func (rs *runtimeSession) codexModel(p *Profile, model, effort string) error {
 			return &apiError{400, "INVALID_INPUT", "Unknown effort: " + effort}
 		}
 	}
-	if j < 0 || !rs.moveTo(j) {
+	if j < 0 || !rs.moveTo(l.Options[j].N) {
 		return errMoveFailed
 	}
 	rs.keys("s")
@@ -428,7 +429,7 @@ func (rs *runtimeSession) agyModel(p *Profile, model, effort string) error {
 		if i < 0 {
 			return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
 		}
-		if !rs.moveTo(i) {
+		if !rs.moveTo(l.Options[i].N) {
 			return errMoveFailed
 		}
 	}

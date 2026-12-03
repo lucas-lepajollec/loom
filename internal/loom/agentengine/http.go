@@ -328,6 +328,11 @@ func (e *Engine) Handler() http.Handler {
 			return nil, err
 		}
 		it, err := e.approval.answer(r.PathValue("aid"), b)
+		if err == nil && it.Kind == "menu" {
+			if rs := e.get(it.SessionID); rs != nil {
+				rs.refreshDialog()
+			}
+		}
 		if err != nil {
 			if err == errApprovalGone {
 				return nil, &apiError{404, "NOT_FOUND", err.Error()}
@@ -335,6 +340,23 @@ func (e *Engine) Handler() http.Handler {
 			return nil, err
 		}
 		return map[string]any{"id": it.ID, "sessionId": it.SessionID, "action": b.Action}, nil
+	})
+	h("POST /api/v1/approvals/{aid}/keys", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var b struct {
+			Keys []string `json:"keys"`
+			Text string   `json:"text"`
+		}
+		if err := decode(r, &b); err != nil {
+			return nil, err
+		}
+		it, err := e.approval.keys(r.PathValue("aid"), b.Keys, b.Text)
+		if err != nil {
+			if err == errApprovalGone {
+				return nil, &apiError{404, "NOT_FOUND", err.Error()}
+			}
+			return nil, err
+		}
+		return map[string]any{"approval": it}, nil
 	})
 	h("POST /api/v1/approvals/{aid}/dismiss", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		for _, a := range e.approval.list() {

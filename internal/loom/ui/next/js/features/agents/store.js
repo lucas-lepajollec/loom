@@ -34,6 +34,13 @@ function setApprovals(approvals) {
   agents.set({ approvals });
 }
 
+// Une carte de menu suit l'écran du CLI : le moteur renvoie son état relu.
+export function updateApproval(a) {
+  if (!a?.id) return;
+  const list = agents.get().approvals;
+  if (list.some(x => x.id === a.id)) setApprovals(list.map(x => x.id === a.id ? { ...x, ...a } : x));
+}
+
 export function resolveApproval(id) {
   setApprovals(agents.get().approvals.filter(a => a.id !== id));
 }

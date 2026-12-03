@@ -8,6 +8,7 @@ import { md } from '../chat/md.js';
 import { agents, approvalsFor, capsOf, cliOf } from './store.js';
 import { answerApproval } from './actions.js';
 import { api } from './client.js';
+import { MenuCard } from './menu-card.js';
 
 // Toute demande d'un CLI qui attend l'utilisateur se répond ici, dans la
 // conversation et dans « À traiter » : autorisations, questions à une ou
@@ -209,6 +210,7 @@ function ChoiceTray({ item, session, onTerminal, expanded, first }) {
 }
 
 export function ApprovalTray({ item, session, onTerminal, expanded = false, first = false }) {
+  if (item.kind === 'menu' && canAnswer(item, session)) return html`<${MenuCard} key=${item.id} item=${item} session=${session} first=${first} />`;
   if (item.questions?.length && canAnswer(item, session)) return html`<${QuestionTray} key=${item.id} item=${item} session=${session} first=${first} />`;
   if (item.kind === 'plan' && canAnswer(item, session)) return html`<${PlanTray} key=${item.id} item=${item} session=${session} first=${first} />`;
   return html`<${ChoiceTray} key=${item.id} item=${item} session=${session} onTerminal=${onTerminal} expanded=${expanded} first=${first} />`;

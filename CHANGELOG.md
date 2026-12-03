@@ -48,6 +48,13 @@
   thread.
 - **Phone.** The session panel fills its sheet and scrolls; the preview tab
   scrolls inside its own frame.
+- **`/` menus work like the CLI.** A menu opened by a `/` command becomes a
+  card that follows the CLI's screen: the highlighted option, the next level
+  (Codex model, then its reasoning level), a ←/→ setting shown as levels to
+  tap (Claude and Antigravity effort), a search box, and lists that scroll.
+  Arrow keys, Enter and Esc go to the CLI as in the terminal. Any interactive
+  screen a `/` command opens is covered, numbered or not.
+- **Phone.** Model, reasoning and mode sit in one button next to `+`.
 
 ## [0.3.1] - 2026-11-30
 

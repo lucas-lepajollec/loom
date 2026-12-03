@@ -253,3 +253,61 @@ func TestCodexPlanAndCompaction(t *testing.T) {
 		t.Fatalf("codex blocks: %+v", b)
 	}
 }
+
+const claudeModelScrolled = `  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+    ↑ 1 more
+    2.  Opus 5.5 ✔             For complex work and everyday tasks
+  ❯ 3.  Sonnet 5.5             Most efficient for simpler tasks
+    ↓ 3 more
+  ◐ Medium effort (default) ←/→ to adjust
+  s to use this session only · Enter to save · Esc to cancel`
+
+const claudeEffort = `  Effort
+                                       Faster                             Smarter
+                                       ──────────▲───────────────────────────────
+                                       low     medium     high     xhigh      max
+                                            The default effort for this model
+  ←/→ to adjust · s to use this session only · Enter to save · Esc to cancel`
+
+const claudeConfirm = `  Switch to Fable 5.2?
+  Fable 5.2 runs on usage credits, purchased separately from your plan.
+  ❯ No, keep my current model
+    Set up usage credits on claude.ai
+  Enter to confirm · Esc to cancel`
+
+func TestLiveMenus(t *testing.T) {
+	l := parseList(claudeModelScrolled)
+	if len(l.Options) != 2 || l.Options[0].N != 2 || l.Cursor != 1 {
+		t.Fatalf("scrolled list: %+v cursor %d", l.Options, l.Cursor)
+	}
+	if m := moreOptions(claudeModelScrolled); len(m) != 2 || m[0] != 1 || m[1] != 3 {
+		t.Fatalf("more = %v", m)
+	}
+	efforts := profileFor("claude").Efforts
+	if s := parseSlider(claudeModelScrolled, efforts); s == nil || s.Current != "medium" || len(s.Values) != 5 {
+		t.Fatalf("inline slider: %+v", s)
+	}
+	if s := parseSlider(claudeEffort, efforts); s == nil || s.Current != "medium" {
+		t.Fatalf("claude /effort slider: %+v", s)
+	}
+	if s := parseSlider(agyModel, profileFor("antigravity").Efforts); s == nil || s.Current != "medium" || strings.Join(s.Values, ",") != "low,medium,high,xhigh" {
+		t.Fatalf("antigravity slider: %+v", s)
+	}
+	if s := searchField(agyModel); s == nil || *s != "" {
+		t.Fatalf("search = %v", s)
+	}
+	if h := menuHeading(agyModel, parseList(agyModel).Options); h != "Switch Model" {
+		t.Fatalf("heading = %q", h)
+	}
+	c := parseList(claudeConfirm)
+	if labels(c.Options) != "No, keep my current model|Set up usage credits on claude.ai" || c.Cursor != 0 {
+		t.Fatalf("confirm: %+v", c)
+	}
+	if !menuScreen.MatchString(claudeModelScrolled) || !menuLegend.MatchString(bottom(claudeConfirm, 6)) {
+		t.Fatal("menu screens")
+	}
+	if menuLegend.MatchString("❯ \n  ⏸ manual mode on · ? for shortcuts") || menuLegend.MatchString("› Ask Codex\n  ← for agents · ? for shortcuts") {
+		t.Fatal("an idle composer is not a menu")
+	}
+}

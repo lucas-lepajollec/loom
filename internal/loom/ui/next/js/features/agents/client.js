@@ -98,6 +98,7 @@ export const api = {
   autoClear: (id, enabled, threshold) => cm.post('/sessions/' + enc(id) + '/auto-clear', { enabled, ...(threshold ? { threshold } : {}) }),
   approvals: () => cm.get('/approvals'),
   answer: (itemId, body) => cm.post('/approvals/' + enc(itemId) + '/answer', body),
+  menuKeys: (itemId, keys, text = '') => cm.post('/approvals/' + enc(itemId) + '/keys', { keys, text }),
   viewed: sessionId => cm.post('/approvals/session/' + enc(sessionId) + '/viewed'),
   rebootRestore: () => cm.get('/reboot-restore'),
   restore: sessionIds => cm.post('/reboot-restore/restore', sessionIds ? { sessionIds } : {}, { timeout: 120000 }),
