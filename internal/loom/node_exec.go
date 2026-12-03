@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +73,8 @@ func (b *tailBuffer) snapshot() ([]byte, bool) {
 
 // execLocalCommand runs a non-interactive shell command directly without
 // allocating a PTY or acquiring terminalOpenMu, avoiding PTY setup/teardown
-// overhead and allowing concurrent agent commands.
+// overhead and allowing concurrent agent commands. The command is delivered on
+// stdin to the fixed system shell rather than interpolated into process argv.
 func execLocalCommand(ctx context.Context, dir, command string, timeout time.Duration) (machineRunResult, error) {
 	command = strings.TrimSpace(command)
 	if command == "" {
@@ -86,18 +88,45 @@ func execLocalCommand(ctx context.Context, dir, command string, timeout time.Dur
 	}
 	timeout = min(timeout, 600*time.Second)
 
-	argv, cwd, err := terminalCommand("local", dir, command)
-	if err != nil {
-		return machineRunResult{}, err
+	cwd := strings.TrimSpace(dir)
+	if cwd == "" {
+		cwd, _ = os.UserHomeDir()
 	}
-	if _, err := exec.LookPath(argv[0]); err != nil {
-		return machineRunResult{}, errors.New(argv[0] + " not found")
+	info, err := os.Stat(cwd)
+	if err != nil || !info.IsDir() {
+		return machineRunResult{}, errors.New("directory not found on this machine")
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		comspec := os.Getenv("ComSpec")
+		if comspec == "" {
+			comspec = "cmd.exe"
+		}
+		bin, err := exec.LookPath(comspec)
+		if err != nil {
+			return machineRunResult{}, errors.New(comspec + " not found")
+		}
+		cmd = exec.CommandContext(runCtx, bin, "/Q")
+		cmd.Stdin = strings.NewReader(command + "\r\nexit %ERRORLEVEL%\r\n")
+	} else {
+		shell := os.Getenv("SHELL")
+		if shell == "" {
+			shell = "/bin/sh"
+		}
+		bin, err := exec.LookPath(shell)
+		if err != nil {
+			bin = "/bin/sh"
+			if _, shErr := exec.LookPath(bin); shErr != nil {
+				return machineRunResult{}, errors.New(shell + " not found")
+			}
+		}
+		cmd = exec.CommandContext(runCtx, bin)
+		cmd.Stdin = strings.NewReader(command + "\n")
+	}
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), terminalEnvironment("local")...)
 	cmd.WaitDelay = 2 * time.Second
