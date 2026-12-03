@@ -88,13 +88,9 @@ func execLocalCommand(ctx context.Context, dir, command string, timeout time.Dur
 	}
 	timeout = min(timeout, 600*time.Second)
 
-	cwd := strings.TrimSpace(dir)
-	if cwd == "" {
-		cwd, _ = os.UserHomeDir()
-	}
-	info, err := os.Stat(cwd)
-	if err != nil || !info.IsDir() {
-		return machineRunResult{}, errors.New("directory not found on this machine")
+	cwd, err := nodeDirectory(strings.TrimSpace(dir))
+	if err != nil {
+		return machineRunResult{}, err
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -190,14 +186,6 @@ func handleNodeExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := strings.TrimSpace(req.Dir)
-	if dir != "" {
-		resolved, err := nodeDirectory(dir)
-		if err != nil {
-			sendJSON(w, http.StatusBadRequest, nodeExecResponse{OK: false, Error: err.Error()})
-			return
-		}
-		dir = resolved
-	}
 	timeout := time.Duration(req.TimeoutSeconds) * time.Second
 	if timeout <= 0 {
 		timeout = 60 * time.Second
