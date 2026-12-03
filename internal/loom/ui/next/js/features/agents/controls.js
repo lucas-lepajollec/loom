@@ -43,19 +43,22 @@ export function useControls(session) {
   const open = async (kind, anchor) => {
     if (menu) { setMenu(null); return; }
     setMenu({ kind, anchor });
-    if (kind === 'model' && !models) {
+    if ((kind === 'model' || kind === 'all') && !models) {
       try { const list = (await api.models(session.id))?.models || []; if (list.length) modelCache.set(session.mode, list); setModels(list); }
-      catch (e) { toast(friendly(e), 'err'); setMenu(null); }
+      catch (e) { toast(friendly(e), 'err'); if (kind === 'model') setMenu(null); else setModels([]); }
     }
   };
-  const items = !menu ? [] : menu.kind === 'mode'
-    ? (c.modes || []).map(m => ({ label: modeLabel(m), note: modeHint(m), selected: c.mode === m, run: () => apply('mode', m) }))
-    : menu.kind === 'effort'
-    ? (c.efforts || []).map(e => ({ label: effortLabel(e), selected: c.effort === e, run: () => apply('effort', e) }))
-    : models === null ? [{ label: t('agents.ctl.loading'), disabled: true, run: () => {} }]
+  const modeItems = () => (c.modes || []).map(m => ({ label: modeLabel(m), note: modeHint(m), selected: c.mode === m, run: () => apply('mode', m) }));
+  const effortItems = () => (c.efforts || []).map(e => ({ label: effortLabel(e), selected: c.effort === e, run: () => apply('effort', e) }));
+  const modelItems = () => models === null ? [{ label: t('agents.ctl.loading'), disabled: true, run: () => {} }]
     : models.map(m => ({ label: m.label, note: m.hint, selected: !!model && m.label.toLowerCase().includes(String(model).toLowerCase().replace(/^claude\s+/, '')), run: () => apply('model', m.label) }));
+  // Sur téléphone, un seul bouton : modèle, effort et mode en trois groupes.
+  const grouped = (group, list) => list.map((it, i) => ({ ...it, group, key: group + i }));
+  const items = !menu ? [] : menu.kind === 'all'
+    ? [...grouped(t('agents.ctl.model'), modelItems()), ...grouped(t('agents.ctl.effort'), effortItems()), ...grouped(t('agents.ctl.mode_label'), modeItems())]
+    : menu.kind === 'mode' ? modeItems() : menu.kind === 'effort' ? effortItems() : modelItems();
   const view = menu && html`<${Menu} anchor=${menu.anchor} place="above" onClose=${() => setMenu(null)} items=${items}
-    label=${menu.kind === 'model' ? t('agents.ctl.model') : menu.kind === 'effort' ? t('agents.ctl.effort') : t('agents.ctl.mode_label')} />`;
+    label=${menu.kind === 'model' ? t('agents.ctl.model') : menu.kind === 'effort' ? t('agents.ctl.effort') : menu.kind === 'all' ? t('agents.ctl.settings') : t('agents.ctl.mode_label')} />`;
   return { c, model, menu, busy, open, view, available: CONTROL_MODES.has(session.mode) && !!session.pid };
 }
 
@@ -69,16 +72,20 @@ export function ControlsBar({ session, phone, disabled, waiting, working }) {
   const { c, model, menu, busy } = ctl;
   if (!ctl.available) return null;
   const chip = (kind, icon, text, title) => {
-    const off = disabled || !!busy || waiting || (working && kind !== 'mode');
+    const off = disabled || !!busy || waiting || (working && kind !== 'mode' && kind !== 'all');
     const why = waiting ? t('agents.ctl.busy') : working && kind !== 'mode' ? t('agents.ctl.after_turn') : title;
     return html`<button type="button" class=${cls('cv-ctl', menu?.kind === kind && 'on')} disabled=${off}
       aria-haspopup="menu" aria-expanded=${String(menu?.kind === kind)} title=${why} aria-label=${title + (text ? ' : ' + text : '')}
       onClick=${e => ctl.open(kind, e.currentTarget)}>
-      ${busy === kind ? html`<span class="spinner"></span>` : html`<${Icon} n=${icon} />`}${text && html`<span class="trunc">${text}</span>`}</button>`;
+      ${busy === kind || (kind === 'all' && busy) ? html`<span class="spinner"></span>` : html`<${Icon} n=${icon} />`}${text && html`<span class="trunc">${text}</span>`}</button>`;
   };
+  if (phone) return html`<div class="cv-ctls">
+    ${chip('all', 'sliders', c.effort ? effortLabel(c.effort) : '', t('agents.ctl.settings'))}
+    ${ctl.view}
+  </div>`;
   return html`<div class="cv-ctls">
-    ${chip('model', 'sparkle', phone ? '' : model || t('agents.ctl.model'), t('agents.ctl.model'))}
-    ${c.efforts?.length > 0 && chip('effort', 'gauge', c.effort ? effortLabel(c.effort) : phone ? '' : t('agents.ctl.effort'), t('agents.ctl.effort'))}
+    ${chip('model', 'sparkle', model || t('agents.ctl.model'), t('agents.ctl.model'))}
+    ${c.efforts?.length > 0 && chip('effort', 'gauge', c.effort ? effortLabel(c.effort) : t('agents.ctl.effort'), t('agents.ctl.effort'))}
     ${c.modes?.length > 0 && chip('mode', 'lock', c.mode ? modeLabel(c.mode) : t('agents.ctl.mode_label'), t('agents.ctl.mode_label'))}
     ${ctl.view}
   </div>`;

@@ -2,7 +2,9 @@ package agentengine
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,12 +46,19 @@ type Approval struct {
 	// Plan: the plan a CLI asks to approve (Markdown).
 	Plan string `json:"plan,omitempty"`
 	// SessionScope: a choice can apply to this session only.
-	SessionScope     bool   `json:"sessionScope,omitempty"`
-	AnswerInTerminal bool   `json:"answerInTerminal,omitempty"`
-	Context          string `json:"context,omitempty"`
-	Source           string `json:"origin,omitempty"`
-	CreatedAt        int64  `json:"createdAt"`
-	Viewed           bool   `json:"viewed,omitempty"`
+	SessionScope bool `json:"sessionScope,omitempty"`
+	// Live state of a menu, re-read from the screen while it stays open:
+	// the highlighted option, a ←/→ setting (reasoning effort) and a
+	// search field.
+	Cursor           *int    `json:"cursor,omitempty"`
+	Slider           *Slider `json:"slider,omitempty"`
+	Search           *string `json:"search,omitempty"`
+	More             []int   `json:"more,omitempty"`
+	AnswerInTerminal bool    `json:"answerInTerminal,omitempty"`
+	Context          string  `json:"context,omitempty"`
+	Source           string  `json:"origin,omitempty"`
+	CreatedAt        int64   `json:"createdAt"`
+	Viewed           bool    `json:"viewed,omitempty"`
 }
 
 type approvals struct {
@@ -84,6 +93,20 @@ func (a *approvals) forSession(id string) *Approval {
 func (a *approvals) put(it *Approval) {
 	a.mu.Lock()
 	prev := a.items[it.SessionID]
+	if prev != nil && prev.Kind == "menu" && it.Kind == "menu" && prev.Source == "screen" && it.Source == "screen" {
+		// A menu keeps its card from one level to the next (model, then its
+		// reasoning level): only what is on screen changes.
+		changed := prev.Message != it.Message || !sameOptions(prev.Options, it.Options) || !sameInt(prev.Cursor, it.Cursor) ||
+			!sameSlider(prev.Slider, it.Slider) || !sameStr(prev.Search, it.Search) || prev.SessionScope != it.SessionScope || prev.ToolSummary != it.ToolSummary || fmt.Sprint(prev.More) != fmt.Sprint(it.More)
+		prev.Message, prev.Options, prev.Cursor, prev.Slider, prev.Search, prev.More = it.Message, it.Options, it.Cursor, it.Slider, it.Search, it.More
+		prev.SessionScope, prev.ToolSummary, prev.Context, prev.AnswerInTerminal = it.SessionScope, it.ToolSummary, it.Context, it.AnswerInTerminal
+		c := *prev
+		a.mu.Unlock()
+		if changed {
+			a.e.bus.publish("approval:updated", c)
+		}
+		return
+	}
 	if prev != nil && prev.Kind == it.Kind && prev.Source == it.Source && prev.Message == it.Message && prev.ToolSummary == it.ToolSummary {
 		// Same dialog seen again: refresh what was parsed, keep the identity.
 		changed := len(it.Options) > 0 && !sameOptions(prev.Options, it.Options)
@@ -332,6 +355,10 @@ func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 	if err != nil {
 		return nil, err
 	}
+	if it.Kind == "menu" && req.Action != "deny" {
+		// The next level of the menu, or nothing: the screen tells.
+		return it, nil
+	}
 	a.resolve(it.SessionID, "answered")
 	return it, nil
 }
@@ -360,3 +387,60 @@ type apiError struct {
 }
 
 func (e *apiError) Error() string { return e.Msg }
+
+func sameInt(x, y *int) bool    { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+func sameStr(x, y *string) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+func sameSlider(x, y *Slider) bool {
+	if (x == nil) != (y == nil) {
+		return false
+	}
+	return x == nil || (x.Label == y.Label && x.Current == y.Current && strings.Join(x.Values, ",") == strings.Join(y.Values, ","))
+}
+
+// menuKeys are the keys a menu card may forward to the CLI, as the
+// terminal would: move, adjust, confirm, go back, type a search.
+var menuKeys = map[string]bool{"Up": true, "Down": true, "Left": true, "Right": true, "Enter": true, "Escape": true,
+	"Tab": true, "BTab": true, "BSpace": true, "Space": true, "PageUp": true, "PageDown": true, "Home": true, "End": true}
+
+// keys forwards keys to the menu on screen and returns it as re-read.
+func (a *approvals) keys(id string, keys []string, text string) (*Approval, error) {
+	a.mu.Lock()
+	var it *Approval
+	for _, x := range a.items {
+		if x.ID == id {
+			c := *x
+			it = &c
+		}
+	}
+	a.mu.Unlock()
+	if it == nil {
+		return nil, errApprovalGone
+	}
+	if it.Kind != "menu" || it.Source != "screen" || it.AnswerInTerminal {
+		return nil, &apiError{400, "INVALID_INPUT", "only an open menu takes keys"}
+	}
+	if len(keys) > 24 || len([]rune(text)) > 80 {
+		return nil, &apiError{400, "INVALID_INPUT", "too many keys"}
+	}
+	for _, k := range keys {
+		single := len(k) == 1 && ((k[0] >= '0' && k[0] <= '9') || (k[0] >= 'a' && k[0] <= 'z') || (k[0] >= 'A' && k[0] <= 'Z'))
+		if !menuKeys[k] && !single {
+			return nil, &apiError{400, "INVALID_INPUT", "key not allowed: " + k}
+		}
+	}
+	rs := a.e.get(it.SessionID)
+	if rs == nil {
+		return nil, errApprovalGone
+	}
+	rs.driveMu.Lock()
+	rs.keys(keys...)
+	if t := oneLine(text); t != "" {
+		rs.typeText(t)
+	}
+	rs.driveMu.Unlock()
+	rs.refreshDialog()
+	if cur := a.forSession(it.SessionID); cur != nil {
+		return cur, nil
+	}
+	return &Approval{ID: it.ID, SessionID: it.SessionID, Kind: "menu"}, nil
+}

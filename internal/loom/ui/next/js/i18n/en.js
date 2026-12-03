@@ -3893,4 +3893,11 @@ export default {
   "conv.s.ask": "Question",
   "agents.ctl.busy": "Answer the pending request first.",
   "agents.ctl.after_turn": "Changes once the turn ends.",
+  "agents.menu.search": "Search",
+  "agents.menu.apply": "Apply",
+  "agents.menu.keys_hint": "↑ ↓ to choose · ← → to adjust · Enter to apply · Esc to go back",
+  "agents.ctl.effort_minimal": "Minimal",
+  "agents.ctl.effort_ultra": "Ultra",
+  "agents.ctl.settings": "Model and reasoning",
+  "agents.menu.more": {"one": "1 more", "other": "{n} more"},
 };

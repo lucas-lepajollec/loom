@@ -13,7 +13,7 @@ import { toast } from '../../ui/dialog.js';
 import { md } from '../chat/md.js';
 import { api, sendPrompt, promptText, keepsLines } from './client.js';
 import { useSlash } from './slash.js';
-import { agents, stateOf, capsOf, cliOf, pendingFor } from './store.js';
+import { agents, stateOf, capsOf, cliOf, pendingFor, approvalsFor } from './store.js';
 import { agentDraftKey, interrupt } from './actions.js';
 import { SessionApprovals } from './approvals.js';
 import { AgentTerminal } from './terminal.js';
@@ -105,6 +105,8 @@ function sameTools(a, b) {
 
 export function Composer({ session, onTerminal, compact, phone, waiting }) {
   const state = stateOf(session);
+  // Un menu ouvert dans le CLI prend ses touches : les réglages attendent.
+  const menuOpen = useStore(agents, a => approvalsFor(session.id, a).some(x => x.kind === 'menu'));
   const draftKey = agentDraftKey(session.id);
   const [text, setText] = useState(() => { try { return sessionStorage.getItem(draftKey) || ''; } catch (_) { return ''; } });
   const [sending, setSending] = useState(false);
@@ -174,7 +176,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
           onKeyDown=${e => { if (slash.onKeyDown(e)) return; if (e.key === 'Enter' && !e.shiftKey && !touch && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
         <div class="composer-bar">
           <button type="button" class="icon-btn" aria-label=${t('agents.composer.attach')} title=${t('agents.composer.attach_hint')} disabled=${!ready} onClick=${() => file.current.click()}><${Icon} n="plus" /></button>
-          ${CONTROL_MODES.has(session.mode) && session.pid ? html`<${ControlsBar} session=${session} phone=${phone} disabled=${state === 'stopped'} waiting=${waiting} working=${state === 'working'} />`
+          ${CONTROL_MODES.has(session.mode) && session.pid ? html`<${ControlsBar} session=${session} phone=${phone} disabled=${state === 'stopped'} waiting=${waiting || menuOpen} working=${state === 'working'} />`
             : model && !phone && html`<span class="cv-chip" title=${t('agents.info.model')}>${model}</span>`}
           ${onTerminal && !phone && html`<button type="button" class="icon-btn" aria-label=${t('agents.view.terminal')} title=${t('agents.view.terminal')} onClick=${onTerminal}><${Icon} n="terminal" /></button>`}
           <span class=${cls('grow composer-hint', hint && 'warn')}>${over ? t('agents.attach.drop') : phone ? '' : hint}</span>

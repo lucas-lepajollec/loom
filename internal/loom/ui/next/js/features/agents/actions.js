@@ -95,5 +95,6 @@ export async function renameSession(id, name) {
 
 export async function answerApproval(item, body) {
   await api.answer(item.id, body);
-  resolveApproval(item.id);
+  // Un menu passe à son niveau suivant ou se ferme : l'écran le dira.
+  if (item.kind !== 'menu' || body.action === 'deny') resolveApproval(item.id);
 }

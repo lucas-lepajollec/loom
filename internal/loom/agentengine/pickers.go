@@ -2,6 +2,7 @@ package agentengine
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,7 +28,7 @@ var textOption = regexp.MustCompile(`(?i)^(?:\[[ ✔x]\]\s*)?(?:type something\.
 var checkBox = regexp.MustCompile(`^\[([ ✔x✓])\]\s*`)
 
 // navHint is the key legend of a cursor list (no digits to type).
-var navHint = regexp.MustCompile(`↑/↓|(?i)\bNavigate\b`)
+var navHint = regexp.MustCompile(`↑/↓|(?i)\bNavigate\b|\bEnter to (?:confirm|select|continue)\b`)
 
 // sessionScopeHint: the picker can apply a choice to this session only.
 var sessionScopeHint = regexp.MustCompile(`(?i)\bs (?:to use this session only|session)\b`)
@@ -89,10 +90,21 @@ func parseNumbered(frame string) screenList {
 		run = screenList{Cursor: -1, Numbered: true}
 		gap = 0
 	}
+	scrolled := false
 	for _, line := range strings.Split(frame, "\n") {
+		if moreAbove.MatchString(line) {
+			scrolled = true
+		}
 		n, label, cur := optionLine(line)
 		switch {
-		case n > 0 && n == len(run.Options)+1:
+		case n > 1 && len(run.Options) == 0 && scrolled:
+			// A list scrolled by the CLI starts below 1 ("↑ 2 more").
+			if cur {
+				run.Cursor = 0
+			}
+			run.Options = []ApprovalOption{makeOption(n, label)}
+			gap = 0
+		case n > 0 && len(run.Options) > 0 && n == run.Options[len(run.Options)-1].N+1:
 			if cur {
 				run.Cursor = len(run.Options)
 			}
@@ -145,6 +157,10 @@ func parseCursorList(frame string) screenList {
 	if at < 0 {
 		return screenList{Cursor: -1}
 	}
+	// Options line up with the text of the highlighted one.
+	curLine := strings.TrimRight(lines[at], " ")
+	loc := cursorMark.FindStringIndex(curLine)
+	col := len([]rune(curLine[:loc[1]]))
 	item := func(l string) (string, bool) {
 		raw := strings.TrimRight(l, " ")
 		if raw == "" {
@@ -155,7 +171,7 @@ func parseCursorList(frame string) screenList {
 		}
 		indent := len(raw) - len(strings.TrimLeft(raw, " "))
 		t := strings.TrimSpace(raw)
-		if indent < 1 || indent > 4 || strings.HasPrefix(t, "─") || strings.Contains(t, "Navigate") || strings.HasPrefix(t, "Effort") {
+		if indent != col || strings.HasPrefix(t, "─") || menuLegend.MatchString(t) || strings.HasPrefix(t, "Effort") {
 			return "", false
 		}
 		return t, true
@@ -231,17 +247,20 @@ func (rs *runtimeSession) waitFrame(timeout time.Duration, ok func(string) bool)
 	}
 }
 
-// moveTo puts the cursor of the list on screen onto option index i.
-func (rs *runtimeSession) moveTo(i int) bool {
-	for step := 0; step < 40; step++ {
+// moveTo puts the cursor of the list on screen onto the option numbered n
+// (its position in a list without numbers). A long list scrolls as the
+// cursor moves, so the screen is read again after each key.
+func (rs *runtimeSession) moveTo(n int) bool {
+	for step := 0; step < 60; step++ {
 		l := parseList(bottom(rs.frame(), 40))
-		if l.Cursor < 0 || len(l.Options) == 0 {
+		if l.Cursor < 0 || l.Cursor >= len(l.Options) {
 			return false
 		}
-		if l.Cursor == i {
+		cur := l.Options[l.Cursor].N
+		if cur == n {
 			return true
 		}
-		if l.Cursor < i {
+		if cur < n {
 			rs.keys("Down")
 		} else {
 			rs.keys("Up")
@@ -257,15 +276,20 @@ func (rs *runtimeSession) moveTo(i int) bool {
 func (rs *runtimeSession) pick(p *Profile, n int, scope, text string) error {
 	frame := bottom(rs.frame(), 40)
 	l := parseList(frame)
-	if n < 1 || n > len(l.Options) {
+	var opt *ApprovalOption
+	for i := range l.Options {
+		if l.Options[i].N == n {
+			opt = &l.Options[i]
+		}
+	}
+	if opt == nil {
 		return &apiError{409, "CONFLICT", "The dialog is no longer on screen"}
 	}
-	opt := l.Options[n-1]
 	digit := p.DigitAnswers && l.Numbered && n <= 9
 	switch {
 	case text != "" && p.ID == "codex":
 		// Codex: notes are added to the highlighted option with Tab.
-		if !rs.moveTo(n - 1) {
+		if !rs.moveTo(n) {
 			return errMoveFailed
 		}
 		rs.keys("Tab")
@@ -274,7 +298,7 @@ func (rs *runtimeSession) pick(p *Profile, n int, scope, text string) error {
 	case text != "":
 		if digit {
 			rs.keys(itoa(n))
-		} else if rs.moveTo(n - 1) {
+		} else if rs.moveTo(n) {
 			rs.keys("Enter")
 		} else {
 			return errMoveFailed
@@ -283,7 +307,7 @@ func (rs *runtimeSession) pick(p *Profile, n int, scope, text string) error {
 		rs.typeText(oneLine(text))
 		rs.keys("Enter")
 	case scope == "session" && sessionScopeHint.MatchString(frame):
-		if !rs.moveTo(n - 1) {
+		if !rs.moveTo(n) {
 			return errMoveFailed
 		}
 		rs.keys("s")
@@ -292,7 +316,7 @@ func (rs *runtimeSession) pick(p *Profile, n int, scope, text string) error {
 	case digit:
 		rs.keys(itoa(n))
 	default:
-		if !rs.moveTo(n - 1) {
+		if !rs.moveTo(n) {
 			return errMoveFailed
 		}
 		rs.keys("Enter")
@@ -359,4 +383,147 @@ func (rs *runtimeSession) answerQuestions(p *Profile, it *Approval, answers []Qu
 		}
 	}
 	return nil
+}
+
+// Slider is a setting a menu changes with ←/→ (Claude and Antigravity
+// reasoning effort).
+type Slider struct {
+	Label   string   `json:"label"`
+	Values  []string `json:"values"`
+	Current string   `json:"current"`
+}
+
+var (
+	effortWords   = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+	claudeInline  = regexp.MustCompile(`(?i)[◐○●◑◒◓◔◕]\s+(minimal|low|medium|high|extra high|xhigh|max)\s+effort.*←/→`)
+	sliderMarkers = "▲◉"
+)
+
+// parseSlider reads a ←/→ setting: Claude's "◐ Medium effort ←/→ to
+// adjust", or a row of levels under a marker (▲ Claude /effort, ◉
+// Antigravity /model).
+func parseSlider(frame string, efforts []string) *Slider {
+	if !strings.Contains(frame, "←/→") && !strings.Contains(frame, "◂") {
+		return nil
+	}
+	if m := claudeInline.FindStringSubmatch(frame); m != nil {
+		cur := strings.ToLower(m[1])
+		if cur == "extra high" {
+			cur = "xhigh"
+		}
+		return &Slider{Label: "effort", Values: efforts, Current: cur}
+	}
+	lines := strings.Split(frame, "\n")
+	for i := 1; i < len(lines); i++ {
+		var vals []string
+		for _, w := range strings.Fields(lines[i]) {
+			for _, e := range effortWords {
+				if w == e {
+					vals = append(vals, w)
+				}
+			}
+		}
+		if len(vals) < 3 || len(vals) != len(strings.Fields(lines[i])) {
+			continue
+		}
+		for j := i - 1; j >= 0 && j >= i-2; j-- {
+			if strings.ContainsAny(lines[j], sliderMarkers) {
+				cur := markerValue(lines[j], lines[i], vals)
+				return &Slider{Label: "effort", Values: vals, Current: cur}
+			}
+		}
+	}
+	return nil
+}
+
+// markerValue returns the level whose label sits under the marker.
+func markerValue(markLine, labelLine string, vals []string) string {
+	mr := []rune(markLine)
+	col := -1
+	for i, r := range mr {
+		if strings.ContainsRune(sliderMarkers, r) {
+			col = i
+			break
+		}
+	}
+	if col < 0 {
+		return ""
+	}
+	lr := string([]rune(labelLine))
+	best, dist := "", 1<<30
+	from := 0
+	for _, v := range vals {
+		j := strings.Index(lr[from:], v)
+		if j < 0 {
+			continue
+		}
+		start := len([]rune(lr[:from+j]))
+		center := start + len([]rune(v))/2
+		if d := abs(center - col); d < dist {
+			best, dist = v, d
+		}
+		from += j + len(v)
+	}
+	return best
+}
+
+// searchField returns the text typed in a menu's search box, when it has one.
+var searchRe = regexp.MustCompile(`(?m)^[ \t]*Search:[ \t]*(.*)$`)
+
+func searchField(frame string) *string {
+	m := searchRe.FindStringSubmatch(frame)
+	if m == nil {
+		return nil
+	}
+	v := strings.TrimSpace(m[1])
+	return &v
+}
+
+var (
+	moreAbove = regexp.MustCompile(`^\s*[↑▲]\s*(\d+) more`)
+	moreBelow = regexp.MustCompile(`^\s*[↓▼]\s*(\d+) more`)
+)
+
+// moreOptions counts the options a scrolled list hides above and below.
+func moreOptions(frame string) []int {
+	up, down := 0, 0
+	for _, l := range strings.Split(frame, "\n") {
+		if m := moreAbove.FindStringSubmatch(l); m != nil {
+			up, _ = strconv.Atoi(m[1])
+		}
+		if m := moreBelow.FindStringSubmatch(l); m != nil {
+			down, _ = strconv.Atoi(m[1])
+		}
+	}
+	if up == 0 && down == 0 {
+		return nil
+	}
+	return []int{up, down}
+}
+
+// menuHeading names a menu without numbers: the nearest short line above its
+// options ("Switch Model"), past the search box and rules.
+func menuHeading(frame string, opts []ApprovalOption) string {
+	if len(opts) == 0 {
+		return ""
+	}
+	lines := strings.Split(frame, "\n")
+	at := -1
+	for i, l := range lines {
+		if strings.Contains(l, opts[0].Label) {
+			at = i
+			break
+		}
+	}
+	for j := at - 1; at > 0 && j >= 0 && j >= at-6; j-- {
+		l := strings.TrimSpace(strings.Trim(lines[j], "│┃ "))
+		if l == "" || strings.HasPrefix(l, "Search:") || strings.Trim(l, "─━ ") == "" {
+			continue
+		}
+		if len([]rune(l)) <= 60 {
+			return clip(l, 160)
+		}
+		return ""
+	}
+	return ""
 }
