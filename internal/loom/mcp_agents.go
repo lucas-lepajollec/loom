@@ -272,13 +272,14 @@ func runMachineCommand(ctx context.Context, a machineRunArgs) (machineRunResult,
 const agentGuide = "Loom connects you to the person's machines and agent sessions. " +
 	"Start with loom_overview or loom_subagent_catalog to see exact installed CLIs, model IDs, effort levels, and active permission modes without guessing. " +
 	"loom_machines lists machines; loom_machine_run runs a non-interactive command on one and returns its exit code and output. " +
-	"To delegate work cleanly, prefer loom_subagent_spawn (supports any CLI/model from the catalog and optional workspace='worktree' Git isolation), loom_subagent_list, loom_subagent_send, loom_subagent_wait (reports signal='blocked' with pending_approval if human consent is needed), loom_subagent_read (mode='last' for compact output, or mode='full' to inspect a full conversation the human had inside a sub-session), loom_subagent_stop, and the shared tree board (loom_board_post / loom_board_read). " +
+	"Subagent routing rule: when delegating to a model inside your OWN harness/CLI (e.g. Claude->Claude, Codex->Codex, Antigravity->Antigravity), prefer your harness's native subagent tool for lower latency. " +
+	"Use loom_subagent_spawn for CROSS-HARNESS delegation (asking a different CLI/model from the catalog) or when you explicitly need a persistent Loom session or isolated Git worktree (workspace='worktree'), paired with loom_subagent_list, loom_subagent_send, loom_subagent_wait (reports signal='blocked' with pending_approval if human consent is needed), loom_subagent_read (mode='last' for compact output, or mode='full' to inspect a full conversation the human had inside a sub-session), loom_subagent_stop, and the shared tree board (loom_board_post / loom_board_read). " +
 	"Always close finished autonomous workers with loom_subagent_stop (mode='close') once you have collected their results; keep interactive human sub-sessions open unless asked. " +
 	"brain_* and memory tools read and write the person's second brain. " +
 	"A call may wait for the person's approval in Loom, or be refused, when Loom's permissions ask for it: say so instead of retrying."
 
 func registerLoomAgentTools(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{Name: "loom_overview", Description: "Start here: what this Loom offers to agents, its machines, which machine provides each brick (engine, voice, codeman, files), and the live catalog of available subagent CLIs and models.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+	mcp.AddTool(server, &mcp.Tool{Name: "loom_overview", Description: "Start here: what this Loom offers to agents, its machines, which machine provides each brick (engine, voice, agents, files), and the live catalog of available subagent CLIs and models.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, agentOverview, error) {
 			return nil, agentOverview{Loom: Version, Machines: agentMachines(), Roles: machineRoles(), Agents: agentsStatus(), SubagentCatalog: buildSubagentCatalog(ctx), Guide: agentGuide}, nil
 		})

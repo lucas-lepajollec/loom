@@ -134,7 +134,7 @@ func gatewayServer(reader brain.Reader, hub mcpHub, agentTools []tools.MCPGatewa
 			return src.mgr.GatewayCall(ctx, src.item.Server, src.item.Tool.Name, req.Params.Arguments)
 		})
 	}
-	mcp.AddTool(server, &mcp.Tool{Name: "loom_gateway_status", Description: "Read the enabled, connected and tool-count state of Loom MCP upstreams, including Codeman's agent tools (agents); unavailable upstreams do not prevent discovery.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, gatewayStatusResult, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "loom_gateway_status", Description: "Read the enabled, connected and tool-count state of Loom MCP upstreams; unavailable upstreams do not prevent discovery.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, gatewayStatusResult, error) {
 		_, status, err := mcpMgr.GatewayTools()
 		if _, agents, agentsErr := agentsMCP.GatewayTools(); agentsErr == nil {
 			status = append(status, agents...)

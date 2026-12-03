@@ -70,7 +70,7 @@ export default {
   "approvals.allow": "Autoriser",
   "approvals.deny": "Refuser",
   "approvals.failed": "Réponse impossible",
-  "agent_access.ask_tip": "Avant qu'un agent lance une commande sur une machine ou démarre une session d'agent, Loom attend ton accord. Lire, chercher et suivre ses propres sessions restent libres. Les deux règles apparaissent dans Autorisations.",
+  "agent_access.ask_tip": "Quand c'est activé, Loom attend ton accord avant toute commande sur une machine ou ouverture de session d'agent. Quand c'est désactivé, les commandes courantes sur les nœuds s'exécutent directement, tandis que les actions sensibles (suppression, arrêt, disque, etc.) continuent de demander confirmation.",
   "agent_access.ask": "Me demander avant d'agir",
   "agent_access.never": "Aucun pour l'instant",
   "agent_access.an_agent": "Un agent",

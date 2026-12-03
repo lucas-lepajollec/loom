@@ -23,7 +23,7 @@ import (
 type subagentSpawnArgs struct {
 	Role       string `json:"role" jsonschema:"short role label for this worker (e.g. 'backend-dev', 'reviewer', 'researcher')"`
 	Task       string `json:"task,omitempty" jsonschema:"optional initial task prompt delivered once started; leave empty to open an interactive sub-session for the human"`
-	CLI        string `json:"cli,omitempty" jsonschema:"Codeman CLI mode from loom_subagent_catalog (default: inherits parent CLI or claude)"`
+	CLI        string `json:"cli,omitempty" jsonschema:"Loom agent CLI mode from loom_subagent_catalog (default: inherits parent CLI or claude)"`
 	Model      string `json:"model,omitempty" jsonschema:"optional model id from loom_subagent_catalog"`
 	Effort     string `json:"effort,omitempty" jsonschema:"optional reasoning effort (low, medium, high, xhigh, max)"`
 	Workspace  string `json:"workspace,omitempty" jsonschema:"inherit (default, shares parent working directory) or worktree (creates an isolated Git worktree and branch)"`
@@ -500,14 +500,14 @@ func startSubagentWithPermissions(ctx context.Context, sessionID, cli, workspace
 func registerLoomOrchestrationTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "loom_subagent_catalog",
-		Description: "Discover all installed/enabled Codeman agent CLIs, available model IDs, effort levels, and active permission settings before spawning subagents.",
+		Description: "Discover all installed/enabled Loom agent CLIs, available model IDs, effort levels, and active permission settings before spawning cross-harness subagents.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, SubagentCatalog, error) {
 		return nil, buildSubagentCatalog(ctx), nil
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "loom_subagent_spawn",
-		Description: "Spawn a tracked Loom sub-session under the current orchestrator in any Codeman CLI/model, with automatic scoped Loom MCP access and optional isolated Git worktree + branch.",
+		Description: "Spawn a tracked Loom sub-session under the current orchestrator in any installed CLI/model, with automatic scoped Loom MCP access and optional isolated Git worktree + branch. Prefer your harness's native subagents for same-harness models; use this for cross-harness delegation or persistent worktree sessions.",
 		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(true)},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args subagentSpawnArgs) (*mcp.CallToolResult, subagentSpawnResult, error) {
 		caller := resolveCallerScope(ctx, args.ParentID)

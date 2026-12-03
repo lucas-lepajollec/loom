@@ -244,6 +244,12 @@
 .chat-col{position:relative;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:hidden}
 .chat-col>.topbar,.chat-col>.cv-wrap,.chat-col>.composer-wrap{position:relative;z-index:1}
 @media (min-width:761px){
+  .chat-col.with-ambient:not(.is-empty)>.topbar{background:color-mix(in srgb,var(--panel) 86%,transparent);backdrop-filter:blur(8px)}
+  .chat-col.with-ambient:not(.is-empty)>.cv-wrap{background:var(--panel-veil)}
+  .chat-col.with-ambient:not(.is-empty) .thread{overflow-x:hidden}
+  .chat-col.with-ambient:not(.is-empty) .thread-in{position:relative;z-index:1}
+  .chat-col.with-ambient:not(.is-empty) .thread-in::before{content:"";position:absolute;inset:-16px -44px;z-index:-1;pointer-events:none;border-radius:28px;background:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--panel) 80%,transparent) 9%,color-mix(in srgb,var(--panel) 91%,transparent) 20%,color-mix(in srgb,var(--panel) 91%,transparent) 80%,color-mix(in srgb,var(--panel) 80%,transparent) 91%,transparent 100%)}
+  .chat-col.with-ambient:not(.is-empty)>.composer-wrap{background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--panel) 78%,transparent) 24%,color-mix(in srgb,var(--panel) 92%,transparent) 100%)}
   .chat-col.is-empty>.topbar{background:transparent;border-bottom-color:transparent}
   .chat-col.is-empty>.cv-wrap{flex:0 0 auto;margin-top:auto}
   .chat-col.is-empty .welcome{height:auto;padding:12px 24px 18px}

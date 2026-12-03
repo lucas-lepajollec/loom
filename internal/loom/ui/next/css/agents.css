@@ -14,6 +14,16 @@
 .cm-blank-in{position:relative;z-index:1}
 .cm-pane{min-width:0;min-height:0;display:flex}
 .cm-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.cm-main.with-ambient{position:relative;overflow:hidden}
+.cm-main.with-ambient>.cm-sh,.cm-main.with-ambient>.cm-body,.cm-main.with-ambient>.phone-agent-views{position:relative;z-index:1}
+.cm-main.with-ambient>.cm-sh{background:color-mix(in srgb,var(--panel) 86%,transparent);backdrop-filter:blur(8px)}
+.cm-main.with-ambient .cm-conv{background:var(--panel-veil)}
+.cm-main.with-ambient .cm-conv .thread{overflow-x:hidden}
+.cm-main.with-ambient .cm-conv .thread-in{position:relative;z-index:1}
+.cm-main.with-ambient .cm-conv .thread-in::before{content:"";position:absolute;inset:-16px -44px;z-index:-1;pointer-events:none;border-radius:28px;background:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--panel) 80%,transparent) 9%,color-mix(in srgb,var(--panel) 91%,transparent) 20%,color-mix(in srgb,var(--panel) 91%,transparent) 80%,color-mix(in srgb,var(--panel) 80%,transparent) 91%,transparent 100%)}
+.cm-main.with-ambient .cm-conv-empty{position:relative;z-index:1}
+.cm-main.with-ambient .cm-conv-empty::before{content:"";position:absolute;inset:-28px -48px;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 70% 70% at 50% 50%,color-mix(in srgb,var(--panel) 88%,transparent) 0%,color-mix(in srgb,var(--panel) 56%,transparent) 55%,transparent 100%)}
+.cm-main.with-ambient .cm-composer{background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--panel) 78%,transparent) 24%,color-mix(in srgb,var(--panel) 92%,transparent) 100%)}
 
 /* en-tête de session */
 .cm-sh{flex:none;display:flex;align-items:center;gap:10px;height:var(--head-h);padding:0 10px 0 16px;border-bottom:1px solid var(--line-soft)}
@@ -211,7 +221,7 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
 .up-picker-button:hover,.up-picker-button[aria-expanded=true]{background:var(--hover)}
 .up-picker-button>.ico{width:14px;height:14px;flex:none;color:var(--text-3)}
 .up-picker-button>b{flex:1;min-width:0;font-size:12px;font-weight:550}
-.up-menu{position:absolute;z-index:4;inset-block-start:100%;inset-inline-start:10px;width:min(344px,calc(100% - 20px));display:flex;flex-direction:column;max-height:min(52dvh,410px);padding:5px;border:1px solid var(--line-strong);border-radius:var(--r-lg);background:var(--panel);box-shadow:0 12px 32px #0005}
+.up-menu{position:absolute;z-index:20;inset-block-start:100%;inset-inline-start:10px;width:min(344px,calc(100% - 20px));display:flex;flex-direction:column;max-height:min(52dvh,410px);padding:5px;border:1px solid var(--line-strong);border-radius:var(--r-lg);background:var(--raised);box-shadow:var(--shadow-pop)}
 .up-menu-search{flex:none;display:flex;align-items:center;gap:8px;padding:6px 8px}
 .up-menu-search>.ico,.up-menu-row>.ico{width:15px;height:15px;flex:none;color:var(--text-3)}
 .up-menu-search>input{width:100%;min-width:0;border:0;background:transparent;color:var(--text);font:inherit}
