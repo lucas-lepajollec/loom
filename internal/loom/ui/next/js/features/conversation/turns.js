@@ -106,7 +106,7 @@ export function terminalExcerpt(value) {
 }
 
 // Sorties de commande sans intérêt : un menu fermé sans rien changer.
-const QUIET_OUTPUT = /^(Cancelled|Kept model as .*|Exited \/\S+ command|Dismissed)$/i;
+const QUIET_OUTPUT = /^(?:⎿\s*)?(Cancelled|Kept model as .*|Exited \/\S+ command|Dismissed|.{0,40} dialog dismissed)$/i;
 
 // Famille d'un outil, pour son visuel et le résumé d'un groupe d'étapes.
 const FAMILIES = [

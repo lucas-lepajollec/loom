@@ -267,19 +267,13 @@ func effortIndex(efforts []string, e string) int {
 // moves its slider with ←/→ then "s".
 func (rs *runtimeSession) claudeModel(p *Profile, model, effort string) error {
 	if model != "" {
-		f, err := rs.openPicker("/model", func(f string) bool {
-			return strings.Contains(f, "Select model") && len(parseList(bottom(f, 30)).Options) > 1
-		})
-		if err != nil {
+		if _, err := rs.openPicker("/model", func(f string) bool {
+			return strings.Contains(f, "Select model") && len(parseList(bottom(f, 30)).Options) > 0
+		}); err != nil {
 			return err
 		}
-		opts := parseList(bottom(f, 30)).Options
-		i := findOption(opts, model)
-		if i < 0 {
+		if !rs.moveToLabel(model) {
 			return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
-		}
-		if !rs.moveTo(opts[i].N) {
-			return errMoveFailed
 		}
 		rs.keys("s")
 		rs.waitFrame(2*time.Second, func(f string) bool { return !strings.Contains(f, "Select model") })
@@ -362,21 +356,16 @@ func (rs *runtimeSession) codexModel(p *Profile, model, effort string) error {
 		// A new model keeps the session's reasoning level when it has it.
 		effort = readControls(p, rs.frame()).Effort
 	}
-	f, err := rs.openPicker("/model", func(f string) bool {
-		return strings.Contains(f, "Select Model") && len(parseList(bottom(f, 30)).Options) > 1
-	})
-	if err != nil {
+	if _, err := rs.openPicker("/model", func(f string) bool {
+		return strings.Contains(f, "Select Model") && len(parseList(bottom(f, 30)).Options) > 0
+	}); err != nil {
 		return err
 	}
-	l := parseList(bottom(f, 30))
-	i := l.Cursor
-	if model != "" {
-		i = findOption(l.Options, model)
-		if i < 0 {
-			return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
-		}
+	if model != "" && !rs.moveToLabel(model) {
+		return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
 	}
-	if i < 0 || !rs.moveTo(l.Options[i].N) {
+	l := parseList(bottom(rs.frame(), 30))
+	if l.Cursor < 0 {
 		return errMoveFailed
 	}
 	rs.keys("Enter")
@@ -419,19 +408,11 @@ func (rs *runtimeSession) agyModel(p *Profile, model, effort string) error {
 	restore := keepAgyDefault()
 	defer restore()
 	cur := readControls(p, rs.frame()).Effort
-	f, err := rs.openPicker("/model", func(f string) bool { return strings.Contains(f, "Switch Model") })
-	if err != nil {
+	if _, err := rs.openPicker("/model", func(f string) bool { return strings.Contains(f, "Switch Model") }); err != nil {
 		return err
 	}
-	l := parseList(bottom(f, 40))
-	if model != "" {
-		i := findOption(l.Options, model)
-		if i < 0 {
-			return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
-		}
-		if !rs.moveTo(l.Options[i].N) {
-			return errMoveFailed
-		}
+	if model != "" && !rs.moveToLabel(model) {
+		return &apiError{400, "INVALID_INPUT", "Unknown model: " + model}
 	}
 	if effort != "" {
 		from, to := effortIndex(p.Efforts, cur), effortIndex(p.Efforts, effort)
@@ -530,12 +511,11 @@ func (e *Engine) ModelOptions(id string) ([]ApprovalOption, error) {
 		return nil, &apiError{409, "CONFLICT", "The session is busy"}
 	}
 	title := map[string]string{"claude": "Select model", "codex": "Select Model", "antigravity": "Switch Model"}[p.ID]
-	f, err := rs.openPicker("/model", func(f string) bool { return strings.Contains(f, title) && len(parseList(bottom(f, 40)).Options) > 1 })
-	if err != nil {
+	if _, err := rs.openPicker("/model", func(f string) bool { return strings.Contains(f, title) && len(parseList(bottom(f, 40)).Options) > 0 }); err != nil {
 		rs.keys("Escape")
 		return nil, err
 	}
-	list := parseList(bottom(f, 40)).Options
+	list := rs.wholeList()
 	rs.keys("Escape")
 	var out []ApprovalOption
 	for _, o := range list {

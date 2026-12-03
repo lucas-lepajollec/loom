@@ -16,7 +16,7 @@ a Codeman feature Loom did not use.
 | To do and approvals | Claude, Codex and Antigravity dialogs answered from the conversation and To do: permissions, questions with several parts (Claude hooks, Codex rollout), plan approval (Claude, Codex, Antigravity artifact review), free-text options, numbered and cursor menus, session-only menu choices; other CLIs answered in their terminal; Loom policy requests |
 | Model, effort, mode | Claude, Codex and Antigravity: read from the CLI footer, changed through the CLI's pickers and Shift+Tab for the session only (`POST /sessions/:id/controls`, `GET /sessions/:id/models`) |
 | Reasoning | Claude (when written in clear), Codex (reasoning summaries), Antigravity (each step); live label and duration |
-| `/` menus | Claude, Codex and Antigravity: live card that follows the CLI's screen (cursor, levels, ←/→ settings, search, scrolled lists); keys forwarded with `POST /approvals/:id/keys` |
+| `/` menus | Claude, Codex and Antigravity: `/model`, `/effort` and Antigravity `/mode` pick in the `/` list and apply with `POST /sessions/:id/controls` (nothing sent before the choice); other menus become a live card that follows the CLI's screen (cursor, levels, tabs, ←/→ settings, search, scrolled lists); keys forwarded with `POST /approvals/:id/keys` |
 | Commands in the thread | Claude `/` and `!` commands from its transcript; Codex and Antigravity `/` commands sent from Loom, read from the screen |
 | Plans and compaction | Claude `ExitPlanMode`, Codex plan items; Claude and Codex context compaction |
 | File changes and diffs | Native for Claude and Codex |

@@ -280,6 +280,16 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 			it.Slider = parseSlider(found, p.Efforts)
 			it.Search = searchField(found)
 			it.More = moreOptions(found)
+			if tabLegend.MatchString(found) {
+				if styled, err := rs.tmux().captureStyled(rs.snapshot().MuxName); err == nil {
+					if head, tabs := parseTabs(styled); tabs != nil {
+						it.Tabs = tabs
+						if head != "" {
+							it.Message = head
+						}
+					}
+				}
+			}
 		}
 		rs.e.enrichScreenRequest(rs, p, it)
 		rs.e.approval.raiseScreen(it)

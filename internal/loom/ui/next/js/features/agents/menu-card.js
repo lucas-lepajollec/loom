@@ -78,6 +78,10 @@ export function MenuCard({ item, session, first }) {
     <div class="cv-tray-h"><${Icon} n="menu" /><div><span class="cv-tray-kicker">${t('agents.tray.menu', { cli })}</span><b>${item.message || item.toolSummary || t('agents.tray.menu', { cli })}</b></div></div>
     ${item.search !== undefined && item.search !== null && html`<label class="cv-menu-search"><${Icon} n="search" />
       <input type="search" data-menu-search="1" value=${query} placeholder=${t('agents.menu.search')} aria-label=${t('agents.menu.search')} onInput=${e => onSearch(e.currentTarget.value)} /></label>`}
+    ${item.tabs?.labels?.length > 1 && html`<div class="cv-seg cv-menu-tabs" role="tablist">
+      ${item.tabs.labels.map((label, i) => html`<button type="button" key=${label} role="tab" aria-selected=${String(i === item.tabs.current)} class=${cls(i === item.tabs.current && 'on')}
+        onClick=${() => { const d = i - item.tabs.current; if (d) send(Array(Math.abs(d)).fill(d > 0 ? 'Right' : 'Left')); }}>${label}</button>`)}
+    </div>`}
     ${options.length > 0 && html`<div class=${cls('cv-acts vertical cv-menu-list', options.length > 6 && 'many')} role="listbox" aria-label=${item.message || ''}>
       ${item.more?.[0] > 0 && html`<button type="button" class="cv-menu-more" onClick=${() => send(Array((item.cursor ?? 0) + 1).fill('Up'))}><${Icon} n="chevron" class="up" />${t('agents.menu.more', { n: item.more[0] })}</button>`}
       ${options.map((o, i) => html`<button type="button" key=${o.n} role="option" aria-selected=${String(item.cursor === i)} disabled=${busy}

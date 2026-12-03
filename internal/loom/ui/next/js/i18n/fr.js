@@ -3826,6 +3826,8 @@ export default {
   "agents.slash.custom": "Commandes personnalisées",
   "agents.slash.skill": "Skills",
   "agents.slash.empty": "Aucune commande",
+  "agents.slash.keys_model": "↑↓ choisir · ←→ effort de réflexion · Entrée valider · Échap revenir",
+  "agents.slash.keys_pick": "↑↓ choisir · Entrée valider · Échap revenir",
   "agents.slash.hint": "Tape / pour les commandes",
   "agents.admin.engine": "Moteur d’agents de Loom",
   "agents.admin.engine_live": "Sur cette machine",

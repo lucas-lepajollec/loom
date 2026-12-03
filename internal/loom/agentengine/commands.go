@@ -22,13 +22,14 @@ type SlashCommand struct {
 
 type builtin struct{ name, desc, args string }
 
-// Built-in commands each CLI documents. Inserted in the composer, never sent
-// blindly, so a command a newer CLI renamed costs one edit.
+// Built-in commands each CLI documents. One whose argument is required
+// (<path>, a|b) is inserted in the composer to complete; one with nothing
+// or an optional [argument] runs at once, as Enter does in the CLI.
 var builtins = map[string][]builtin{
 	"claude": {
 		{"/help", "Show help and available commands", ""}, {"/clear", "Start a new conversation", ""},
 		{"/compact", "Summarise the conversation to free context", "[instructions]"}, {"/model", "Choose the model", "[model]"},
-		{"/effort", "Set reasoning effort", "low|medium|high|xhigh|max"}, {"/context", "Show context usage", ""},
+		{"/effort", "Set reasoning effort", "[low|medium|high|xhigh|max]"}, {"/context", "Show context usage", ""},
 		{"/usage", "Show plan usage limits", ""}, {"/cost", "Show token usage and cost", ""},
 		{"/resume", "Resume an earlier conversation", ""}, {"/rewind", "Rewind the conversation or code", ""},
 		{"/memory", "Edit CLAUDE.md memory files", ""}, {"/init", "Create a CLAUDE.md for this project", ""},
@@ -52,7 +53,7 @@ var builtins = map[string][]builtin{
 		{"/quit", "Quit Codex", ""},
 	},
 	"antigravity": {
-		{"/help", "Show help", ""}, {"/model", "Choose the model", ""}, {"/effort", "Set reasoning effort", "low|medium|high|xhigh|max"},
+		{"/help", "Show help", ""}, {"/model", "Choose the model", ""}, {"/effort", "Set reasoning effort", "[low|medium|high|xhigh|max]"},
 		{"/mode", "Switch agent mode", "accept-edits|auto|plan"}, {"/clear", "Start a new conversation", ""},
 		{"/compact", "Summarise the conversation", ""}, {"/resume", "Resume a conversation", ""}, {"/agents", "Choose an agent", ""},
 		{"/skills", "List skills", ""}, {"/plugin", "Manage plugins", ""}, {"/hooks", "Show hooks", ""},
@@ -73,7 +74,7 @@ func (e *Engine) SlashCommands(id string) (map[string]any, error) {
 	var out []SlashCommand
 	for _, b := range builtins[s.Mode] {
 		mode := "insert"
-		if b.args == "" {
+		if b.args == "" || strings.HasPrefix(b.args, "[") {
 			mode = "send"
 		}
 		out = append(out, SlashCommand{Name: b.name, Description: b.desc, Args: b.args, Group: "builtin", Mode: mode})
