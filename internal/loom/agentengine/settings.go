@@ -168,25 +168,31 @@ type CLIInfo struct {
 	Hooks          bool     `json:"hooks"`
 }
 
-// CLIs reports every known CLI and whether it is installed.
+// CLIs reports every known CLI and whether it is installed, probing installed
+// binary versions in parallel so cold cache lookups stay fast.
 func (e *Engine) CLIs() []CLIInfo {
 	s := e.Settings()
-	out := make([]CLIInfo, 0, len(profiles))
-	for _, p := range profiles {
+	out := make([]CLIInfo, len(profiles))
+	var wg sync.WaitGroup
+	for i, p := range profiles {
 		path := ""
 		installed := true
 		if p.Binary != "" {
 			path = lookCLI(p.Binary)
 			installed = path != ""
 		}
-		info := CLIInfo{ID: p.ID, Label: p.Label, ShortBadge: p.ShortBadge, Kind: p.Kind, Installed: installed,
+		out[i] = CLIInfo{ID: p.ID, Label: p.Label, ShortBadge: p.ShortBadge, Kind: p.Kind, Installed: installed,
 			Enabled: !s.DisabledCLIs[p.ID], Path: path, InstallCommand: p.Install, Transcript: p.Transcript,
 			Conversation: p.Transcript == "claude-jsonl" || p.Transcript == "codex-rollout" || p.Transcript == "antigravity-db",
 			Resume:       p.Resume, Efforts: p.Efforts, Hooks: p.Hooks}
 		if installed && p.Binary != "" {
-			info.Version = versionOf(p)
+			wg.Add(1)
+			go func(idx int, prof *Profile) {
+				defer wg.Done()
+				out[idx].Version = versionOf(prof)
+			}(i, p)
 		}
-		out = append(out, info)
 	}
+	wg.Wait()
 	return out
 }

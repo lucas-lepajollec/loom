@@ -15,12 +15,15 @@
 .cm-pane{min-width:0;min-height:0;display:flex}
 .cm-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 .cm-main.with-ambient{position:relative;overflow:hidden}
-.cm-main.with-ambient>.cm-sh,.cm-main.with-ambient>.cm-body,.cm-main.with-ambient>.phone-agent-views{position:relative;z-index:1}
-.cm-main.with-ambient>.cm-sh{background:color-mix(in srgb,var(--panel) 86%,transparent);backdrop-filter:blur(8px)}
+.cm-main.with-ambient>.cm-body,.cm-main.with-ambient>.phone-agent-views{position:relative;z-index:1}
+.cm-main.with-ambient>.cm-sh{position:absolute;top:0;left:0;right:0;z-index:6;border-bottom:0;background:transparent;pointer-events:none}
+.cm-main.with-ambient>.cm-sh>*{pointer-events:auto}
+.cm-main.with-ambient>.cm-sh::before{content:"";position:absolute;inset:0 0 -32px 0;z-index:-1;pointer-events:none;background:linear-gradient(to bottom,var(--panel) 0%,color-mix(in srgb,var(--panel) 92%,transparent) 38%,color-mix(in srgb,var(--panel) 62%,transparent) 66%,color-mix(in srgb,var(--panel) 18%,transparent) 86%,transparent 100%)}
 .cm-main.with-ambient .cm-conv{background:var(--panel-veil)}
 .cm-main.with-ambient .cm-conv .thread{overflow-x:hidden}
-.cm-main.with-ambient .cm-conv .thread-in{position:relative;z-index:1}
-.cm-main.with-ambient .cm-conv .thread-in::before{content:"";position:absolute;inset:-16px -44px;z-index:-1;pointer-events:none;border-radius:28px;background:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--panel) 80%,transparent) 9%,color-mix(in srgb,var(--panel) 91%,transparent) 20%,color-mix(in srgb,var(--panel) 91%,transparent) 80%,color-mix(in srgb,var(--panel) 80%,transparent) 91%,transparent 100%)}
+.cm-main.with-ambient .cm-conv .thread-in{position:relative;z-index:1;padding-top:calc(var(--head-h) + 22px)}
+.cm-main.with-ambient .cm-conv .thread-in::before{content:"";position:absolute;inset:0 -44px -16px;z-index:-1;pointer-events:none;border-radius:28px;background:linear-gradient(90deg,transparent 0%,color-mix(in srgb,var(--panel) 80%,transparent) 9%,color-mix(in srgb,var(--panel) 91%,transparent) 20%,color-mix(in srgb,var(--panel) 91%,transparent) 80%,color-mix(in srgb,var(--panel) 80%,transparent) 91%,transparent 100%)}
+.cm-main.with-ambient .cm-body.v-split .cm-term-wrap{padding-top:var(--head-h)}
 .cm-main.with-ambient .cm-conv-empty{position:relative;z-index:1}
 .cm-main.with-ambient .cm-conv-empty::before{content:"";position:absolute;inset:-28px -48px;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 70% 70% at 50% 50%,color-mix(in srgb,var(--panel) 88%,transparent) 0%,color-mix(in srgb,var(--panel) 56%,transparent) 55%,transparent 100%)}
 .cm-main.with-ambient .cm-composer{background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--panel) 78%,transparent) 24%,color-mix(in srgb,var(--panel) 92%,transparent) 100%)}

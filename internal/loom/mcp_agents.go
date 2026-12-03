@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lucas-lepajollec/loom/internal/loom/policy"
 	"github.com/lucas-lepajollec/loom/internal/loom/resources"
 	"github.com/lucas-lepajollec/loom/internal/loom/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -216,9 +217,9 @@ func resolveAgentMachine(v string) (string, error) {
 	return "", errors.New("several machines are named " + strconv.Quote(v) + ": use the id from loom_machines")
 }
 
-// runMachineCommand runs one command through Loom's terminals (local PTY, saved
-// SSH machine or paired node with the terminal module), waits for it and
-// returns its output. A timeout ends the command. The terminal is removed.
+// runMachineCommand runs one non-interactive command on local, a paired Loom
+// node (via fast direct /api/node/exec with automatic PTY fallback for older
+// nodes) or a saved SSH machine, waits for it and returns its output.
 func runMachineCommand(ctx context.Context, a machineRunArgs) (machineRunResult, error) {
 	machine, err := resolveAgentMachine(a.Machine)
 	if err != nil {
@@ -236,7 +237,62 @@ func runMachineCommand(ctx context.Context, a machineRunArgs) (machineRunResult,
 		timeout = 60 * time.Second
 	}
 	timeout = min(timeout, 600*time.Second)
-	t, err := openTerminalContext(ctx, machine, strings.TrimSpace(a.Dir), command, "agent: "+command)
+	dir := strings.TrimSpace(a.Dir)
+
+	// Fast non-PTY direct execution for local and paired Loom nodes.
+	if machine == "local" {
+		if err := authorizeDirectMachineExec(ctx, machine, dir, command); err != nil {
+			return machineRunResult{}, err
+		}
+		return execLocalCommand(ctx, dir, command, timeout)
+	}
+	if m, mErr := workspaceMachine(machine); mErr == nil && usesNodeTerminal(m) {
+		if err := authorizeDirectMachineExec(ctx, machine, dir, command); err != nil {
+			return machineRunResult{}, err
+		}
+		res, execErr := execRemoteNodeCommand(ctx, m, dir, command, timeout)
+		if !errors.Is(execErr, errNodeExecUnsupported) {
+			return res, execErr
+		}
+		// Older node without /api/node/exec: fall through to PTY transport below.
+	}
+
+	return runMachineCommandPTY(ctx, machine, dir, command, timeout)
+}
+
+func authorizeDirectMachineExec(ctx context.Context, target, dir, command string) error {
+	detail := target
+	if detail == "" {
+		detail = "local"
+	} else if target != "local" {
+		if machine, err := workspaceMachine(target); err == nil && machine.Name != "" {
+			detail = machine.Name
+		}
+	}
+	if dir != "" {
+		detail += " · " + dir
+	}
+	if command != "" {
+		detail += "\n" + command
+	}
+	if err := workspaceSessions.authorizePolicy(ctx, policy.Input{
+		Subject:   "node.terminal",
+		MachineID: target,
+		Workdir:   dir,
+		Command:   command,
+		Detail:    truncateRunes(detail, 2000),
+		Fallback:  policy.Allow,
+	}, false); err != nil {
+		return err
+	}
+	if capabilityDisabled("machine:"+target, "terminal") {
+		return errors.New("terminal capability degraded; run Doctor")
+	}
+	return nil
+}
+
+func runMachineCommandPTY(ctx context.Context, machine, dir, command string, timeout time.Duration) (machineRunResult, error) {
+	t, err := openTerminalContext(ctx, machine, dir, command, "agent: "+command)
 	if err != nil {
 		return machineRunResult{}, err
 	}

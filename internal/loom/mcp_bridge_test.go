@@ -6,14 +6,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
 func TestMCPBridgeRelaysResponsesAndSkipsNotifications(t *testing.T) {
+	var mu sync.Mutex
 	var seen []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
 		seen = append(seen, r.Header.Get("Authorization")+" "+string(b))
+		mu.Unlock()
 		if strings.Contains(string(b), `"id"`) {
 			w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
 			return
