@@ -301,13 +301,23 @@ func handleCodemanStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"ok": true, "url": c.URL, "ui_url": codemanUIURL(c, r), "password_set": codemanPassword() != "", "reachable": false, "auth": "unknown", "backend": agentsBackend()}
 	if c.URL == nativeAgentsURL {
 		out["url"], out["ui_url"] = "", ""
-		if e := currentAgentEngine(); e == nil {
+		e := currentAgentEngine()
+		if e == nil {
 			out["error"] = "Loom's agent engine is not running"
 			sendJSON(w, 200, out)
 			return
-		} else if !e.Available() {
-			out["reachable"], out["auth"], out["error"] = true, "ok", "tmux is not installed"
 		}
+		out["reachable"] = true
+		out["auth"] = "ok"
+		out["user"] = "loom"
+		out["role"] = "admin"
+		out["multi_user"] = false
+		out["version"] = Version
+		if !e.Available() {
+			out["error"] = "tmux is not installed"
+		}
+		sendJSON(w, 200, out)
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), codemanProbeDeadline)
 	defer cancel()

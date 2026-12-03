@@ -60,6 +60,12 @@ func agentEngineSocket() string {
 
 func agentsBackendPath() string { return filepath.Join(LoomHome(), "agents.json") }
 
+var agentsBackendCache struct {
+	home    string
+	backend string
+	explicit bool
+}
+
 // agentsBackend is the session backend in use: Loom's engine, or an external
 // Codeman an existing installation was connected to.
 func agentsBackend() string {
@@ -68,12 +74,19 @@ func agentsBackend() string {
 	if runtime.GOOS == "windows" {
 		return agentsBackendCodeman
 	}
+	home := LoomHome()
+	if agentsBackendCache.explicit && agentsBackendCache.home == home {
+		return agentsBackendCache.backend
+	}
 	b, err := os.ReadFile(agentsBackendPath())
 	if err == nil {
 		var cfg struct {
 			Backend string `json:"backend"`
 		}
 		if json.Unmarshal(b, &cfg) == nil && (cfg.Backend == agentsBackendLoom || cfg.Backend == agentsBackendCodeman) {
+			agentsBackendCache.home = home
+			agentsBackendCache.backend = cfg.Backend
+			agentsBackendCache.explicit = true
 			return cfg.Backend
 		}
 	}
@@ -95,7 +108,13 @@ func setAgentsBackend(backend string) error {
 	if err := os.MkdirAll(LoomHome(), 0o700); err != nil {
 		return err
 	}
-	return memWriteFileAtomic(agentsBackendPath(), b, 0o600)
+	if err := memWriteFileAtomic(agentsBackendPath(), b, 0o600); err != nil {
+		return err
+	}
+	agentsBackendCache.home = LoomHome()
+	agentsBackendCache.backend = backend
+	agentsBackendCache.explicit = true
+	return nil
 }
 
 func nativeAgents() bool { return agentsBackend() == agentsBackendLoom }

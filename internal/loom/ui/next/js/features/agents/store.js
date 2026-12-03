@@ -192,7 +192,9 @@ function bumpTurn(id, immediate = false) {
   bumpTimers.set(id, setTimeout(() => bumpTurnNow(id), 250));
 }
 
-export async function refreshConnection() {
+let lastRefreshOkAt = 0;
+
+export const refreshConnection = singleFlight(async () => {
   try {
     const [cfg, st] = await Promise.all([gateway.config(), gateway.status()]);
     const state = !st.reachable ? 'unreachable' : st.auth === 'ok' ? 'ready' : st.auth === 'rejected' ? (cfg.password_set ? 'rejected' : 'auth') : 'error';
@@ -202,6 +204,7 @@ export async function refreshConnection() {
     if (conn.url !== prev.url || conn.username !== prev.username || conn.role !== prev.role || conn.backend !== prev.backend) {
       historyRevision++;
       historyRequested = false;
+      lastRefreshOkAt = 0;
       const snap = state === 'ready' ? readSnapshot(conn) : null;
       agents.set({
         conn, sessions: snap?.sessions || {}, order: snap?.order || [], unified: [], historyOffset: 0, historyTotal: -1, historyError: '',
@@ -220,17 +223,28 @@ export async function refreshConnection() {
     agents.set({ conn: { ...agents.get().conn, state: 'error', error: e.message } });
     return 'error';
   }
-}
+});
 
 export const refreshAll = singleFlight(async () => {
   const conn = agents.get().conn;
   const revision = approvalRevision;
   // Ne relance l'historique unifié (scan disque de 500 sessions) que s'il a
-  // déjà été demandé : évite de saturer Codeman à chaque retour d'onglet.
+  // déjà été demandé : évite de saturer le moteur à chaque retour d'onglet.
   if (historyRequested) loadHistory().catch(() => {});
-  const [sessions, clis, approvals, restore, cases, status, settings] = await Promise.allSettled([api.sessions(), api.clis(), api.approvals(), api.rebootRestore(), api.cases(), api.status(), api.settings()]);
+  // Appliquer la liste des sessions dès qu'elle arrive sans attendre les
+  // métadonnées secondaires (CLIs, quotas, réglages, etc.).
+  const sessionsP = api.sessions().then(v => {
+    if (sameServer(conn) && Array.isArray(v)) {
+      setSessions(v);
+      agents.set({ loaded: true });
+      lastRefreshOkAt = Date.now();
+    }
+    return v;
+  });
+  const [sessions, clis, approvals, restore, cases, status, settings] = await Promise.allSettled([
+    sessionsP, api.clis(), api.approvals(), api.rebootRestore(), api.cases(), api.status(), api.settings(),
+  ]);
   if (!sameServer(conn)) return;
-  if (sessions.status === 'fulfilled' && Array.isArray(sessions.value)) setSessions(sessions.value);
   const patch = { loaded: true };
   if (clis.status === 'fulfilled' && Array.isArray(clis.value)) patch.clis = clis.value;
   if (approvals.status === 'fulfilled' && revision === approvalRevision && Array.isArray(approvals.value?.approvals)) {
@@ -242,6 +256,7 @@ export const refreshAll = singleFlight(async () => {
   if (settings.status === 'fulfilled' && settings.value) patch.settings = settings.value;
   agents.set(patch);
   if (sessions.status === 'rejected') throw sessions.reason;
+  lastRefreshOkAt = Date.now();
 });
 const sameServer = conn => {
   const current = agents.get().conn;
@@ -357,7 +372,11 @@ let refs = 0, stop = null;
 function openEventStream() {
   return connectEvents({
     onEvent,
-    onOpen: () => { agents.set({ live: true }); refreshAll().catch(() => {}); if (agents.get().conn.state !== 'ready') refreshConnection(); },
+    onOpen: () => {
+      agents.set({ live: true });
+      if (!agents.get().loaded || Date.now() - lastRefreshOkAt > 2000) refreshAll().catch(() => {});
+      if (agents.get().conn.state !== 'ready') refreshConnection();
+    },
     onDown: code => { agents.set({ live: false }); if (code === 'CODEMAN_AUTH' || code === 'CODEMAN_UNREACHABLE' || /^HTTP/.test(code)) refreshConnection(); },
   });
 }

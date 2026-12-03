@@ -186,9 +186,18 @@ export function Activity({ hidden = false, onUpdateCount }) {
     const r = await readTasks(); if (alive()) setTasks(r);
   }, 3000), []);
 
-  useEffect(() => visibleRefresh(async alive => {
-    const q = await readQuotaAlerts(); if (alive()) setQuotas(q);
-  }, 60000), []);
+  // Différer brièvement les sondes lourdes (quotas, mises à jour distantes) au
+  // chargement initial afin de ne pas saturer les connexions HTTP/1.1 pendant
+  // la reconnexion du moteur et des sessions.
+  useEffect(() => {
+    let stop = null;
+    const t = setTimeout(() => {
+      stop = visibleRefresh(async alive => {
+        const q = await readQuotaAlerts(); if (alive()) setQuotas(q);
+      }, 60000);
+    }, 1200);
+    return () => { clearTimeout(t); stop?.(); };
+  }, []);
 
   useEffect(() => {
     const refresh = () => setUpdateRevision(n => n + 1);
@@ -196,9 +205,16 @@ export function Activity({ hidden = false, onUpdateCount }) {
     return () => window.removeEventListener('loom:updates-changed', refresh);
   }, []);
 
-  useEffect(() => visibleRefresh(async alive => {
-    const u = await readUpdates(agentState.ready); if (alive()) setUpdates(u);
-  }, 300000), [agentState.ready, updateRevision]);
+  useEffect(() => {
+    let stop = null;
+    const delay = updateRevision > 0 ? 0 : 1200;
+    const t = setTimeout(() => {
+      stop = visibleRefresh(async alive => {
+        const u = await readUpdates(agentState.ready); if (alive()) setUpdates(u);
+      }, 300000);
+    }, delay);
+    return () => { clearTimeout(t); stop?.(); };
+  }, [agentState.ready, updateRevision]);
 
   const dismissedSet = useMemo(() => new Set(dismissed), [dismissed]);
 

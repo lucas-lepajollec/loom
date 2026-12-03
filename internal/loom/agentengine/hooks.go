@@ -145,7 +145,7 @@ func (e *Engine) HandleHook(ev HookEvent) (string, error) {
 			e.bus.publish("session:idle", map[string]any{"id": id})
 			e.bus.publish("hook:stop", map[string]any{"sessionId": id})
 			e.bus.publish("session:completion", map[string]any{"sessionId": id, "mode": "claude"})
-			time.Sleep(1500 * time.Millisecond)
+			time.Sleep(250 * time.Millisecond)
 			e.bus.publish("transcript:complete", map[string]any{"sessionId": id})
 		}()
 	case "subagent_stop":

@@ -340,7 +340,7 @@ func (e *Engine) handleWaitOutput(w http.ResponseWriter, r *http.Request) (any, 
 	start := time.Now()
 	deadline := time.NewTimer(time.Duration(timeout) * time.Millisecond)
 	defer deadline.Stop()
-	tick := time.NewTicker(200 * time.Millisecond)
+	tick := time.NewTicker(60 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		text := rs.stream.since(off)

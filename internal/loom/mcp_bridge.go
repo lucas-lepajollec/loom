@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lucas-lepajollec/loom/internal/loom/resources"
@@ -108,73 +109,123 @@ func mcpBridgeWithSession(in io.Reader, out io.Writer, targetURL, token, session
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), 8<<20)
+
+	const maxConcurrentBridgeCalls = 32
+	sem := make(chan struct{}, maxConcurrentBridgeCalls)
+	var wg sync.WaitGroup
+	var writeMu sync.Mutex
+	var firstErr error
+	var errMu sync.Mutex
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		errMu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		errMu.Unlock()
+	}
+	hasErr := func() bool {
+		errMu.Lock()
+		defer errMu.Unlock()
+		return firstErr != nil
+	}
+	writeRaw := func(p []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_, err := out.Write(p)
+		return err
+	}
+	writeBridgeErr := func(reqLine []byte, msg string) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return bridgeError(out, reqLine, msg)
+	}
+
 	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
+		if hasErr() {
+			break
+		}
+		trimmed := bytes.TrimSpace(sc.Bytes())
+		if len(trimmed) == 0 {
 			continue
 		}
-		req, err := http.NewRequest(http.MethodPost, targetURL, bytes.NewReader(line))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		if sessionID != "" {
-			req.Header.Set("X-Loom-Session-Id", sessionID)
-		}
-		resp, err := httpClient.Do(req)
-		if err != nil {
-			if err := bridgeError(out, line, "gateway unavailable"); err != nil {
-				return err
+		line := append([]byte(nil), trimmed...)
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(payload []byte) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			req, err := http.NewRequest(http.MethodPost, targetURL, bytes.NewReader(payload))
+			if err != nil {
+				recordErr(err)
+				return
 			}
-			continue
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			_ = resp.Body.Close()
-			if err := bridgeError(out, line, fmt.Sprintf("gateway returned HTTP %d", resp.StatusCode)); err != nil {
-				return err
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
 			}
-			continue
-		}
-		ct := strings.ToLower(resp.Header.Get("Content-Type"))
-		if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent {
-			_ = resp.Body.Close()
-			continue
-		}
-		if strings.HasPrefix(ct, "text/event-stream") {
-			sse := bufio.NewScanner(resp.Body)
-			sse.Buffer(make([]byte, 64<<10), 8<<20)
-			for sse.Scan() {
-				l := sse.Text()
-				if strings.HasPrefix(l, "data:") {
-					payload := strings.TrimSpace(l[5:])
-					if payload != "" {
-						if _, werr := io.WriteString(out, payload+"\n"); werr != nil {
-							_ = resp.Body.Close()
-							return werr
+			if sessionID != "" {
+				req.Header.Set("X-Loom-Session-Id", sessionID)
+			}
+			resp, err := httpClient.Do(req)
+			if err != nil {
+				if werr := writeBridgeErr(payload, "gateway unavailable"); werr != nil {
+					recordErr(werr)
+				}
+				return
+			}
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				_ = resp.Body.Close()
+				if werr := writeBridgeErr(payload, fmt.Sprintf("gateway returned HTTP %d", resp.StatusCode)); werr != nil {
+					recordErr(werr)
+				}
+				return
+			}
+			ct := strings.ToLower(resp.Header.Get("Content-Type"))
+			if resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent {
+				_ = resp.Body.Close()
+				return
+			}
+			if strings.HasPrefix(ct, "text/event-stream") {
+				sse := bufio.NewScanner(resp.Body)
+				sse.Buffer(make([]byte, 64<<10), 8<<20)
+				for sse.Scan() {
+					l := sse.Text()
+					if strings.HasPrefix(l, "data:") {
+						msg := strings.TrimSpace(l[5:])
+						if msg != "" {
+							if werr := writeRaw([]byte(msg + "\n")); werr != nil {
+								_ = resp.Body.Close()
+								recordErr(werr)
+								return
+							}
 						}
 					}
 				}
+				_ = resp.Body.Close()
+				return
 			}
+			body, err := io.ReadAll(io.LimitReader(resp.Body, (16<<20)+1))
 			_ = resp.Body.Close()
-			continue
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, (16<<20)+1))
-		_ = resp.Body.Close()
-		body = bytes.TrimSpace(body)
-		// Notifications get 202 and no body; only responses go back.
-		if err != nil || len(body) > 16<<20 || !json.Valid(body) {
-			if err := bridgeError(out, line, "invalid or oversized gateway response"); err != nil {
-				return err
+			body = bytes.TrimSpace(body)
+			// Notifications get 202 and no body; only responses go back.
+			if err != nil || len(body) > 16<<20 || !json.Valid(body) {
+				if werr := writeBridgeErr(payload, "invalid or oversized gateway response"); werr != nil {
+					recordErr(werr)
+				}
+				return
 			}
-			continue
-		}
-		if _, err := out.Write(append(body, '\n')); err != nil {
-			return err
-		}
+			if werr := writeRaw(append(body, '\n')); werr != nil {
+				recordErr(werr)
+			}
+		}(line)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
 	}
 	return sc.Err()
 }

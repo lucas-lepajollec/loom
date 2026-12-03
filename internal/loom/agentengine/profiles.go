@@ -340,7 +340,7 @@ func versionOf(p *Profile) string {
 	if bin == "" {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
 	cmd.Env = append(os.Environ(), "PATH="+extendedPath(), "NO_COLOR=1")

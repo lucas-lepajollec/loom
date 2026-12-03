@@ -410,9 +410,23 @@ func codemanWaitOutput(ctx context.Context, id, match, from string, timeoutMs in
 	return &res, nil
 }
 
+func hasStructuredTranscript(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "claude", "codex", "antigravity", "deepseek":
+		return true
+	}
+	return false
+}
+
 func codemanReadLastResponse(ctx context.Context, id string) (string, string, error) {
+	// Skip pointless transcript polling for hookless/non-transcript CLIs
+	// (Gemini, OpenCode, Pi, Shell, etc.) and read the terminal buffer directly.
+	attempts := 3
+	if info, err := codemanGetSession(ctx, id); err == nil && info.Mode != "" && !hasStructuredTranscript(info.Mode) {
+		attempts = 0
+	}
 	// Poll briefly because Claude/DeepSeek flush their transcript shortly after stop.
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < attempts; attempt++ {
 		var resp struct {
 			Text string `json:"text"`
 		}
@@ -421,11 +435,11 @@ func codemanReadLastResponse(ctx context.Context, id string) (string, string, er
 				return txt, "transcript", nil
 			}
 		}
-		if attempt < 2 {
+		if attempt < attempts-1 {
 			select {
 			case <-ctx.Done():
 				return "", "", ctx.Err()
-			case <-time.After(450 * time.Millisecond):
+			case <-time.After(150 * time.Millisecond):
 			}
 		}
 	}
@@ -441,10 +455,10 @@ func codemanReadLastResponse(ctx context.Context, id string) (string, string, er
 }
 
 // codemanWaitReady gives a freshly spawned CLI a short window to draw its
-// interactive composer so the first prompt lands reliably.
+// interactive composer so the first prompt lands reliably without blind long sleeps.
 func codemanWaitReady(ctx context.Context, id, cli string, maxWait time.Duration) {
 	if maxWait <= 0 {
-		maxWait = 12 * time.Second
+		maxWait = 10 * time.Second
 	}
 	deadline := time.Now().Add(maxWait)
 	for time.Now().Before(deadline) {
@@ -455,27 +469,29 @@ func codemanWaitReady(ctx context.Context, id, cli string, maxWait time.Duration
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(75 * time.Millisecond):
 		}
 	}
 	rem := int(time.Until(deadline).Milliseconds())
-	if rem < 1000 {
+	if rem < 200 {
 		return
 	}
 	switch strings.ToLower(strings.TrimSpace(cli)) {
 	case "claude":
-		_, _ = codemanWaitOutput(ctx, id, "shift+tab", "buffer", min(rem, 10000))
+		_, _ = codemanWaitOutput(ctx, id, "shift+tab", "buffer", min(rem, 8000))
 	case "deepseek":
-		_, _ = codemanWaitOutput(ctx, id, "❯", "buffer", min(rem, 8000))
+		_, _ = codemanWaitOutput(ctx, id, "❯", "buffer", min(rem, 6000))
+	case "codex":
+		_, _ = codemanWaitOutput(ctx, id, "›", "buffer", min(rem, 800))
 	case "shell":
 		select {
 		case <-ctx.Done():
-		case <-time.After(400 * time.Millisecond):
+		case <-time.After(150 * time.Millisecond):
 		}
 	default:
 		select {
 		case <-ctx.Done():
-		case <-time.After(min(time.Duration(rem)*time.Millisecond, 1800*time.Millisecond)):
+		case <-time.After(min(time.Duration(rem)*time.Millisecond, 500*time.Millisecond)):
 		}
 	}
 }

@@ -208,6 +208,7 @@ func (e *Engine) Open() error {
 	go e.saveLoop()
 	go e.monitorLoop()
 	go e.cron.loop()
+	go e.CLIs() // pre-warm CLI version cache in background so initial UI load is instant
 	return nil
 }
 
