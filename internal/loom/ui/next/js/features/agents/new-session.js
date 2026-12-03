@@ -11,7 +11,7 @@ import { Modal, toast } from '../../ui/dialog.js';
 import { ListPick } from '../../ui/listpick.js';
 import { app, refreshLibrary, refreshWorkspace } from '../../core/state.js';
 import { api, flattenPrompt, sendPrompt } from './client.js';
-import { agents, blocking, cliLogo, ensureHistory, projectOf, queueCommand } from './store.js';
+import { agents, blocking, cliLogo, ensureHistory, projectOf } from './store.js';
 import { agentDraftKey, createSession, supportsModel } from './actions.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import { openSession } from './nav.js';
@@ -338,9 +338,10 @@ export function AgentNewStudio({ onCreated }) {
         await api.saveSettings({ codexDangerouslyBypassApprovals: codexPerm === 'bypass' }).catch(() => {});
       }
       const id = await createSession({ mode, workingDir: dir.trim(), model, effort });
+      // L'effort part au lancement (--effort) : « /effort » l'enregistrerait
+      // comme défaut de Claude pour toutes les sessions.
       if (mode === 'claude' && effort) {
         try { localStorage.setItem('loom.codeman.effort.' + id, effort); } catch (_) {}
-        queueCommand(id, '/effort ' + effort).catch(() => {});
       }
       let uploaded = [];
       if (queued.length) {

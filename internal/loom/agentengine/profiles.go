@@ -92,7 +92,9 @@ var profiles = []*Profile{
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "codexConfig",
 		Efforts: []string{"low", "medium", "high", "xhigh"},
 		Dialogs: []*regexp.Regexp{
-			regexp.MustCompile(`(?m)^\s*› 1\. \S.*\n(?:.*\n){0,6}?.*(?:enter (?:to )?(?:select|confirm|continue)|esc (?:to )?(?:cancel|back|skip))`),
+			// Pickers and questions: the cursor can sit on any option.
+			regexp.MustCompile(`(?m)^\s*(?:› )?1\. \S.*\n(?:.*\n){0,14}?.*(?:enter (?:to )?(?:select|confirm|continue|submit|default)|esc (?:to )?(?:cancel|back|skip))`),
+			regexp.MustCompile(`(?m)^\s*Question \d+/\d+ \(`),
 			regexp.MustCompile(`Would you like to (?:run|make|allow)[^\n]*\?`),
 			regexp.MustCompile(`(?i)Do you trust the contents of this directory|Trust this folder\?`),
 			regexp.MustCompile(`(?i)allow .* to (?:run|access)`),
@@ -111,6 +113,9 @@ var profiles = []*Profile{
 		Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 		Dialogs: []*regexp.Regexp{
 			regexp.MustCompile(`(?i)Run this command\?|Allow access to this URL\?|Allow calling this tool\?|Allow (?:editing|writing)`),
+			// Questions and menus: numbered or a plain list with a cursor.
+			regexp.MustCompile(`(?m)^Question \d+/\d+:`),
+			regexp.MustCompile(`↑/↓ Navigate`),
 			regexp.MustCompile(`(?i)Do you trust (?:the files in )?this (?:folder|workspace)`),
 		},
 		Trust: regexp.MustCompile(`(?i)Do you trust (?:the files in )?this (?:folder|workspace)|Trust this (?:folder|workspace)`), TrustYes: "Yes",

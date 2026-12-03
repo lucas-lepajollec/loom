@@ -66,6 +66,7 @@ type Session struct {
 	Pinned             bool          `json:"pinned,omitempty"`
 	PinnedAt           int64         `json:"pinnedAt,omitempty"`
 	DisplayModel       *DisplayModel `json:"displayModel,omitempty"`
+	Controls           *Controls     `json:"controls,omitempty"`
 	CLIVersion         string        `json:"cliVersion,omitempty"`
 	ClaudeSessionID    string        `json:"claudeSessionId,omitempty"`
 	ResumeSessionID    string        `json:"resumeSessionId,omitempty"`

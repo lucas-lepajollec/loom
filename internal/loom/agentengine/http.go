@@ -244,6 +244,27 @@ func (e *Engine) Handler() http.Handler {
 	h("POST /api/v1/sessions/{id}/auto-compact", toggle("compact"))
 	h("POST /api/v1/sessions/{id}/auto-clear", toggle("clear"))
 	h("POST /api/v1/sessions/{id}/auto-resume", toggle("resume"))
+	h("POST /api/v1/sessions/{id}/controls", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var b ControlsRequest
+		if err := decode(r, &b); err != nil {
+			return nil, err
+		}
+		c, err := e.SetControls(r.PathValue("id"), b)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"controls": c}, nil
+	})
+	h("GET /api/v1/sessions/{id}/models", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		list, err := e.ModelOptions(r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		if list == nil {
+			list = []ApprovalOption{}
+		}
+		return map[string]any{"models": list}, nil
+	})
 	h("GET /api/v1/sessions/{id}/commands", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return e.SlashCommands(r.PathValue("id"))
 	})
@@ -302,15 +323,11 @@ func (e *Engine) Handler() http.Handler {
 		return map[string]any{"approvals": e.approval.list()}, nil
 	})
 	h("POST /api/v1/approvals/{aid}/answer", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var b struct {
-			Action string `json:"action"`
-			Option int    `json:"option"`
-			Text   string `json:"text"`
-		}
+		var b AnswerRequest
 		if err := decode(r, &b); err != nil {
 			return nil, err
 		}
-		it, err := e.approval.answer(r.PathValue("aid"), b.Action, b.Option, b.Text)
+		it, err := e.approval.answer(r.PathValue("aid"), b)
 		if err != nil {
 			if err == errApprovalGone {
 				return nil, &apiError{404, "NOT_FOUND", err.Error()}

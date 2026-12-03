@@ -3,7 +3,6 @@ package agentengine
 import (
 	"errors"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -13,25 +12,44 @@ type ApprovalOption struct {
 	N     int    `json:"n"`
 	Label string `json:"label"`
 	Hint  string `json:"hint,omitempty"`
+	// Text: the option takes the user's own words (Type something…).
+	Text bool `json:"text,omitempty"`
+	// Multi/Checked: a box of a multiple-choice question.
+	Multi   bool `json:"multi,omitempty"`
+	Checked bool `json:"checked,omitempty"`
+}
+
+// Question is one part of a request that asks the user to choose.
+type Question struct {
+	Header   string           `json:"header,omitempty"`
+	Question string           `json:"question"`
+	Options  []ApprovalOption `json:"options"`
+	Multi    bool             `json:"multiSelect,omitempty"`
 }
 
 // Approval is a request a session is waiting on: a permission, a question,
 // or an idle prompt (the agent finished and waits for input).
 type Approval struct {
-	ID               string           `json:"id"`
-	SessionID        string           `json:"sessionId"`
-	SessionName      string           `json:"sessionName,omitempty"`
-	Mode             string           `json:"mode,omitempty"`
-	Kind             string           `json:"kind"`
-	ToolName         string           `json:"toolName,omitempty"`
-	ToolSummary      string           `json:"toolSummary,omitempty"`
-	Message          string           `json:"message,omitempty"`
-	Options          []ApprovalOption `json:"options,omitempty"`
-	AnswerInTerminal bool             `json:"answerInTerminal,omitempty"`
-	Context          string           `json:"context,omitempty"`
-	Source           string           `json:"origin,omitempty"`
-	CreatedAt        int64            `json:"createdAt"`
-	Viewed           bool             `json:"viewed,omitempty"`
+	ID          string           `json:"id"`
+	SessionID   string           `json:"sessionId"`
+	SessionName string           `json:"sessionName,omitempty"`
+	Mode        string           `json:"mode,omitempty"`
+	Kind        string           `json:"kind"`
+	ToolName    string           `json:"toolName,omitempty"`
+	ToolSummary string           `json:"toolSummary,omitempty"`
+	Message     string           `json:"message,omitempty"`
+	Options     []ApprovalOption `json:"options,omitempty"`
+	// Questions: every part of a multi-part question, answered at once.
+	Questions []Question `json:"questions,omitempty"`
+	// Plan: the plan a CLI asks to approve (Markdown).
+	Plan string `json:"plan,omitempty"`
+	// SessionScope: a choice can apply to this session only.
+	SessionScope     bool   `json:"sessionScope,omitempty"`
+	AnswerInTerminal bool   `json:"answerInTerminal,omitempty"`
+	Context          string `json:"context,omitempty"`
+	Source           string `json:"origin,omitempty"`
+	CreatedAt        int64  `json:"createdAt"`
+	Viewed           bool   `json:"viewed,omitempty"`
 }
 
 type approvals struct {
@@ -68,9 +86,15 @@ func (a *approvals) put(it *Approval) {
 	prev := a.items[it.SessionID]
 	if prev != nil && prev.Kind == it.Kind && prev.Source == it.Source && prev.Message == it.Message && prev.ToolSummary == it.ToolSummary {
 		// Same dialog seen again: refresh what was parsed, keep the identity.
-		changed := len(it.Options) > 0 && len(prev.Options) == 0
+		changed := len(it.Options) > 0 && !sameOptions(prev.Options, it.Options)
 		if len(it.Options) > 0 {
 			prev.Options = it.Options
+		}
+		if len(it.Questions) > 0 && len(prev.Questions) == 0 {
+			prev.Questions, changed = it.Questions, true
+		}
+		if it.Plan != "" && prev.Plan == "" {
+			prev.Plan, changed = it.Plan, true
 		}
 		if it.Context != "" {
 			prev.Context = it.Context
@@ -112,7 +136,14 @@ func (a *approvals) dropSession(id string) { a.resolve(id, "session") }
 
 // raiseFromHook records a dialog a CLI reported through its hooks.
 func (a *approvals) raiseFromHook(sessionID, kind, tool, summary, message string) {
-	it := &Approval{SessionID: sessionID, Kind: kind, ToolName: tool, ToolSummary: summary, Message: message, Source: "hook"}
+	a.raiseHook(&Approval{SessionID: sessionID, Kind: kind, ToolName: tool, ToolSummary: summary, Message: message})
+}
+
+// raiseHook records a request reported by a hook, with its options read
+// off the screen.
+func (a *approvals) raiseHook(it *Approval) {
+	it.Source = "hook"
+	sessionID, kind := it.SessionID, it.Kind
 	if rs := a.e.get(sessionID); rs != nil {
 		rs.mu.Lock()
 		frame, name := rs.dialog, rs.s.MuxName
@@ -121,19 +152,21 @@ func (a *approvals) raiseFromHook(sessionID, kind, tool, summary, message string
 		// then once more shortly after.
 		if frame == "" && name != "" {
 			if text, err := rs.tmux().captureText(name); err == nil {
-				frame = bottom(text, 30)
+				frame = bottom(text, 40)
 			}
 		}
 		if frame != "" {
 			it.Options = parseDialogOptions(frame)
 			it.Context = clip(frame, 4000)
+			it.SessionScope = sessionScopeHint.MatchString(frame)
 		}
 		if len(it.Options) == 0 && name != "" {
 			go func() {
 				time.Sleep(600 * time.Millisecond)
 				if text, err := rs.tmux().captureText(name); err == nil {
-					if opts := parseDialogOptions(bottom(text, 30)); len(opts) > 0 {
-						a.raiseFromScreen(sessionID, kind, "", bottom(text, 30), opts, false)
+					f := bottom(text, 40)
+					if opts := parseDialogOptions(f); len(opts) > 0 {
+						a.raiseScreen(&Approval{SessionID: sessionID, Kind: kind, Options: opts, Context: clip(f, 4000), Source: "screen", SessionScope: sessionScopeHint.MatchString(f)})
 					}
 				}
 			}()
@@ -142,23 +175,42 @@ func (a *approvals) raiseFromHook(sessionID, kind, tool, summary, message string
 	a.put(it)
 }
 
-// raiseFromScreen records a dialog read off the pane.
-func (a *approvals) raiseFromScreen(sessionID, kind, title, frame string, options []ApprovalOption, terminalOnly bool) {
+// raiseScreen records a dialog read off the pane. A request a hook already
+// named keeps its identity; the screen only adds its options.
+func (a *approvals) raiseScreen(it *Approval) {
 	a.mu.Lock()
-	prev := a.items[sessionID]
-	a.mu.Unlock()
+	prev := a.items[it.SessionID]
 	if prev != nil && prev.Source == "hook" && prev.Kind != "idle" {
-		if len(options) > 0 && len(prev.Options) == 0 {
-			a.mu.Lock()
-			prev.Options = options
-			prev.Context = clip(frame, 4000)
-			c := *prev
-			a.mu.Unlock()
+		changed := false
+		if len(it.Options) > 0 && !sameOptions(prev.Options, it.Options) {
+			prev.Options, prev.Context = it.Options, it.Context
+			changed = true
+		}
+		if it.SessionScope && !prev.SessionScope {
+			prev.SessionScope = true
+			changed = true
+		}
+		c := *prev
+		a.mu.Unlock()
+		if changed {
 			a.e.bus.publish("approval:updated", c)
 		}
 		return
 	}
-	a.put(&Approval{SessionID: sessionID, Kind: kind, Message: title, ToolSummary: dialogSubject(frame), Options: options, AnswerInTerminal: terminalOnly, Context: clip(frame, 4000), Source: "screen"})
+	a.mu.Unlock()
+	a.put(it)
+}
+
+func sameOptions(x, y []ApprovalOption) bool {
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i] != y[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // clearScreen resolves a dialog that left the screen.
@@ -173,13 +225,24 @@ func (a *approvals) clearScreen(sessionID string) {
 
 var errApprovalGone = errors.New("Approval not found or no longer pending")
 
+// AnswerRequest is an answer to a pending request.
+type AnswerRequest struct {
+	Action string `json:"action"` // approve | deny | option | text | answers
+	Option int    `json:"option"`
+	Text   string `json:"text"`
+	// Scope "session": apply a menu choice to this session only.
+	Scope   string           `json:"scope"`
+	Answers []QuestionAnswer `json:"answers"`
+}
+
 // answer types the keystrokes for an answer into the dialog.
-func (a *approvals) answer(id, action string, option int, text string) (*Approval, error) {
+func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 	a.mu.Lock()
 	var it *Approval
 	for _, x := range a.items {
 		if x.ID == id {
-			it = x
+			c := *x
+			it = &c
 		}
 	}
 	a.mu.Unlock()
@@ -193,56 +256,87 @@ func (a *approvals) answer(id, action string, option int, text string) (*Approva
 	if rs == nil {
 		return nil, errApprovalGone
 	}
-	var keys string
-	switch action {
-	case "approve":
-		if it.Kind == "idle" {
-			return nil, &apiError{400, "INVALID_INPUT", "idle prompts take a text answer"}
-		}
-		keys = "1"
-	case "deny":
-		if it.Kind == "idle" {
-			return nil, &apiError{400, "INVALID_INPUT", "idle prompts take a text answer"}
-		}
-		keys = "\x1b"
-	case "option":
-		ok := false
-		for _, o := range it.Options {
-			ok = ok || o.N == option
-		}
-		if !ok {
-			return nil, &apiError{400, "INVALID_INPUT", "option is not among the dialog options"}
-		}
-		keys = strconv.Itoa(option)
-	case "text":
-		t := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " "))
+	if req.Action == "text" {
+		t := oneLine(req.Text)
 		if t == "" {
 			return nil, &apiError{400, "INVALID_INPUT", "empty answer"}
 		}
-		if _, err := rs.input(t+"\r", true); err != nil {
+		if it.Kind != "idle" && it.Kind != "plan" && it.Source != "artifact" {
+			// A dialog with a free-text option: type into it.
+			for _, o := range it.Options {
+				if o.Text {
+					req.Action, req.Option = "option", o.N
+				}
+			}
+		}
+		if req.Action == "text" {
+			if _, err := rs.input(t+"\r", true); err != nil {
+				return nil, err
+			}
+			a.resolve(it.SessionID, "answered")
+			return it, nil
+		}
+	}
+	if it.Kind == "idle" && req.Action != "text" {
+		return nil, &apiError{400, "INVALID_INPUT", "idle prompts take a text answer"}
+	}
+	p := profileFor(rs.snapshot().Mode)
+	if p == nil {
+		return nil, errApprovalGone
+	}
+	rs.driveMu.Lock()
+	defer rs.driveMu.Unlock()
+	if it.Source == "artifact" {
+		if err := rs.reviewArtifacts(req.Action == "approve" || (req.Action == "option" && req.Option == 1), req.Text); err != nil {
 			return nil, err
 		}
 		a.resolve(it.SessionID, "answered")
 		return it, nil
+	}
+	// The dialog must still be on screen before a key is aimed at it.
+	frame := bottom(rs.frame(), 40)
+	l := parseList(frame)
+	if len(it.Options) > 0 && len(l.Options) == 0 {
+		a.resolve(it.SessionID, "gone")
+		return nil, &apiError{409, "CONFLICT", "The dialog is no longer on screen"}
+	}
+	var err error
+	switch req.Action {
+	case "approve":
+		if len(l.Options) > 0 {
+			err = rs.pick(p, 1, req.Scope, "")
+		} else if !rs.writeRaw("1") {
+			err = errNotAccepting
+		}
+	case "deny":
+		if !rs.writeRaw("\x1b") {
+			err = errNotAccepting
+		}
+	case "option":
+		ok := false
+		for _, o := range it.Options {
+			ok = ok || o.N == req.Option
+		}
+		if !ok {
+			return nil, &apiError{400, "INVALID_INPUT", "option is not among the dialog options"}
+		}
+		err = rs.pick(p, req.Option, req.Scope, req.Text)
+	case "answers":
+		if len(it.Questions) == 0 {
+			return nil, &apiError{400, "INVALID_INPUT", "this request has no questions"}
+		}
+		err = rs.answerQuestions(p, it, req.Answers)
 	default:
 		return nil, &apiError{400, "INVALID_INPUT", "unknown action"}
 	}
-	// The dialog must still be on screen before a key is aimed at it.
-	if it.Source == "screen" || len(it.Options) > 0 {
-		rs.mu.Lock()
-		name := rs.s.MuxName
-		rs.mu.Unlock()
-		if frame, err := rs.tmux().captureText(name); err == nil && len(it.Options) > 0 && len(parseDialogOptions(bottom(frame, 30))) == 0 {
-			a.resolve(it.SessionID, "gone")
-			return nil, &apiError{409, "CONFLICT", "The dialog is no longer on screen"}
-		}
-	}
-	if !rs.writeRaw(keys) {
-		return nil, &apiError{422, "OPERATION_FAILED", "Session is not accepting input"}
+	if err != nil {
+		return nil, err
 	}
 	a.resolve(it.SessionID, "answered")
 	return it, nil
 }
+
+var errNotAccepting = &apiError{422, "OPERATION_FAILED", "Session is not accepting input"}
 
 // viewed acknowledges an idle prompt (a human looked at the session).
 func (a *approvals) viewed(sessionID string) string {

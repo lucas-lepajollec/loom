@@ -27,6 +27,27 @@
   and the list is read without waiting for the event stream.
 - **Phone.** The session panel uses the sheet's background with its tabs on
   one scrolling row; the message field puts the text above its buttons.
+- **Every request an agent waits on is answered in the conversation.** Claude
+  Code and Codex questions with several parts become one card with a step per
+  question, multiple choice and a free answer. Plans waiting for approval
+  (Claude Code, Codex, Antigravity artifact review) show the plan with the
+  CLI's choices; a choice that asks what to change opens a field in the card.
+  Menus without numbers (Antigravity) are answered with the arrow keys, and a
+  menu that can apply to one session defaults to that. New requests no longer
+  raise a toast: they wait in the conversation and in To do.
+- **Model, effort and mode from the message field.** Claude Code, Codex and
+  Antigravity sessions show their model, reasoning effort and permission mode
+  under the message field and in the session panel. Loom reads them from the
+  CLI and changes them through the CLI's own menus for this session only; the
+  CLI's defaults for new sessions are left unchanged.
+- **Conversation.** Consecutive tool calls fold into one line ("read 3 files ·
+  ran 2 commands"); shell commands show as `$ command` with their exit code,
+  file reads and edits link to the preview. Reasoning reads "Thinking…" while
+  it runs and "Thought for 8 s" after. Plans, context compaction and the `/`
+  and `!` commands the user runs, with what the CLI printed, appear in the
+  thread.
+- **Phone.** The session panel fills its sheet and scrolls; the preview tab
+  scrolls inside its own frame.
 
 ## [0.3.1] - 2026-11-30
 

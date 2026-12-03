@@ -20,6 +20,8 @@ import { AgentTerminal } from './terminal.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import { buildTurns, changedFiles, duration } from '../conversation/turns.js';
 import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom } from '../conversation/kit.js';
+import { WorkItems, CommandTurn } from '../conversation/work.js';
+import { ControlsBar, CONTROL_MODES } from './controls.js';
 import { Minimap } from '../conversation/minimap.js';
 import { previewFromClick } from '../previews/interaction.js';
 import { openPreview, openPreviewItem, openPanelTab, notePreviewMentions, collectTurnMentions, normalizeSessionPath } from './panel-state.js';
@@ -172,7 +174,8 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
           onKeyDown=${e => { if (slash.onKeyDown(e)) return; if (e.key === 'Enter' && !e.shiftKey && !touch && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
         <div class="composer-bar">
           <button type="button" class="icon-btn" aria-label=${t('agents.composer.attach')} title=${t('agents.composer.attach_hint')} disabled=${!ready} onClick=${() => file.current.click()}><${Icon} n="plus" /></button>
-          ${model && !phone && html`<span class="cv-chip" title=${t('agents.info.model')}>${model}</span>`}
+          ${CONTROL_MODES.has(session.mode) && session.pid ? html`<${ControlsBar} session=${session} phone=${phone} disabled=${state === 'stopped'} waiting=${waiting} working=${state === 'working'} />`
+            : model && !phone && html`<span class="cv-chip" title=${t('agents.info.model')}>${model}</span>`}
           ${onTerminal && !phone && html`<button type="button" class="icon-btn" aria-label=${t('agents.view.terminal')} title=${t('agents.view.terminal')} onClick=${onTerminal}><${Icon} n="terminal" /></button>`}
           <span class=${cls('grow composer-hint', hint && 'warn')}>${over ? t('agents.attach.drop') : phone ? '' : hint}</span>
           ${state === 'working' && !canSend ? html`<button type="button" class="send stop" aria-label=${t('agents.composer.interrupt')} title=${t('agents.composer.interrupt_hint')}
@@ -198,50 +201,13 @@ function Prompt({ text }) {
     ${rest && html`<div class="bubble">${rest}</div>`}</div>`;
 }
 
-// Lignes de travail d'un tour : ce que l'agent dit en route, ses étapes.
-// Une étape d'outil dont le moteur connaît l'entrée ou la sortie se déplie.
-const WorkItems = ({ items }) => items.map((x, i) => x.k === 'say'
-  ? html`<div key=${i} class="cv-say md" dangerouslySetInnerHTML=${{ __html: md(x.text) }}></div>`
-  : x.k === 'think' ? html`<${Thought} key=${i} text=${x.text} />`
-  : x.tool && (x.tool.input || x.tool.output) ? html`<${ToolStep} key=${i} item=${x} />`
-  : html`<${Step} key=${i} icon=${x.kind === 'tool' ? 'terminal' : 'activity'} title=${x.full}>${x.text}</${Step}>`);
-
-// Réflexion du modèle : une ligne « Réflexion » qui se déplie sur le texte.
-function Thought({ text }) {
-  const [open, setOpen] = useState(false);
-  const first = text.split('\n').map(l => l.trim()).find(Boolean) || '';
-  return html`<div class=${cls('cv-tool cv-think', open && 'open')}>
-    <button type="button" class="cv-step cv-tool-h" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
-      <${Icon} n="brain" /><span class="cv-step-t"><span>${t('conv.thinking')}</span>${!open && html`<span class="cv-think-peek"> · ${first.replace(/[*_#`]/g, '')}</span>`}</span><${Icon} n="right" class="cv-chev" />
-    </button>
-    ${open && html`<div class="cv-think-b md" dangerouslySetInnerHTML=${{ __html: md(text) }}></div>`}
-  </div>`;
-}
-
-const pretty = raw => { try { return JSON.stringify(JSON.parse(raw), null, 2); } catch (_) { return raw; } };
-
-function ToolStep({ item }) {
-  const [open, setOpen] = useState(false);
-  const tool = item.tool;
-  const failed = tool.status === 'error' || (Number.isInteger(tool.exitCode) && tool.exitCode !== 0);
-  return html`<div class=${cls('cv-tool', open && 'open')}>
-    <button type="button" class="cv-step cv-tool-h" aria-expanded=${String(open)} title=${item.full} onClick=${() => setOpen(!open)}>
-      <${Icon} n=${failed ? 'alert' : 'terminal'} /><span class="cv-step-t">${item.text}</span><${Icon} n="right" class="cv-chev" />
-    </button>
-    ${open && html`<div class="cv-tool-b">
-      ${tool.input && html`<div class="cv-tool-l">${t('agents.tool.input')}</div><pre class="cv-tool-pre">${pretty(tool.input)}</pre>`}
-      ${tool.output && html`<div class="cv-tool-l">${failed ? t('agents.tool.error') : t('agents.tool.output')}</div><pre class="cv-tool-pre">${tool.output}</pre>`}
-    </div>`}
-  </div>`;
-}
-
 function Turn({ turn, tools, waiting, loadDiff, model, workingDir, onPreview, onReview }) {
   const changes = useMemo(() => changedFiles(turn.edits), [turn.edits]);
   const answerHtml = useMemo(() => (turn.answer ? md(turn.answer) : ''), [turn.answer]);
   const docs = useMemo(() => extractMentionedFiles([turn], workingDir).slice(0, 4), [turn.answer, turn.items, turn.work, workingDir]);
   if (turn.live) {
     return html`<div class="cv-turn msg-ai" data-mark="ai">
-      <${WorkItems} items=${turn.items} />
+      <${WorkItems} items=${turn.items} live />
       ${waiting ? html`<${Step} live>${t('agents.tray.waiting')}</${Step}>`
         : tools.length ? tools.map(x => html`<${Step} key=${x.id || x.command} live since=${x.startedAt}>${t('conv.running')} <code>${x.command}</code></${Step}>`)
         : html`<${Step} live since=${turn.start || Date.now()}>${t('conv.working')}</${Step}>`}
@@ -431,7 +397,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
             <p>${t('agents.conv.empty', { cli: cli.label })}</p></div>`}
           ${hasPrompt && capsOf(session.mode).transcript === 'screen' && html`<p class="cm-screen-note muted"><${Icon} n="info" />${t('agents.conv.screen_note')}</p>`}
           ${turns.length > count && html`<button type="button" class="cv-more" onClick=${() => { stick.current = false; setCount(count + 30); }}>${t('conv.earlier', { n: turns.length - count })}</button>`}
-          ${turns.slice(-count).map(turn => html`<div key=${turn.key} class="cv-pair">
+          ${turns.slice(-count).map(turn => turn.command ? html`<${CommandTurn} key=${turn.key} command=${turn.command} />` : html`<div key=${turn.key} class="cv-pair">
             <${Prompt} text=${turn.prompt} />
             <${Turn} turn=${turn} tools=${turn.live ? tools : EMPTY_TOOLS} waiting=${turn.live && pending > 0} loadDiff=${loadDiff} model=${model} workingDir=${session.workingDir} onPreview=${onPreview} onReview=${onReview} />
           </div>`)}

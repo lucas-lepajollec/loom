@@ -13,7 +13,8 @@ import { copyText } from '../../ui/clipboard.js';
 import { PreviewTab } from '../previews/tab.js';
 import { api, sendPrompt } from './client.js';
 import { ago } from './rail.js';
-import { agents, blocking, cliOf, onDomain, upsertSession, stateOf, attentionOf, approvalsFor, projectOf, hasConversation, sessionList, queueCommand } from './store.js';
+import { agents, blocking, cliOf, onDomain, upsertSession, stateOf, attentionOf, approvalsFor, projectOf, hasConversation, sessionList } from './store.js';
+import { useControls, effortName, modeName } from './controls.js';
 import { closeSession, renameSession, createSession } from './actions.js';
 import { SessionApprovals } from './approvals.js';
 import { CliMark } from './new-session.js';
@@ -392,7 +393,7 @@ function SpawnSubagentForm({ session, onCancel, onSpawned }) {
       </select>`}
       ${efforts.length > 0 && html`<select class="input" value=${effort} aria-label=${t('agents.cfg.effort')} onChange=${e => setEffort(e.target.value)}>
         <option value="">${t('agents.cfg.effort')} (${t('agents.cfg.cli_default')})</option>
-        ${efforts.map(ef => html`<option key=${ef} value=${ef}>${effortLabel(ef)}</option>`)}
+        ${efforts.map(ef => html`<option key=${ef} value=${ef}>${effortName(ef)}</option>`)}
       </select>`}
     </div>`}
     <textarea class="textarea" rows="3" value=${task} placeholder=${t('agents.orch.task_opt_ph')} aria-label=${t('agents.orch.task')} onInput=${e => setTask(e.target.value)}></textarea>
@@ -654,26 +655,21 @@ function Section({ id, label, hint, open, toggle, children }) {
   </section>`;
 }
 
-const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku'];
-const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const effortKey = id => 'loom.codeman.effort.' + id;
-const effortLabel = e => ({ low: t('agents.admin.low'), medium: t('agents.admin.medium'), high: t('agents.admin.high'), xhigh: t('agents.admin.xhigh'), max: t('agents.admin.max') })[e] || e;
+// Modèle, effort et mode : les réglages de cette session, appliqués par le
+// moteur dans le CLI (jamais « /model x », que Claude enregistrerait comme
+// défaut pour toutes les sessions).
 function ModelRow({ s }) {
-  const [menu, setMenu] = useState(null);
-  const [effortMenu, setEffortMenu] = useState(null);
-  const [effort, setEffort] = useState(() => { try { return localStorage.getItem(effortKey(s.id)) || ''; } catch (_) { return ''; } });
+  const ctl = useControls(s);
   const model = s.displayModel?.model || '';
-  const run = cmd => queueCommand(s.id, cmd)
-    .then(r => toast(r === 'queued' ? t('agents.panel.queued', { cmd }) : t('agents.panel.sent', { cmd })))
-    .catch(e => toast(e.message, 'err'));
-  if (s.mode !== 'claude') return model ? html`<div class="cm-kv"><span>${t('agents.info.model')}</span><b>${model}</b></div>` : null;
-  const pickEffort = e => { setEffort(e); try { localStorage.setItem(effortKey(s.id), e); } catch (_) {} run('/effort ' + e); };
-  return html`<div class="cm-kv"><span>${t('agents.info.model')}</span>
-    <${DropdownButton} class="sm fit" open=${menu} onClick=${e => setMenu(e.currentTarget)}><span class="trunc">${model || t('agents.new.model_ph')}</span></${DropdownButton}>
-    ${menu && html`<${Menu} anchor=${menu} onClose=${() => setMenu(null)} items=${CLAUDE_MODELS.map(m => ({ label: m[0].toUpperCase() + m.slice(1), icon: model.toLowerCase().includes(m) ? 'check' : '', run: () => run('/model ' + m) }))} />`}</div>
-  <div class="cm-kv"><span>${t('agents.cfg.effort')}</span>
-    <${DropdownButton} class="sm fit" open=${effortMenu} onClick=${e => setEffortMenu(e.currentTarget)}><span class="trunc">${effort ? effortLabel(effort) : t('agents.cfg.cli_default')}</span></${DropdownButton}>
-    ${effortMenu && html`<${Menu} anchor=${effortMenu} onClose=${() => setEffortMenu(null)} items=${CLAUDE_EFFORTS.map(e => ({ label: effortLabel(e), icon: e === effort ? 'check' : '', run: () => pickEffort(e) }))} />`}</div>`;
+  if (!ctl.available) return model ? html`<div class="cm-kv"><span>${t('agents.info.model')}</span><b>${model}</b></div>` : null;
+  const { c, menu, busy } = ctl;
+  const row = (kind, label, value) => html`<div class="cm-kv"><span>${label}</span>
+    <${DropdownButton} class="sm fit" open=${menu?.kind === kind ? menu.anchor : null} disabled=${!!busy} onClick=${e => ctl.open(kind, e.currentTarget)}>
+      <span class="trunc">${busy === kind ? '…' : value}</span></${DropdownButton}></div>`;
+  return html`${row('model', t('agents.info.model'), ctl.model || t('agents.new.model_ph'))}
+    ${c.efforts?.length > 0 && row('effort', t('agents.cfg.effort'), c.effort ? effortName(c.effort) : t('agents.cfg.cli_default'))}
+    ${c.modes?.length > 0 && row('mode', t('agents.ctl.mode_label'), c.mode ? modeName(c.mode) : '—')}
+    ${ctl.view}`;
 }
 
 function OthersTab({ s }) {

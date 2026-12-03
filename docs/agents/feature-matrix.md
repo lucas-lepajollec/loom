@@ -13,8 +13,11 @@ a Codeman feature Loom did not use.
 | Conversation view | Per CLI: Claude (JSONL with tools), Codex (rollout with commands, file changes and errors), Antigravity (SQLite steps); terminal for the others |
 | `/` menu | Native: built-in commands, project and user commands, skills of the session's CLI |
 | Terminal and grid | Native: tmux capture with history, live WebSocket, resize arbitration between devices |
-| To do and approvals | Claude, Codex and Antigravity dialogs answered from the conversation and To do (numbered options, read from the screen and Claude hooks); menus opened by a `/` command shown as choice cards; other CLIs answered in their terminal; Loom policy requests |
-| Reasoning | Claude (when written in clear), Codex (reasoning summaries), Antigravity (each step) |
+| To do and approvals | Claude, Codex and Antigravity dialogs answered from the conversation and To do: permissions, questions with several parts (Claude hooks, Codex rollout), plan approval (Claude, Codex, Antigravity artifact review), free-text options, numbered and cursor menus, session-only menu choices; other CLIs answered in their terminal; Loom policy requests |
+| Model, effort, mode | Claude, Codex and Antigravity: read from the CLI footer, changed through the CLI's pickers and Shift+Tab for the session only (`POST /sessions/:id/controls`, `GET /sessions/:id/models`) |
+| Reasoning | Claude (when written in clear), Codex (reasoning summaries), Antigravity (each step); live label and duration |
+| Commands in the thread | Claude `/` and `!` commands from its transcript; Codex and Antigravity `/` commands sent from Loom, read from the screen |
+| Plans and compaction | Claude `ExitPlanMode`, Codex plan items; Claude and Codex context compaction |
 | File changes and diffs | Native for Claude and Codex |
 | Git status, files, preview, uploads | Native, all repositories under the session folder |
 | Activity, subagents | Native (subagents: Claude) |

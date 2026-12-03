@@ -123,6 +123,7 @@ func (rs *runtimeSession) observe(n int) {
 	}
 	rs.detectWork(p, ps.text)
 	rs.detectDialog(p, ps.text)
+	rs.noteControls(p, ps.text)
 	if n%3 == 0 {
 		rs.e.trackConversation(rs)
 	}
@@ -204,10 +205,21 @@ func (rs *runtimeSession) detectWork(p *Profile, text string) {
 	}
 }
 
+// Dialog kinds read off the screen.
+var (
+	questionScreen = regexp.MustCompile(`(?m)^\s*Question \d+/\d+\b|☐|☒`)
+	planScreen     = regexp.MustCompile(`(?i)Implement this plan\?|ready to execute\. Would you like to proceed\?`)
+	artifactFooter = regexp.MustCompile(`(\d+) artifacts? · /artifact to review`)
+)
+
 // detectDialog raises an approval while a CLI dialog is on screen and
 // resolves it when the dialog leaves.
 func (rs *runtimeSession) detectDialog(p *Profile, text string) {
-	tail := bottom(text, 30)
+	if !rs.driveMu.TryLock() {
+		return // Loom is typing into the CLI right now
+	}
+	rs.driveMu.Unlock()
+	tail := bottom(text, 40)
 	found := ""
 	for _, re := range p.Dialogs {
 		if loc := re.FindStringIndex(tail); loc != nil {
@@ -219,32 +231,52 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 	prev := rs.dialog
 	rs.dialog = found
 	id := rs.s.ID
+	working := rs.working
 	if found != "" && prev == "" {
 		// A picker the user opened with a / command is a menu: shown in the
 		// conversation, never counted as a request blocking the agent.
 		rs.dialogKind = "permission"
-		if strings.HasPrefix(rs.lastPrompt, "/") && time.Since(rs.lastPromptAt) < 20*time.Second {
+		switch {
+		case strings.HasPrefix(rs.lastPrompt, "/") && time.Since(rs.lastPromptAt) < 20*time.Second:
 			rs.dialogKind = "menu"
+		case planScreen.MatchString(found):
+			rs.dialogKind = "plan"
+		case questionScreen.MatchString(found):
+			rs.dialogKind = "question"
 		}
 	}
 	kind := rs.dialogKind
 	rs.mu.Unlock()
 	if found != "" {
-		options := parseDialogOptions(found)
-		// Claude, Codex and Antigravity all pick a numbered option with its
-		// digit (checked on each CLI's real dialogs); the others are answered
-		// in their terminal.
-		answerable := p.DigitAnswers && len(options) > 0
+		list := parseList(found)
+		// Claude, Codex and Antigravity pick an option with its digit or
+		// with the arrow keys (checked on each CLI's real dialogs); the
+		// others are answered in their terminal.
+		answerable := p.DigitAnswers && len(list.Options) > 0
 		title := dialogTitle(found)
 		if title == "" {
 			title = optionsHeading(found)
 		}
-		rs.e.approval.raiseFromScreen(id, kind, title, found, options, !answerable)
+		it := &Approval{SessionID: id, Kind: kind, Message: title, ToolSummary: dialogSubject(found), Options: list.Options,
+			AnswerInTerminal: !answerable, Context: clip(found, 4000), Source: "screen", SessionScope: sessionScopeHint.MatchString(found)}
+		rs.e.enrichScreenRequest(rs, p, it)
+		rs.e.approval.raiseScreen(it)
 		if prev == "" {
 			rs.signal("blocked")
 		}
+		return
 	} else if prev != "" {
 		rs.e.approval.clearScreen(id)
+	}
+	// Antigravity waits for its plan to be reviewed: "1 artifact · /artifact
+	// to review" stays in its footer once the turn ends.
+	// A reply typed instead of the card also ends the review.
+	if p.ID == "antigravity" {
+		if !working && artifactFooter.MatchString(bottom(text, 8)) {
+			rs.e.raiseArtifactReview(rs)
+		} else if a := rs.e.approval.forSession(id); a != nil && a.Source == "artifact" {
+			rs.e.approval.resolve(id, "answered")
+		}
 	}
 }
 
@@ -329,50 +361,6 @@ func splitOption(label string) (string, string) {
 		return strings.TrimSpace(label[:i]), strings.TrimSpace(label[i:])
 	}
 	return label, ""
-}
-
-// parseDialogOptions reads the numbered options of a dialog (1. Yes / 2. …).
-func parseDialogOptions(frame string) []ApprovalOption {
-	var last, run []ApprovalOption
-	gap := 0
-	commit := func() {
-		if len(run) >= 2 && len(run) <= 6 {
-			last = run
-		}
-		run = nil
-		gap = 0
-	}
-	for _, line := range strings.Split(frame, "\n") {
-		l := strings.TrimSpace(strings.Trim(line, "│┃ "))
-		l = strings.TrimSpace(strings.TrimLeft(l, "❯›>"))
-		n := 0
-		label := ""
-		if len(l) > 3 && l[0] >= '1' && l[0] <= '9' && (l[1] == '.' || l[1] == ')') && l[2] == ' ' {
-			n = int(l[0] - '0')
-			label = strings.TrimSpace(l[3:])
-		}
-		title, hint := splitOption(label)
-		opt := ApprovalOption{N: n, Label: clip(title, 120), Hint: clip(hint, 240)}
-		switch {
-		case n > 0 && n == len(run)+1:
-			run = append(run, opt)
-			gap = 0
-		case n == 1:
-			commit()
-			run = []ApprovalOption{opt}
-		case len(run) > 0 && l != "" && gap == 0 && run[len(run)-1].Hint != "" && len(line)-len(strings.TrimLeft(line, " ")) >= 8:
-			// Wrapped description of the previous option.
-			last := &run[len(run)-1]
-			last.Hint = clip(last.Hint+" "+l, 240)
-		case len(run) > 0:
-			gap++
-			if gap > 3 {
-				commit()
-			}
-		}
-	}
-	commit()
-	return last
 }
 
 // autoTrust accepts a CLI's workspace-trust dialog for the folder the user

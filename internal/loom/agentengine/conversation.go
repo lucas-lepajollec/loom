@@ -276,11 +276,13 @@ func (e *Engine) Conversation(id string) ([]Block, error) {
 			rs.mu.Unlock()
 		}
 		if s.TranscriptPath == "" {
-			return []Block{}, nil
+			return rs.mergeCommands([]Block{}), nil
 		}
-		return readTranscript(s.TranscriptPath, newCodexParser)
+		blocks, err := readTranscript(s.TranscriptPath, newCodexParser)
+		return rs.mergeCommands(blocks), err
 	case "antigravity":
-		return e.antigravityConversation(rs)
+		blocks, err := e.antigravityConversation(rs)
+		return rs.mergeCommands(blocks), err
 	}
 	return []Block{}, nil
 }
@@ -369,4 +371,11 @@ func pickConversation(cands []string, read func(string) []Block, lastPrompt stri
 		}
 	}
 	return best
+}
+
+func (rs *runtimeSession) mergeCommands(blocks []Block) []Block {
+	rs.mu.Lock()
+	cmds := append([]Block(nil), rs.commands...)
+	rs.mu.Unlock()
+	return withCommands(blocks, cmds)
 }
