@@ -139,3 +139,75 @@
 .cv-think-peek{color:var(--text-4)}
 .cv-think-b{margin:2px 0 8px 22px;font-size:13px;color:var(--text-3);animation:in-fade var(--mid) var(--ease)}
 .cv-think-b p{margin:0 0 6px}
+/* Demandes : questions à étapes, plans, champ de réponse, portée. */
+.cv-tray-kicker{display:block;margin-bottom:2px;font-size:11.5px;font-weight:500;color:var(--text-3);letter-spacing:.01em}
+.cv-tray-h>.cv-quiet,.cv-tray-h>button{margin-left:auto}
+.cv-acts.many{max-height:min(320px,42dvh);overflow:auto;flex-wrap:nowrap;padding:1px;overscroll-behavior:contain}
+.cv-choice.on:not(.primary){border-color:var(--line-strong);background:var(--hover)}
+.cv-box{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border:1.5px solid var(--line-strong);border-radius:4px;color:var(--text)}
+.cv-box.on{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
+.cv-box .ico{width:11px;height:11px}
+.cv-acts.vertical .cv-choice:has(.cv-box){justify-content:flex-start}
+.cv-acts.vertical .cv-choice:has(.cv-box) kbd{margin-left:auto}
+.cv-tray-input{display:flex;flex-direction:column;gap:8px}
+.cv-tray-input textarea{width:100%;min-height:58px;max-height:160px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg-2);color:var(--text);font:13.5px/1.45 var(--font)}
+.cv-tray-input textarea:focus{outline:0;border-color:var(--line-strong);box-shadow:var(--focus)}
+.cv-tray-input-acts,.cv-tray-nav{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.cv-tray-nav .grow{flex:1}
+.cv-tray-scope{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-3);cursor:pointer}
+.cv-tray-scope input{width:15px;height:15px;margin:0;accent-color:var(--ink)}
+.cv-plan{position:relative;padding:10px 12px;border:1px solid var(--line-soft);border-radius:10px;background:var(--bg-2);font-size:13px;line-height:1.5}
+.cv-plan .md>:first-child{margin-top:0}.cv-plan .md>:last-child{margin-bottom:0}
+.cv-plan .md h1,.cv-plan .md h2,.cv-plan .md h3{font-size:13.5px;margin:10px 0 4px}
+.cv-plan.clip{max-height:260px;overflow:hidden}
+.cv-plan.clip::after{content:"";position:absolute;inset:auto 0 0;height:64px;background:linear-gradient(transparent,var(--bg-2));pointer-events:none}
+.cv-plan-more{position:relative;z-index:1;display:block;margin:8px auto 0;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:12px;color:var(--text-2);cursor:pointer}
+.cv-plan.clip .cv-plan-more{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);margin:0}
+.cv-approval-stack .cv-plan{max-height:min(320px,38dvh);overflow:auto}
+.cv-approval-stack .cv-plan.clip{max-height:220px;overflow:hidden}
+/* Fil : plans, séparateur de compaction, groupes d'outils, commandes. */
+.cv-plan-thread{background:transparent}
+.cv-plan-thread.clip::after{background:linear-gradient(transparent,var(--bg))}
+.cv-plan-h{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12px;font-weight:600;color:var(--text-3)}
+.cv-plan-h .ico{width:13px;height:13px}
+.cv-sep{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:11.5px;color:var(--text-4)}
+.cv-sep::before,.cv-sep::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.cv-group-b{margin:2px 0 4px 6px;padding-left:14px;border-left:1px solid var(--line-soft);display:flex;flex-direction:column;animation:in-fade var(--mid) var(--ease)}
+.cv-group-b.last{opacity:.85}
+.cv-dollar{font:12px var(--mono);color:var(--text-4)}
+.cv-url{font:12px var(--mono);color:var(--text-2)}
+.cv-mcp{color:var(--text-2)}
+.cv-step-spin{width:11px;height:11px;flex:none}
+.cv-shell-out{max-height:320px}
+.cv-checklist{list-style:none;margin:2px 0 6px;padding:0;display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--text-2)}
+.cv-checklist li{display:flex;align-items:flex-start;gap:8px}
+.cv-checklist li .cv-box{margin-top:2px;width:14px;height:14px}
+.cv-checklist li.done{color:var(--text-4);text-decoration:line-through}
+.cv-checklist li.done .cv-box{background:var(--text-4);border-color:var(--text-4);color:var(--bg)}
+.cv-checklist li.now{color:var(--text);font-weight:500}
+.cv-cmd .cv-cmd-bubble{font:12.5px/1.45 var(--mono)}
+.cv-cmd-out{position:relative;max-width:100%;padding:10px 12px;border:1px solid var(--line-soft);border-radius:12px;background:var(--bg-2)}
+.cv-cmd-out pre{margin:0;overflow-x:auto;font:12px/1.5 var(--mono);color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere}
+.cv-cmd-out.boxy pre{white-space:pre;overflow-wrap:normal}
+.cv-cmd-out.clip{max-height:300px;overflow:hidden}
+.cv-cmd-out.clip::after{content:"";position:absolute;inset:auto 0 0;height:64px;background:linear-gradient(transparent,var(--bg-2));pointer-events:none;border-radius:0 0 12px 12px}
+.cv-cmd-out.clip .cv-plan-more{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);margin:0}
+.cv-cmd>.cv-note{align-self:flex-start}
+/* Réglages de l'agent dans le champ : modèle, effort, mode. */
+.cv-ctls{display:flex;align-items:center;gap:2px;min-width:0}
+.cv-ctl{display:inline-flex;align-items:center;gap:5px;height:28px;max-width:180px;min-width:0;padding:0 8px;border:0;border-radius:8px;background:none;font-size:12.5px;color:var(--text-3);cursor:pointer;transition:background-color var(--fast),color var(--fast)}
+.cv-ctl:hover,.cv-ctl.on{background:var(--hover);color:var(--text)}
+.cv-ctl:focus-visible{outline:0;box-shadow:var(--focus)}
+.cv-ctl:disabled{opacity:.55;cursor:default}
+.cv-ctl .ico{width:14px;height:14px;flex:none}
+.cv-ctl .spinner{width:12px;height:12px}
+@media (max-width:640px){
+  .cv-ctl{height:var(--touch-target,36px);padding:0 8px;max-width:120px}
+  .cv-cmd-out pre{font-size:11.5px}
+  .cv-acts.many{max-height:min(300px,40dvh)}
+}
+.cv-plan-peek>summary{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--text-3);cursor:pointer;list-style:none}
+.cv-plan-peek>summary::-webkit-details-marker{display:none}
+.cv-plan-peek>summary::after{content:"›";transition:transform var(--fast)}
+.cv-plan-peek[open]>summary::after{transform:rotate(90deg)}
+.cv-plan-peek[open]>.cv-plan{margin-top:8px}

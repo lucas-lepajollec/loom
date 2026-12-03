@@ -145,11 +145,13 @@ func newClaudeParser() transcriptParser {
 }
 
 type claudeEntry struct {
-	Type             string `json:"type"`
-	Timestamp        string `json:"timestamp"`
-	IsMeta           bool   `json:"isMeta"`
-	IsSidechain      bool   `json:"isSidechain"`
-	IsCompactSummary bool   `json:"isCompactSummary"`
+	Type             string          `json:"type"`
+	Subtype          string          `json:"subtype"`
+	Content          json.RawMessage `json:"content"`
+	Timestamp        string          `json:"timestamp"`
+	IsMeta           bool            `json:"isMeta"`
+	IsSidechain      bool            `json:"isSidechain"`
+	IsCompactSummary bool            `json:"isCompactSummary"`
 	Message          struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
@@ -217,6 +219,16 @@ func (p *claudeParser) line(l []byte) {
 		return
 	}
 	switch e.Type {
+	case "system":
+		switch e.Subtype {
+		case "compact_boundary":
+			p.out = append(p.out, Block{Kind: "compact", Label: "Compacted", Role: "system", Text: "Conversation compacted", Timestamp: e.Timestamp, Turn: p.turn})
+		case "local_command":
+			var text string
+			_ = json.Unmarshal(e.Content, &text)
+			p.localCommand(text, e.Timestamp)
+		}
+		return
 	case "attachment":
 		a := e.Attachment
 		if a == nil || a.Type != "queued_command" || a.Origin == nil || a.Origin.Kind != "human" || a.CommandMode != "prompt" {
@@ -253,6 +265,9 @@ func (p *claudeParser) line(l []byte) {
 			}
 		}
 		text := strings.TrimSpace(strings.Join(texts, "\n"))
+		if !e.IsMeta && p.localCommand(text, e.Timestamp) {
+			return
+		}
 		if text == "" || e.IsMeta || e.IsCompactSummary || claudeSynthetic.MatchString(text) || p.userSeen[text] {
 			return
 		}
@@ -275,6 +290,15 @@ func (p *claudeParser) line(l []byte) {
 				if p.turn == 0 {
 					continue
 				}
+				if c.Name == "ExitPlanMode" {
+					var in struct {
+						Plan string `json:"plan"`
+					}
+					if json.Unmarshal(c.Input, &in) == nil && strings.TrimSpace(in.Plan) != "" {
+						p.out = append(p.out, Block{Kind: "plan", Label: "Plan", Role: "assistant", Text: clip(in.Plan, 20000), Timestamp: e.Timestamp, Turn: p.turn})
+						continue
+					}
+				}
 				summary := toolSummary(c.Name, c.Input)
 				label := c.Name
 				if summary != "" {
@@ -296,6 +320,55 @@ func (p *claudeParser) line(l []byte) {
 }
 
 func (p *claudeParser) blocks() []Block { return append([]Block(nil), p.out...) }
+
+var (
+	cmdNameRe   = regexp.MustCompile(`(?s)<command-name>\s*(.*?)\s*</command-name>`)
+	cmdArgsRe   = regexp.MustCompile(`(?s)<command-args>\s*(.*?)\s*</command-args>`)
+	cmdStdoutRe = regexp.MustCompile(`(?s)<local-command-(?:stdout|stderr)>(.*?)</local-command-(?:stdout|stderr)>`)
+	bashInRe    = regexp.MustCompile(`(?s)<bash-input>(.*?)</bash-input>`)
+	bashOutRe   = regexp.MustCompile(`(?s)<bash-(?:stdout|stderr)>(.*?)</bash-(?:stdout|stderr)>`)
+)
+
+// localCommand records a / command or a ! shell command the user ran in
+// Claude Code, and the output Claude printed for it. It reports whether
+// text was one of them.
+func (p *claudeParser) localCommand(text, ts string) bool {
+	last := func() *ToolBlock {
+		if n := len(p.out); n > 0 && p.out[n-1].Kind == "command" {
+			return p.out[n-1].Tool
+		}
+		return nil
+	}
+	switch {
+	case cmdNameRe.MatchString(text):
+		name := cmdNameRe.FindStringSubmatch(text)[1]
+		args := ""
+		if m := cmdArgsRe.FindStringSubmatch(text); m != nil {
+			args = strings.TrimSpace(m[1])
+		}
+		label := strings.TrimSpace(name + " " + args)
+		p.out = append(p.out, Block{Kind: "command", Label: "Command", Role: "user", Text: label, Timestamp: ts, Turn: p.turn,
+			Tool: &ToolBlock{Name: name, Input: args, Status: "done", StartMs: parseTime(ts)}})
+		return true
+	case bashInRe.MatchString(text):
+		cmd := strings.TrimSpace(bashInRe.FindStringSubmatch(text)[1])
+		p.out = append(p.out, Block{Kind: "command", Label: "Command", Role: "user", Text: "! " + cmd, Timestamp: ts, Turn: p.turn,
+			Tool: &ToolBlock{Name: "!", Input: cmd, Status: "done", StartMs: parseTime(ts)}})
+		return true
+	case cmdStdoutRe.MatchString(text) || bashOutRe.MatchString(text):
+		var parts []string
+		for _, m := range append(cmdStdoutRe.FindAllStringSubmatch(text, -1), bashOutRe.FindAllStringSubmatch(text, -1)...) {
+			if t := strings.TrimSpace(ansiRe.ReplaceAllString(m[1], "")); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		if t := last(); t != nil {
+			t.Output = clip(strings.TrimSpace(t.Output+"\n"+strings.Join(parts, "\n")), 8000)
+		}
+		return true
+	}
+	return false
+}
 
 func toolResultText(raw json.RawMessage) string {
 	if len(raw) == 0 {
@@ -505,6 +578,7 @@ func (p *codexParser) item(raw json.RawMessage, ts string) {
 		Tool    string                     `json:"tool"`
 		Query   string                     `json:"query"`
 		Summary []string                   `json:"summary_text"`
+		Text    string                     `json:"text"`
 	}
 	if json.Unmarshal(raw, &it) != nil {
 		return
@@ -517,8 +591,18 @@ func (p *codexParser) item(raw json.RawMessage, ts string) {
 		}
 		p.mTurn++
 		p.modern = append(p.modern, Block{Kind: "prompt", Label: "Prompt", Role: "user", Text: t, Timestamp: ts, Turn: p.mTurn})
+	case "Plan":
+		if t := strings.TrimSpace(it.Text); t != "" {
+			p.modern = append(p.modern, Block{Kind: "plan", Label: "Plan", Role: "assistant", Text: clip(t, 20000), Timestamp: ts, Turn: p.mTurn})
+		}
+	case "ContextCompaction":
+		p.modern = append(p.modern, Block{Kind: "compact", Label: "Compacted", Role: "system", Text: "Conversation compacted", Timestamp: ts, Turn: p.mTurn})
+	case "ImageView":
+		path := strings.TrimPrefix(it.Path, "file://")
+		p.modern = append(p.modern, Block{Kind: "tool", Label: "Tool", Role: "assistant", Text: "View image · " + path, Timestamp: ts, Turn: p.mTurn,
+			Tool: &ToolBlock{ID: it.ID, Name: "ViewImage", Summary: path, Files: []string{path}, Status: "done"}})
 	case "AgentMessage":
-		if t := strings.TrimSpace(codexText(it.Content)); t != "" {
+		if t := strings.TrimSpace(codexText(it.Content)); t != "" && !strings.HasPrefix(t, "<proposed_plan>") {
 			p.modern = append(p.modern, Block{Kind: "response", Label: "Response", Role: "assistant", Text: t, Timestamp: ts, Turn: p.mTurn, Phase: it.Phase})
 		}
 	case "Reasoning":

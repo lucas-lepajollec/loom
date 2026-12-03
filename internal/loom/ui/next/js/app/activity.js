@@ -266,8 +266,9 @@ export function Activity({ hidden = false, onUpdateCount }) {
   useEffect(() => {
     const announce = () => {
       if (document.hidden) return;
+      // Les demandes qui bloquent un agent vivent dans sa conversation et
+      // dans « À traiter » (compteur de la cloche), jamais en toast.
       const notices = [
-        ...approvals.map(a => ({ id: 'approval:' + a.id, title: t('agents.attention.requests') })),
         ...chatReplies.map(a => ({ id: 'chat:' + a.id + ':' + a.at, title: a.title || t('notif.chat_done') })),
         ...unseenAgents.map(a => ({ id: a.id + ':' + a.at, title: a.title + ' · ' + a.sub })),
         ...activeUpdates,

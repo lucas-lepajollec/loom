@@ -44,9 +44,17 @@ type runtimeSession struct {
 	// dialogKind: "menu" when the dialog on screen opened right after a
 	// / command sent from Loom, "permission" otherwise.
 	dialogKind string
-	startAt    time.Time
-	trustOK    bool
-	reattach   time.Time
+	// driveMu is held while Loom types into a dialog or a picker; screen
+	// detection pauses meanwhile.
+	driveMu sync.Mutex
+	// controlsAt: when the footer was last read into Session.Controls.
+	controlsAt time.Time
+	// commands: / commands sent from Loom to a CLI that does not write them
+	// in its transcript, with what they printed.
+	commands []Block
+	startAt  time.Time
+	trustOK  bool
+	reattach time.Time
 	// The last prompt Loom typed into the pane: it identifies the CLI's
 	// conversation file when several panes share a folder.
 	lastPrompt   string
@@ -324,6 +332,11 @@ func (rs *runtimeSession) input(text string, useMux bool) (bool, error) {
 	if isPrompt && (plainPromptRe.MatchString(text) || (useMux && multi)) {
 		body := strings.TrimSuffix(text, "\r")
 		body = strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+		if strings.HasPrefix(body, "/") && !strings.Contains(body, "\n") {
+			if before, err := t.captureText(name); err == nil {
+				go rs.captureCommand(body, before)
+			}
+		}
 		if err := t.pasteText(name, body); err != nil {
 			return false, err
 		}
@@ -487,6 +500,9 @@ func (rs *runtimeSession) start(asShell bool) error {
 
 	settings := e.Settings()
 	opts.ClaudeMode = settings.ClaudeMode
+	rs.mu.Lock()
+	rs.s.Launch.ClaudeMode = opts.ClaudeMode // the modes Shift+Tab can reach
+	rs.mu.Unlock()
 	def := func(k string) string { v, _ := settings.Raw[k].(string); return strings.TrimSpace(v) }
 	modelKey := map[string][2]string{
 		"claude": {"claudeModel", "thinkingEffort"}, "codex": {"codexModel", "codexReasoningEffort"}, "antigravity": {"antigravityModel", "antigravityEffort"},

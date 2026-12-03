@@ -434,7 +434,18 @@
      encadré dans la feuille). */
   .drawer-sheet .cm-insp{width:100%;border:0;--panel:transparent;--surface:var(--surface-2);--bg-2:var(--raised);background:transparent}
   .drawer-sheet:has(.cm-insp){height:min(86dvh,calc(var(--app-h,100dvh) - var(--phone-top) - 12px))}
-  .drawer-sheet .cm-panel-body{overflow:visible;padding:0}
+  /* La feuille a une hauteur fixe : le panneau la remplit et son corps
+     défile ; l'aperçu remplit le corps et défile dans son propre cadre. */
+  .drawer-sheet:has(.cm-insp)>.dialog-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+  .drawer-sheet .cm-insp{flex:1 1 auto;min-height:0}
+  .drawer-sheet .cm-panel-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 0 calc(16px + env(safe-area-inset-bottom))}
+  .drawer-sheet .cm-panel-body.is-preview{overflow:hidden;padding-bottom:0}
+  .drawer-sheet .cm-preview{min-height:0}
+  .drawer-sheet .cm-preview-bar{padding:4px 0 8px;gap:4px}
+  .drawer-sheet .cm-preview-bar .up-picker{flex:1;min-width:0}
+  .drawer-sheet .cm-preview-bar-acts .icon-btn{width:var(--touch-target);height:var(--touch-target)}
+  .drawer-sheet .cm-preview-body{overscroll-behavior:contain;padding:12px 4px calc(24px + env(safe-area-inset-bottom))}
+  .drawer-sheet .cm-preview-code{font-size:11.5px}
   .drawer-sheet .cm-panel-tabs-wrap{border-bottom:0;margin:0 -16px 8px;background:transparent}
   .drawer-sheet .cm-panel-tabs{flex-wrap:nowrap;gap:4px;padding:0 16px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
   .drawer-sheet .cm-panel-tabs::-webkit-scrollbar{display:none}

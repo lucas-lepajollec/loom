@@ -152,7 +152,13 @@ func (e *Engine) HandleHook(ev HookEvent) (string, error) {
 		e.bus.publish("subagent:completed", map[string]any{"sessionId": id, "agentId": in.AgentID, "agentType": in.AgentType})
 	case "permission_request":
 		if in.ToolName == "AskUserQuestion" {
-			e.approval.raiseFromHook(id, "question", "", "", askedQuestion(in.ToolInput))
+			e.approval.raiseHook(&Approval{SessionID: id, Kind: "question", Message: askedQuestion(in.ToolInput), Questions: claudeQuestions(in.ToolInput)})
+		} else if in.ToolName == "ExitPlanMode" {
+			var plan struct {
+				Plan string `json:"plan"`
+			}
+			_ = json.Unmarshal(in.ToolInput, &plan)
+			e.approval.raiseHook(&Approval{SessionID: id, Kind: "plan", ToolName: in.ToolName, Plan: clip(plan.Plan, 20000)})
 		} else {
 			e.approval.raiseFromHook(id, "permission", in.ToolName, toolSummary(in.ToolName, in.ToolInput), "")
 		}
@@ -349,3 +355,35 @@ func askedQuestion(raw json.RawMessage) string {
 	}
 	return firstNonEmpty(in.Questions[0].Question, in.Questions[0].Header)
 }
+
+// questionsFrom reads the questions of Claude's AskUserQuestion and Codex's
+// request_user_input: the same shape in both CLIs.
+func questionsFrom(raw []byte) []Question {
+	var in struct {
+		Questions []struct {
+			Question string `json:"question"`
+			Header   string `json:"header"`
+			Multi    bool   `json:"multiSelect"`
+			Options  []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	if json.Unmarshal(raw, &in) != nil {
+		return nil
+	}
+	var out []Question
+	for _, q := range in.Questions {
+		item := Question{Header: clip(q.Header, 80), Question: clip(q.Question, 600), Multi: q.Multi}
+		for i, o := range q.Options {
+			item.Options = append(item.Options, ApprovalOption{N: i + 1, Label: clip(o.Label, 160), Hint: clip(o.Description, 400)})
+		}
+		if item.Question != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func claudeQuestions(raw json.RawMessage) []Question { return questionsFrom(raw) }

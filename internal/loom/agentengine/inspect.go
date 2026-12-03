@@ -432,6 +432,14 @@ func (e *Engine) resolveSessionPath(s Session, p string) (string, error) {
 	if e.uploadsDir() != "" && within(e.uploadsDir(), real) {
 		return real, nil
 	}
+	// Antigravity keeps the plan and task list of a conversation in its own
+	// folder: the session may show those artifacts.
+	if s.Mode == "antigravity" && s.ResumeSessionID != "" && !strings.ContainsAny(s.ResumeSessionID, `/\`) {
+		brain := filepath.Join(antigravityDir(), "brain", s.ResumeSessionID)
+		if r, err := filepath.EvalSymlinks(brain); err == nil && within(r, real) {
+			return real, nil
+		}
+	}
 	return "", &apiError{403, "FORBIDDEN", "path outside the session folder"}
 }
 

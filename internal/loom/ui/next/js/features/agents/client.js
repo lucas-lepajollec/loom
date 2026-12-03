@@ -114,6 +114,8 @@ export const api = {
   status: () => cm.get('/status'),
   compatibility: () => cm.get('/compatibility'),
   commands: id => cm.get('/sessions/' + enc(id) + '/commands'),
+  controls: (id, body) => cm.post('/sessions/' + enc(id) + '/controls', body),
+  models: id => cm.get('/sessions/' + enc(id) + '/models'),
 };
 
 // ---------- envoi fiable d'un prompt ----------

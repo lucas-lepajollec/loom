@@ -3,7 +3,7 @@
 // bouton « revenir en bas » et carte d'accord posée dans le composeur.
 // Styles : css/conversation.css (préfixe cv-).
 import { t } from '../../core/i18n.js';
-import { html, useState, useEffect, cls } from '../../core/lib.js';
+import { html, useState, useEffect, useRef, cls } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
 import { copyText } from '../../ui/clipboard.js';
 import { toast } from '../../ui/dialog.js';
@@ -103,18 +103,39 @@ export function JumpBottom({ scroller, watch }) {
 }
 
 // Carte d'accord ou de question, au-dessus du champ du composeur.
-// choices : [{ label, hint?, sub?, primary?, deny?, run }]
-export function Tray({ icon = 'lock', title, meta, detail, context, choices, busy, extra, vertical }) {
+// choices : [{ label, hint?, sub?, primary?, deny?, check?, on?, run }]
+// Au-delà de six choix, la liste défile dans la carte.
+export function Tray({ icon = 'lock', title, kicker, meta, detail, context, choices, busy, extra, vertical, after, head }) {
+  const many = choices.length > 6;
   return html`<div class="cv-tray anim-rise" role="group" aria-label=${title}>
-    <div class="cv-tray-h"><${Icon} n=${icon} /><div><b>${title}</b>${meta && html`<span class="cv-tray-meta">${meta}</span>`}</div></div>
+    <div class="cv-tray-h"><${Icon} n=${icon} /><div>${kicker && html`<span class="cv-tray-kicker">${kicker}</span>`}<b>${title}</b>${meta && html`<span class="cv-tray-meta">${meta}</span>`}</div>${head}</div>
     ${detail && html`<pre class="cv-tray-cmd">${detail}</pre>`}
     ${context}
-    ${(choices.length > 0 || extra) && html`<div class=${cls('cv-acts', vertical && 'vertical')}>
-      ${choices.map((c, i) => html`<button type="button" key=${i}
-          class=${cls('cv-choice', c.primary && 'primary', c.deny && 'deny', c.quiet && 'quiet')} disabled=${busy} onClick=${c.run}>
+    ${(choices.length > 0 || extra) && html`<div class=${cls('cv-acts', vertical && 'vertical', many && 'many')}>
+      ${choices.map((c, i) => html`<button type="button" key=${i} aria-pressed=${c.check ? String(!!c.on) : undefined}
+          class=${cls('cv-choice', c.primary && 'primary', c.deny && 'deny', c.quiet && 'quiet', c.on && 'on')} disabled=${busy || c.disabled} onClick=${c.run}>
+        ${c.check && html`<span class=${cls('cv-box', c.on && 'on')} aria-hidden="true">${c.on && html`<${Icon} n="check" />`}</span>`}
         <span class="cv-choice-t"><span>${c.label}</span>${c.sub && html`<small>${c.sub}</small>`}</span>
         ${c.hint && html`<kbd aria-hidden="true">${c.hint}</kbd>`}</button>`)}
       ${extra}
     </div>`}
+    ${after}
+  </div>`;
+}
+
+// Champ d'une réponse libre dans une carte (« Dire quoi changer… »).
+export function TrayInput({ placeholder, busy, onSend, onCancel, optional }) {
+  const [text, setText] = useState('');
+  const ref = useRef();
+  useEffect(() => { ref.current?.focus(); }, []);
+  const send = () => { if (optional || text.trim()) onSend(text.trim()); };
+  return html`<div class="cv-tray-input">
+    <textarea ref=${ref} rows="2" value=${text} placeholder=${placeholder} aria-label=${placeholder} disabled=${busy}
+      onInput=${e => setText(e.target.value)}
+      onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } else if (e.key === 'Escape') { e.stopPropagation(); onCancel?.(); } }}></textarea>
+    <div class="cv-tray-input-acts">
+      ${onCancel && html`<button type="button" class="cv-choice quiet" disabled=${busy} onClick=${onCancel}>${t('chat.edit.cancel')}</button>`}
+      <button type="button" class="cv-choice primary" disabled=${busy || (!optional && !text.trim())} onClick=${send}>${t('agents.approval.send')}</button>
+    </div>
   </div>`;
 }
