@@ -26,7 +26,17 @@ const modeHint = m => MODE_KEYS[m] ? t(MODE_KEYS[m][1]) : '';
 // liste des modèles lue dans le CLI, réglage en cours d'application.
 // Liste des modèles par CLI, lue une fois par chargement de page.
 const modelCache = new Map();
-const friendly = e => e?.code === 'CONFLICT' ? t('agents.ctl.busy') : e?.message;
+export const friendly = e => e?.code === 'CONFLICT' ? t('agents.ctl.busy') : e?.message;
+
+// Modèles proposés par le /model du CLI de la session (lus une fois par page).
+export async function loadModels(session) {
+  if (modelCache.has(session.mode)) return modelCache.get(session.mode);
+  const list = (await api.models(session.id))?.models || [];
+  if (list.length) modelCache.set(session.mode, list);
+  return list;
+}
+// Le modèle de la liste qui correspond à celui en bas de l'écran du CLI.
+export const isCurrentModel = (m, model) => !!model && m.label.toLowerCase().includes(String(model).toLowerCase().replace(/^claude\s+/, ''));
 
 export function useControls(session) {
   const [menu, setMenu] = useState(null);
@@ -44,14 +54,14 @@ export function useControls(session) {
     if (menu) { setMenu(null); return; }
     setMenu({ kind, anchor });
     if ((kind === 'model' || kind === 'all') && !models) {
-      try { const list = (await api.models(session.id))?.models || []; if (list.length) modelCache.set(session.mode, list); setModels(list); }
+      try { setModels(await loadModels(session)); }
       catch (e) { toast(friendly(e), 'err'); if (kind === 'model') setMenu(null); else setModels([]); }
     }
   };
   const modeItems = () => (c.modes || []).map(m => ({ label: modeLabel(m), note: modeHint(m), selected: c.mode === m, run: () => apply('mode', m) }));
   const effortItems = () => (c.efforts || []).map(e => ({ label: effortLabel(e), selected: c.effort === e, run: () => apply('effort', e) }));
   const modelItems = () => models === null ? [{ label: t('agents.ctl.loading'), disabled: true, run: () => {} }]
-    : models.map(m => ({ label: m.label, note: m.hint, selected: !!model && m.label.toLowerCase().includes(String(model).toLowerCase().replace(/^claude\s+/, '')), run: () => apply('model', m.label) }));
+    : models.map(m => ({ label: m.label, note: m.hint, selected: isCurrentModel(m, model), run: () => apply('model', m.label) }));
   // Sur téléphone, un seul bouton : modèle, effort et mode en trois groupes.
   const grouped = (group, list) => list.map((it, i) => ({ ...it, group, key: group + i }));
   const items = !menu ? [] : menu.kind === 'all'
@@ -64,6 +74,7 @@ export function useControls(session) {
 
 export const effortName = effortLabel;
 export const modeName = modeLabel;
+export const modeNote = modeHint;
 
 // waiting : une demande attend à l'écran du CLI (les touches iraient dans
 // son dialogue) ; working : le modèle ne change qu'entre deux tours.

@@ -54,6 +54,7 @@ type Approval struct {
 	Slider           *Slider `json:"slider,omitempty"`
 	Search           *string `json:"search,omitempty"`
 	More             []int   `json:"more,omitempty"`
+	Tabs             *Tabs   `json:"tabs,omitempty"`
 	AnswerInTerminal bool    `json:"answerInTerminal,omitempty"`
 	Context          string  `json:"context,omitempty"`
 	Source           string  `json:"origin,omitempty"`
@@ -97,8 +98,8 @@ func (a *approvals) put(it *Approval) {
 		// A menu keeps its card from one level to the next (model, then its
 		// reasoning level): only what is on screen changes.
 		changed := prev.Message != it.Message || !sameOptions(prev.Options, it.Options) || !sameInt(prev.Cursor, it.Cursor) ||
-			!sameSlider(prev.Slider, it.Slider) || !sameStr(prev.Search, it.Search) || prev.SessionScope != it.SessionScope || prev.ToolSummary != it.ToolSummary || fmt.Sprint(prev.More) != fmt.Sprint(it.More)
-		prev.Message, prev.Options, prev.Cursor, prev.Slider, prev.Search, prev.More = it.Message, it.Options, it.Cursor, it.Slider, it.Search, it.More
+			!sameSlider(prev.Slider, it.Slider) || !sameStr(prev.Search, it.Search) || prev.SessionScope != it.SessionScope || prev.ToolSummary != it.ToolSummary || fmt.Sprint(prev.More) != fmt.Sprint(it.More) || fmt.Sprint(prev.Tabs) != fmt.Sprint(it.Tabs)
+		prev.Message, prev.Options, prev.Cursor, prev.Slider, prev.Search, prev.More, prev.Tabs = it.Message, it.Options, it.Cursor, it.Slider, it.Search, it.More, it.Tabs
 		prev.SessionScope, prev.ToolSummary, prev.Context, prev.AnswerInTerminal = it.SessionScope, it.ToolSummary, it.Context, it.AnswerInTerminal
 		c := *prev
 		a.mu.Unlock()

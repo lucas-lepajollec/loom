@@ -147,7 +147,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
     } catch (e) { toast(e.code === 'NOT_DELIVERED' ? t('agents.composer.not_delivered') : e.code === 'CONFLICT' ? t('agents.approval.gone') : e.message, 'err'); }
     finally { inflight.current = false; setSending(false); area.current?.focus(); }
   };
-  const slash = useSlash({ sessionId: session.id, text, setText, onSend: cmd => send(cmd) });
+  const slash = useSlash({ session, text, setText, onSend: cmd => send(cmd), working: state === 'working', menuOpen });
   const onPaste = e => { const list = filesOf(e.clipboardData); if (list.length && ready) { e.preventDefault(); add(list); } };
   const dnd = {
     onDragOver: e => { if (hasFiles(e) && ready) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); } },

@@ -781,6 +781,17 @@ html.touch .cm-term-box{-webkit-text-size-adjust:100%}
 .cm-slash-n small{color:var(--text-4);font-size:11.5px}
 .cm-slash-d{flex:1;min-width:0;font-size:12.5px;color:var(--text-3)}
 .cm-slash-none{padding:6px 8px;font-size:12.5px;color:var(--text-4)}
+.pop.cm-pick{max-height:min(440px,58vh);overflow:hidden}
+.cm-pick-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px}
+.cm-pick-h{display:flex;align-items:center;gap:8px;padding:2px 4px 6px;font-size:12.5px;color:var(--text-3)}
+.cm-pick-h b{font-weight:500;color:var(--text)}
+.cm-pick-h .spinner{margin-left:auto}
+.cm-pick-n{flex:none;font-size:13px;color:var(--text)}
+.cm-slash-i.cm-pick-i{flex-direction:row;align-items:center;gap:12px}
+.cm-pick-on{flex:none;width:15px;height:15px;color:var(--text-2)}
+.cm-pick-effort{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 8px 2px;margin-top:4px;border-top:1px solid var(--line-soft);font-size:12.5px;color:var(--text-3)}
+.cm-pick-k{margin:6px 8px 2px;font-size:11.5px;color:var(--text-4)}
+@media (hover:none){.cm-pick-k.keys{display:none}}
 .cm-engine-lead{margin:0 0 8px;font-size:13px}
 .cm-engine-cli{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}
 .cm-engine-acts{display:flex;gap:8px;flex-wrap:wrap}

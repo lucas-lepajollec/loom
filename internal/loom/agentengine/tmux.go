@@ -191,6 +191,12 @@ func (t *tmux) captureText(name string) (string, error) {
 	return t.run(context.Background(), "capture-pane", "-p", "-t", "="+name+":")
 }
 
+// captureStyled returns the visible frame with its colour escapes, to tell
+// which tab of a menu is highlighted.
+func (t *tmux) captureStyled(name string) (string, error) {
+	return t.run(context.Background(), "capture-pane", "-p", "-e", "-t", "="+name+":")
+}
+
 // capture returns a replayable picture of the pane for a fresh xterm.
 // full=true includes up to lines rows of scrollback; otherwise only the
 // visible frame repainted at absolute positions.

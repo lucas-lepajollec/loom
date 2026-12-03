@@ -54,6 +54,14 @@
   tap (Claude and Antigravity effort), a search box, and lists that scroll.
   Arrow keys, Enter and Esc go to the CLI as in the terminal. Any interactive
   screen a `/` command opens is covered, numbered or not.
+- **Choosing a `/` command does not send it early.** Enter or a tap on
+  `/model` turns the `/` list into the model list, with the reasoning effort
+  on ←/→; only the final choice reaches the CLI, for this session. `/effort`
+  and Antigravity's `/mode` work the same way. Other menus (`/permissions`,
+  `/resume`…) open in the place of the list, their tabs included, and leave
+  nothing in the thread when closed without a choice. A command whose
+  argument is optional runs with Enter, as in the CLI; Tab completes it. Lists
+  longer than the CLI's terminal are read in full.
 - **Phone.** Model, reasoning and mode sit in one button next to `+`.
 
 ## [0.3.1] - 2026-11-30

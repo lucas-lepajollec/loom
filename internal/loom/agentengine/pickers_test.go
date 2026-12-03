@@ -311,3 +311,75 @@ func TestLiveMenus(t *testing.T) {
 		t.Fatal("an idle composer is not a menu")
 	}
 }
+
+// Antigravity in a short terminal (85x18): one model row and the effort slider.
+const agyModelShort = `────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────
+Switch Model
+
+  Search:  
+          ────────────────────
+
+> Gemini 4 Neon     (current)
+
+  Effort  ◂      ●━━━━━━━━━━◉──────────○──────────○      ▸
+                low      medium      high       xhigh   
+            Balanced speed and reasoning quality for most tasks
+  [1-1 of 6 items]
+
+Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back
+
+                                                        auto · Gemini 4 Neon · medium`
+
+const agyEffort = `────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────
+Set Effort
+
+  ◂      ●━━━━━━━━━━◉──────────○──────────○      ▸
+        low      medium      high       xhigh   
+    Balanced speed and reasoning quality for most tasks  (current)
+
+Keyboard: ←/→ Effort  enter Select  esc Go Back
+
+                                                        auto · Gemini 4 Neon · medium`
+
+func TestShortTerminalMenus(t *testing.T) {
+	l := parseList(agyModelShort)
+	if len(l.Options) != 1 || !strings.HasPrefix(l.Options[0].Label, "Gemini 4 Neon") || l.Cursor != 0 {
+		t.Fatalf("one-row list: %+v cursor %d", l.Options, l.Cursor)
+	}
+	if m := moreOptions(agyModelShort); len(m) != 2 || m[0] != 0 || m[1] != 5 {
+		t.Fatalf("more = %v", m)
+	}
+	if h := menuHeading(agyModelShort, l.Options); h != "Switch Model" {
+		t.Fatalf("heading = %q", h)
+	}
+	if h := menuHeading(agyEffort, parseList(agyEffort).Options); h != "Set Effort" {
+		t.Fatalf("slider heading = %q", h)
+	}
+	if s := parseSlider(agyEffort, profileFor("antigravity").Efforts); s == nil || s.Current != "medium" {
+		t.Fatalf("slider: %+v", s)
+	}
+	// A lone "> " row without a scroll hint is not a list.
+	if l := parseList("> /model\n  ⎿  Exited /model command\n"); len(l.Options) != 0 {
+		t.Fatalf("history line read as a list: %+v", l.Options)
+	}
+}
+
+func TestParseTabs(t *testing.T) {
+	styled := "  \x1b[1mPermissions\x1b[0m  Recently blocked  \x1b[1m\x1b[38;5;16m\x1b[48;5;153m Allow \x1b[0m  Ask   Deny   Auto mode   Workspace\n\n" +
+		"  Claude Code won't ask for these.\n  ❯ Add a new rule…\n\n  ↓ to navigate · ←/→ to switch · / to search · Esc to close"
+	head, tabs := parseTabs(styled)
+	if head != "Permissions" || tabs == nil || strings.Join(tabs.Labels, "|") != "Recently blocked|Allow|Ask|Deny|Auto mode|Workspace" || tabs.Current != 1 {
+		t.Fatalf("tabs: %q %+v", head, tabs)
+	}
+	plain := anyEscRe.ReplaceAllString(styled, "")
+	if l := parseList(plain); len(l.Options) != 1 || l.Options[0].Label != "Add a new rule…" || l.Cursor != 0 {
+		t.Fatalf("one-option menu: %+v", l)
+	}
+	if _, tabs := parseTabs("\x1b[48;5;4m Footer \x1b[0m  a  b  c"); tabs != nil {
+		t.Fatal("no tab legend, no tabs")
+	}
+}

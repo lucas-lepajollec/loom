@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // A list of choices a CLI draws while it waits: numbered (Claude, Codex,
@@ -194,7 +195,13 @@ func parseCursorList(frame string) screenList {
 		label, _ := item(lines[i])
 		out.Options = append(out.Options, makeOption(i-start+1, label))
 	}
-	if len(out.Options) < 2 || len(out.Options) > 30 {
+	// A list scrolled down to one visible row (a short terminal) still
+	// counts when the screen says more are hidden.
+	min := 2
+	if moreOptions(frame) != nil || navLegend.MatchString(bottom(frame, 6)) {
+		min = 1
+	}
+	if len(out.Options) < min || len(out.Options) > 30 {
 		return screenList{Cursor: -1}
 	}
 	return out
@@ -268,6 +275,67 @@ func (rs *runtimeSession) moveTo(n int) bool {
 		time.Sleep(60 * time.Millisecond)
 	}
 	return false
+}
+
+// moveToLabel moves the cursor onto the option named want, scrolling through
+// a list longer than the terminal shows.
+func (rs *runtimeSession) moveToLabel(want string) bool {
+	dir := "Down"
+	for step := 0; step < 80; step++ {
+		f := bottom(rs.frame(), 40)
+		l := parseList(f)
+		if l.Cursor < 0 || l.Cursor >= len(l.Options) {
+			return false
+		}
+		i := findOption(l.Options, want)
+		if i == l.Cursor {
+			return true
+		}
+		key := dir
+		switch {
+		case i > l.Cursor:
+			key = "Down"
+		case i >= 0:
+			key = "Up"
+		case l.Cursor == len(l.Options)-1 && dir == "Down" && noneBelow(f):
+			dir, key = "Up", "Up"
+		}
+		rs.keys(key)
+		time.Sleep(60 * time.Millisecond)
+	}
+	return false
+}
+
+func noneBelow(f string) bool {
+	m := moreOptions(f)
+	return m == nil || m[1] == 0
+}
+
+// wholeList reads every option of the list on screen, scrolling down
+// through the rows a short terminal hides. The cursor is left where the
+// scroll ended: the caller closes the list.
+func (rs *runtimeSession) wholeList() []ApprovalOption {
+	var out []ApprovalOption
+	seen := map[string]bool{}
+	for step := 0; step < 40; step++ {
+		f := bottom(rs.frame(), 40)
+		l := parseList(f)
+		for _, o := range l.Options {
+			if !seen[o.Label] {
+				seen[o.Label] = true
+				o.N = len(out) + 1
+				out = append(out, o)
+			}
+		}
+		if noneBelow(f) || l.Cursor < 0 {
+			break
+		}
+		for i := l.Cursor; i < len(l.Options); i++ {
+			rs.keys("Down")
+		}
+		time.Sleep(80 * time.Millisecond)
+	}
+	return out
 }
 
 // pick chooses option n (1-based) of the list on screen. scope "session"
@@ -482,6 +550,10 @@ func searchField(frame string) *string {
 var (
 	moreAbove = regexp.MustCompile(`^\s*[↑▲]\s*(\d+) more`)
 	moreBelow = regexp.MustCompile(`^\s*[↓▼]\s*(\d+) more`)
+	// A menu that tells how to move its cursor.
+	navLegend = regexp.MustCompile(`(?i)↑/↓|↓ to navigate|↑ to navigate|\bNavigate\b`)
+	// Antigravity: "[1-1 of 6 items]".
+	itemRange = regexp.MustCompile(`\[(\d+)-(\d+) of (\d+) items?\]`)
 )
 
 // moreOptions counts the options a scrolled list hides above and below.
@@ -494,6 +566,14 @@ func moreOptions(frame string) []int {
 		if m := moreBelow.FindStringSubmatch(l); m != nil {
 			down, _ = strconv.Atoi(m[1])
 		}
+		if m := itemRange.FindStringSubmatch(l); m != nil {
+			from, _ := strconv.Atoi(m[1])
+			to, _ := strconv.Atoi(m[2])
+			all, _ := strconv.Atoi(m[3])
+			if from >= 1 && to >= from && all >= to {
+				up, down = from-1, all-to
+			}
+		}
 	}
 	if up == 0 && down == 0 {
 		return nil
@@ -502,15 +582,13 @@ func moreOptions(frame string) []int {
 }
 
 // menuHeading names a menu without numbers: the nearest short line above its
-// options ("Switch Model"), past the search box and rules.
+// options ("Switch Model") or, with none, above its slider ("Set Effort"),
+// past the search box and rules.
 func menuHeading(frame string, opts []ApprovalOption) string {
-	if len(opts) == 0 {
-		return ""
-	}
 	lines := strings.Split(frame, "\n")
 	at := -1
 	for i, l := range lines {
-		if strings.Contains(l, opts[0].Label) {
+		if (len(opts) > 0 && strings.Contains(l, opts[0].Label)) || (len(opts) == 0 && strings.Contains(l, "◂")) {
 			at = i
 			break
 		}
@@ -526,4 +604,145 @@ func menuHeading(frame string, opts []ApprovalOption) string {
 		return ""
 	}
 	return ""
+}
+
+// ---------- tabs ----------
+
+// Tabs are the pages of a menu switched with ←/→ (Claude's /permissions:
+// Recently blocked, Allow, Ask…). Current is the highlighted one.
+type Tabs struct {
+	Labels  []string `json:"labels"`
+	Current int      `json:"current"`
+}
+
+var (
+	tabLegend = regexp.MustCompile(`(?i)←/→ to switch|tab to (?:switch|cycle)`)
+	sgrRe     = regexp.MustCompile(`\x1b\[([0-9;]*)m`)
+	anyEscRe  = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+)
+
+// styledRune is one character of a styled line: highlighted when drawn on a
+// background colour or in reverse video, bold when bold.
+type styledRune struct {
+	r          rune
+	high, bold bool
+}
+
+func styledLine(line string) []styledRune {
+	var out []styledRune
+	high, bold := false, false
+	for len(line) > 0 {
+		if loc := anyEscRe.FindStringIndex(line); loc != nil && loc[0] == 0 {
+			if m := sgrRe.FindStringSubmatch(line[:loc[1]]); m != nil {
+				codes := strings.Split(m[1], ";")
+				for i := 0; i < len(codes); i++ {
+					switch c := codes[i]; {
+					case c == "" || c == "0":
+						high, bold = false, false
+					case c == "1":
+						bold = true
+					case c == "22":
+						bold = false
+					case c == "7":
+						high = true
+					case c == "27" || c == "49":
+						high = false
+					case c == "48":
+						high = true
+						if i+1 < len(codes) && codes[i+1] == "5" {
+							i += 2
+						} else if i+1 < len(codes) && codes[i+1] == "2" {
+							i += 4
+						}
+					case c == "38":
+						if i+1 < len(codes) && codes[i+1] == "5" {
+							i += 2
+						} else if i+1 < len(codes) && codes[i+1] == "2" {
+							i += 4
+						}
+					case len(c) == 2 && (c[0] == '4' || (c[0] == '1' && c[1] == '0')) && c != "49":
+						high = true
+					}
+				}
+			}
+			line = line[loc[1]:]
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line)
+		out = append(out, styledRune{r, high, bold})
+		line = line[size:]
+	}
+	return out
+}
+
+// parseTabs finds the tab row of a menu in its styled frame: one line of
+// three or more labels apart, exactly one of them highlighted. A bold label
+// first and not highlighted is the menu's title.
+func parseTabs(styled string) (string, *Tabs) {
+	if !tabLegend.MatchString(anyEscRe.ReplaceAllString(styled, "")) {
+		return "", nil
+	}
+	lines := strings.Split(styled, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		rs := styledLine(lines[i])
+		type seg struct {
+			text       []rune
+			high, bold bool
+		}
+		var segs []seg
+		var cur *seg
+		gap := 0
+		for _, c := range rs {
+			if c.r == ' ' && !c.high {
+				gap++
+				if cur != nil && gap >= 2 {
+					segs = append(segs, *cur)
+					cur = nil
+				}
+				if cur != nil {
+					cur.text = append(cur.text, ' ')
+				}
+				continue
+			}
+			gap = 0
+			if c.r == ' ' && cur == nil {
+				continue
+			}
+			if cur == nil {
+				cur = &seg{bold: c.bold}
+			}
+			cur.text = append(cur.text, c.r)
+			cur.high = cur.high || (c.high && c.r != ' ')
+		}
+		if cur != nil {
+			segs = append(segs, *cur)
+		}
+		highs := 0
+		for _, sg := range segs {
+			if sg.high {
+				highs++
+			}
+		}
+		if len(segs) < 3 || highs != 1 {
+			continue
+		}
+		title := ""
+		if segs[0].bold && !segs[0].high {
+			title = strings.TrimSpace(string(segs[0].text))
+			segs = segs[1:]
+		}
+		t := &Tabs{}
+		for j, sg := range segs {
+			label := strings.TrimSpace(string(sg.text))
+			if label == "" || len([]rune(label)) > 30 {
+				return "", nil
+			}
+			if sg.high {
+				t.Current = j
+			}
+			t.Labels = append(t.Labels, label)
+		}
+		return title, t
+	}
+	return "", nil
 }

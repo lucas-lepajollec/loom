@@ -1,6 +1,7 @@
 package agentengine
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ func (rs *runtimeSession) captureCommand(cmd, before string) {
 	at := time.Now()
 	time.Sleep(1200 * time.Millisecond)
 	after := ""
+	menu := false
 	for time.Since(at) < 90*time.Second {
 		f := rs.frame()
 		rs.mu.Lock()
@@ -27,6 +29,7 @@ func (rs *runtimeSession) captureCommand(cmd, before string) {
 		if working {
 			return
 		}
+		menu = menu || dialog
 		if !dialog && rs.driveMu.TryLock() {
 			rs.driveMu.Unlock()
 			if p.PromptMarker.MatchString(bottom(f, 8)) {
@@ -37,6 +40,10 @@ func (rs *runtimeSession) captureCommand(cmd, before string) {
 		time.Sleep(700 * time.Millisecond)
 	}
 	out := clip(screenAddition(before, after, cmd), 6000)
+	// A menu left without a choice leaves nothing worth a line in the thread.
+	if menu && (out == "" || cancelledCommand.MatchString(out)) {
+		return
+	}
 	b := Block{Kind: "command", Label: "Command", Role: "user", Text: cmd, Timestamp: at.UTC().Format(time.RFC3339Nano),
 		Tool: &ToolBlock{Name: strings.Fields(cmd)[0], Input: strings.TrimSpace(strings.TrimPrefix(cmd, strings.Fields(cmd)[0])), Output: out, Status: "done", StartMs: at.UnixMilli()}}
 	rs.mu.Lock()
@@ -48,6 +55,9 @@ func (rs *runtimeSession) captureCommand(cmd, before string) {
 	rs.mu.Unlock()
 	rs.e.bus.publish("transcript:complete", map[string]any{"sessionId": id})
 }
+
+// cancelledCommand is what a CLI prints when its menu is closed unchanged.
+var cancelledCommand = regexp.MustCompile(`(?i)^(?:⎿\s*)?(?:Cancelled|Exited /\S+ command|Dismissed|.{0,40} dialog dismissed|Kept model as .*)$`)
 
 // screenAddition returns the lines of after that were not on screen before,
 // above the composer and without the echo of the command itself.
