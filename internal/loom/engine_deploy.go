@@ -2,11 +2,13 @@ package loom
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -29,6 +31,7 @@ type engineDeployRequest struct {
 	Kind         string `json:"kind"`
 	Model        string `json:"model"`
 	Directory    string `json:"directory,omitempty"`
+	Name         string `json:"name,omitempty"`
 	ConnectionID string `json:"connection_id"`
 	JobID        string `json:"job_id"`
 }
@@ -114,6 +117,12 @@ func handleEngineDeploy(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Machine == "" {
 			req.Machine = "local"
+		}
+		if req.Name = strings.Join(strings.Fields(req.Name), " "); req.Name != "" && req.ConnectionID == "" {
+			if err := checkDeployedEngineName(req.Name, req.Machine, req.Kind, req.Directory); err != nil {
+				fail(409, err.Error())
+				return
+			}
 		}
 		if req.Action == "link" && (guidedManualPort(req.Kind) == 0 || req.Model != "" && req.ConnectionID == "") ||
 			req.Action == "start" && (!quickEngine(req.Kind) || req.Model != "" && quickModelSize(req.Kind, req.Model) == "") {
@@ -210,7 +219,7 @@ func deployAndConnect(ctx context.Context, req engineDeployRequest, m RemoteMach
 		}
 		if guidedChildKind(req.Kind) {
 			return deployGuidedHere(ctx, req.Kind, req.Model, req.Directory, progress, func(model string, candidate *engineNode) error {
-				return saveDeployedEngine(ctx, req.Kind, model, candidate.Model, m, previous, candidate, false)
+				return saveDeployedEngine(ctx, req.Name, req.Kind, model, candidate.Model, m, previous, candidate, false)
 			})
 		}
 		model, err = deployEngineHere(ctx, req.Kind, req.Model, req.Directory, progress, false)
@@ -274,7 +283,7 @@ func deployAndConnect(ctx context.Context, req engineDeployRequest, m RemoteMach
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	return model, saveDeployedEngine(ctx, req.Kind, model, served, m, previous, n, manual)
+	return model, saveDeployedEngine(ctx, req.Name, req.Kind, model, served, m, previous, n, manual)
 }
 
 type deployMigrationResponse struct {
@@ -285,14 +294,56 @@ type deployMigrationResponse struct {
 func (r *deployMigrationResponse) Header() http.Header { return r.header }
 func (*deployMigrationResponse) WriteHeader(int)       {}
 
-func saveDeployedEngine(ctx context.Context, kind, model, served string, m RemoteMachine, previous, n *engineNode, manual bool) error {
+// A new installation must not reuse the name of another saved engine; the
+// same engine on the same machine keeps its name when it is installed again.
+func checkDeployedEngineName(name, machine, kind, directory string) error {
+	engineNodeMu.Lock()
+	defer engineNodeMu.Unlock()
+	saved, err := engineConnectionsLocked()
+	if err != nil {
+		return err
+	}
+	for _, p := range saved {
+		if sameEngineName(p.Name, name) && (p.Machine != machine || p.Kind != kind) {
+			return errEngineNameTaken
+		}
+	}
+	// A second installation of the same engine on this machine needs its own
+	// folder: the existing one belongs to the engine already saved there.
+	if machine != "local" {
+		return nil
+	}
+	base := cmp.Or(engineInstallBase(kind), defaultEngineInstallBase())
+	if directory != "" && !samePath(directory, base) {
+		return nil
+	}
+	for _, p := range saved {
+		if p.Machine == machine && p.Kind == kind && !p.Manual && !sameEngineName(p.Name, name) && installedEngineDir(kind) != "" {
+			return errEngineDirectoryTaken
+		}
+	}
+	return nil
+}
+
+func deployedEngineName(kind string, m RemoteMachine) string {
+	machine := m.Name
+	if machine == "" {
+		machine, _ = os.Hostname()
+	}
+	if machine == "" {
+		return kind
+	}
+	return kind + " · " + machine
+}
+
+func saveDeployedEngine(ctx context.Context, name, kind, model, served string, m RemoteMachine, previous, n *engineNode, manual bool) error {
 	profileType := "managed:"
 	if manual {
 		profileType = "detected:"
 	}
 	profile := storedEngineConnection{engineConnection: engineConnection{
 		ID: connectionID(profileType + m.ID + ":" + kind + ":" + model), Kind: kind,
-		Name: m.Name, Model: model, Machine: m.ID, Manual: manual,
+		Name: cmp.Or(strings.Join(strings.Fields(name), " "), deployedEngineName(kind, m)), Model: model, Machine: m.ID, Manual: manual,
 	}}
 	if served != model {
 		profile.ServedModel = served

@@ -125,11 +125,23 @@ KoboldCpp, mistral.rs, Lemonade and ik_llama.cpp. Engines sharing a port are
 identified by their API responses. The catalog highlights the Basalt Blackwell
 build on hosts that report compute capability 12.0 or 12.1.
 
-**Saved engines** remembers each direct server address and guided machine/model selection.
-The Engines page shows the current engine and the machine running inference.
-Saved connections are shown under their Loom server or paired node. Open
-**Install or link an engine** for setup and discovery, or **Settings and API**
-for runtime settings.
+The Engines page has three tabs:
+
+- **My engines** shows the engine serving conversations, with its model, GPU
+  and system memory, and the inference machine. Below it, every engine ready
+  to take over is listed under its machine: each llama.cpp build (the default
+  one, the ones found on the machine and the ones a preset runs), each engine
+  linked by its address and each engine Loom installed. **Use** switches to it.
+  **Add** installs from the library or links a running server.
+- **Library** lists the engines Loom can install, guide or link on the
+  inference machine, with a search and filters. Installation opens in a side
+  panel that asks for a name and a folder.
+- **API** holds the OpenAI-compatible address, keys and coding-client setup.
+
+An engine can be installed or linked several times. Each saved engine needs
+its own name and address, and Loom refuses a name or an address already in
+use. A second guided installation of the same engine on this machine needs
+another folder. Renaming keeps the engine's settings.
 Activating a saved link switches inference. Unlinking returns to the machine's
 native engine and keeps the saved profile. Removing the active profile unlinks
 it. Active direct links survive a restart. Loom-owned headless and Python servers run on temporary loopback ports for
@@ -139,9 +151,17 @@ the lifetime of the process. Their saved profiles can start them again.
 `active_engine`. `GET /api/engines/connections` returns the saved profiles
 and active selection. POST actions are `save` with `name`, `url`, `key`,
 `model` and `activate`, `activate` with `id` and an optional `model`,
-`unlink`, or `delete` with `id`. Credentials are encrypted in BoltDB.
+`rename` with `id` and `name`, `unlink`, or `delete` with `id`. `save` and
+`rename` answer `409` when the name or the address is already saved. Credentials are encrypted in BoltDB.
 Responses indicate whether a credential is set. The existing direct-link
 action on `/api/engine/node` also saves the link.
+
+The Models library lists every model of the inference machine in one place:
+presets and GGUF files with the llama.cpp build that runs them, then the
+models served by linked engines with their engine and machine. GGUF files stay
+listed while a linked engine serves. Loading one returns to llama.cpp, and
+**Use** on a linked engine's model switches to that engine. The conversation
+model picker groups models the same way.
 
 When Ollama is active, the library shows reported model sizes, quantization
 and loaded state. **Download model** and **Unload** call the selected saved

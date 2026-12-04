@@ -584,3 +584,11 @@ html.touch .access-screen{top:var(--app-top,0);height:var(--app-h,100dvh);bottom
 
 .act-btn.has-items .act-dot{top:0;right:-4px;display:grid;place-items:center;min-width:16px;width:auto;height:16px;padding:0 3px;background:var(--text);color:var(--panel);font:700 10px/1 var(--font);font-variant-numeric:tabular-nums}
 .act-btn.waiting.has-items .act-dot{background:var(--amber);color:#171717}
+/* Carte moteur de la barre latérale (mode Discussion). */
+.engine-card.side-engine{flex-direction:column;align-items:stretch;gap:6px;height:auto;padding:9px 10px}
+.side-engine-top{display:flex;align-items:center;gap:8px;min-width:0;font-size:12.5px;font-weight:500}
+.side-engine-top>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-engine-top em{font-style:normal;font-size:11px;color:var(--text-4)}
+.side-engine-meter{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:11px;color:var(--text-3)}
+.side-engine-meter em{font-style:normal;font-variant-numeric:tabular-nums}
+.side-engine-meter .gauge{height:3px}

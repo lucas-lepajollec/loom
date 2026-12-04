@@ -745,3 +745,26 @@ p.models-row-meta {
   .engine-deploy-action button { width: 100%; }
   .engine-deploy-job { flex-wrap: wrap; }
 }
+
+/* Page Moteurs : moteur en service, moteurs installés par machine, bibliothèque. */
+.engine-current { gap: 14px; }
+.engine-meters { display: flex; gap: 18px; flex: none; }
+.engine-meter { display: grid; gap: 5px; width: 150px; font-size: 12px; }
+.engine-meter > div:first-child { display: flex; justify-content: space-between; gap: 8px; color: var(--text-3); }
+.engine-meter .num { color: var(--text-2); }
+.engine-host-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.engine-host-head { min-height: 0; padding-block: 10px; }
+.engine-instance .models-row-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.engine-state { margin-left: 8px; font-size: 12px; font-weight: 500; }
+.engine-drawer { display: grid; gap: 16px; padding: 4px 0; }
+.engine-drawer .engine-deploy-form { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+.engine-drawer .models-card { border-radius: var(--r); }
+.engine-filter-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-top: -8px; }
+.engine-filter-row > small { font-size: 12px; }
+.engine-catalog-meta { display: flex; align-items: center; gap: 6px; }
+.engine-library-engine { color: var(--text-3); }
+@media (max-width: 760px) {
+  .engine-current { flex-wrap: wrap; }
+  .engine-meters { order: 3; width: 100%; }
+  .engine-meter { flex: 1; width: auto; }
+}

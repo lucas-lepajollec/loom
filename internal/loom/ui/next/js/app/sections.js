@@ -8,7 +8,11 @@ import { usePhone } from '../core/viewport.js';
 import { TabNav } from '../ui/tabnav.js';
 
 export const GROUPS = [
-  { id: 'engines', icon: 'server', mode: 'chat', get label() { return t('engines.title'); }, tabs: [['engines']] },
+  { id: 'engines', icon: 'server', mode: 'chat', get label() { return t('engines.title'); }, tabs: [
+    ['engines', () => t('engines.tabs.installed')],
+    ['engines/library', () => t('engines.tabs.library')],
+    ['engines/api', () => t('engines.tabs.api')],
+  ] },
   { id: 'local', icon: 'chip', mode: 'chat', get label() { return t('chat.picker.local'); }, tabs: [
     ['local', () => t('local.page.bibliotheque')],
     ['local/hub', () => t('local.page.hub')],
@@ -33,7 +37,7 @@ export function SectionTabs() {
   const tabs = group ? group.tabs.filter(([, label]) => label) : [];
   if (tabs.length < 2) return null;
   // Un onglet peut viser une sous-page (« local/hub ») : il l'emporte alors.
-  const exact = section + (sub ? '/' + sub : '');
+  const exact = section === 'engines' && sub === 'install' ? 'engines/library' : section + (sub ? '/' + sub : '');
   const phoneChips = phone && group.id === 'local';
   const here = tabs.some(([id]) => id === exact) ? exact : phoneChips && section === 'jarvis' ? 'voice' : section;
   return html`<${TabNav} id=${group.id} label=${group.label} phoneChips=${phoneChips}

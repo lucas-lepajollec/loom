@@ -164,7 +164,8 @@ func writeEngineSelectionLocked(n *engineNode, activate bool, profile *storedEng
 				i := slices.IndexFunc(saved, func(item storedEngineConnection) bool { return item.ID == profile.ID })
 				p := *profile
 				if i >= 0 {
-					if p.Name == "" {
+					// A name chosen by the person survives re-deployments and activations.
+					if saved[i].Name != "" {
 						p.Name = saved[i].Name
 					}
 					saved[i] = p
@@ -172,6 +173,7 @@ func writeEngineSelectionLocked(n *engineNode, activate bool, profile *storedEng
 					if p.Name == "" && n != nil {
 						p.Name = n.Hostname
 					}
+					p.Name = uniqueEngineName(saved, p.ID, p.Name)
 					saved = append(saved, p)
 				}
 			}
@@ -228,7 +230,90 @@ func findEngineConnection(id string) (storedEngineConnection, error) {
 	return storedEngineConnection{}, errEngineConnectionNotFound
 }
 
-var errEngineConnectionNotFound = errors.New("engine connection not found")
+var (
+	errEngineConnectionNotFound = errors.New("engine connection not found")
+	errEngineNameRequired       = errors.New("engine name required")
+	errEngineNameTaken          = errors.New("another engine already uses this name")
+	errEngineAddressTaken       = errors.New("this address is already linked")
+	errEngineDirectoryTaken     = errors.New("directory_taken")
+)
+
+func sameEngineName(a, b string) bool {
+	return strings.EqualFold(strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " "))
+}
+
+// Each saved engine keeps its own name and address so two instances of the
+// same engine (two llama.cpp builds, two Strata servers) stay distinguishable.
+func checkNewEngineConnectionLocked(id, name string) error {
+	saved, err := engineConnectionsLocked()
+	if err != nil {
+		return err
+	}
+	for _, p := range saved {
+		if p.ID == id {
+			return fmt.Errorf("%w (%s)", errEngineAddressTaken, p.Name)
+		}
+		if sameEngineName(p.Name, name) {
+			return errEngineNameTaken
+		}
+	}
+	return nil
+}
+
+// uniqueEngineName keeps a default name readable when it is already taken:
+// "Strata · lucas-TOUR", then "Strata · lucas-TOUR 2".
+func uniqueEngineName(saved []storedEngineConnection, id, name string) string {
+	taken := func(candidate string) bool {
+		return slices.ContainsFunc(saved, func(p storedEngineConnection) bool { return p.ID != id && sameEngineName(p.Name, candidate) })
+	}
+	if !taken(name) {
+		return name
+	}
+	for i := 2; ; i++ {
+		if candidate := fmt.Sprintf("%s %d", name, i); !taken(candidate) {
+			return candidate
+		}
+	}
+}
+
+func renameEngineConnection(id, name string) error {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return errEngineNameRequired
+	}
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	engineNodeMu.Lock()
+	defer engineNodeMu.Unlock()
+	saved, err := engineConnectionsLocked()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(saved, func(p storedEngineConnection) bool { return p.ID == id })
+	if i < 0 {
+		// A direct link kept from an older Loom is saved on its first rename.
+		n := currentEngineNodeLocked()
+		if n == nil || !n.Direct || n.Managed != "" || connectionID(n.V1) != id {
+			return errEngineConnectionNotFound
+		}
+		p, err := connectionFromNode(n, name)
+		if err != nil {
+			return err
+		}
+		saved = append(saved, p)
+		i = len(saved) - 1
+	}
+	if slices.ContainsFunc(saved, func(p storedEngineConnection) bool { return p.ID != id && sameEngineName(p.Name, name) }) {
+		return errEngineNameTaken
+	}
+	saved[i].Name = name
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return store.Update(dbPath(), bkState, func(b *bolt.Bucket) error { return b.Put([]byte(engineConnectionsState), data) })
+}
 
 func activeEngineConnection(n *engineNode, p engineConnection) bool {
 	if p.Machine != "" {
@@ -321,19 +406,45 @@ func handleEngineConnections(w http.ResponseWriter, r *http.Request) {
 			probeEngineAddress(w, ctx, req.URL, req.Key)
 			return
 		case "save":
+			name := strings.TrimSpace(req.Name)
+			if name == "" {
+				fail(400, errEngineNameRequired)
+				return
+			}
 			n, err := prepareDirectEngine(ctx, req.URL, req.Key, req.Model)
 			if err != nil {
 				fail(400, err)
 				return
 			}
-			p, err := connectionFromNode(n, strings.TrimSpace(req.Name))
+			p, err := connectionFromNode(n, name)
 			if err == nil {
 				engineNodeMu.Lock()
-				err = writeEngineSelectionLocked(n, req.Activate, &p, "")
+				err = checkNewEngineConnectionLocked(p.ID, name)
+				if err == nil {
+					err = writeEngineSelectionLocked(n, req.Activate, &p, "")
+				}
 				engineNodeMu.Unlock()
 			}
 			if err != nil {
-				fail(500, err)
+				code := http.StatusInternalServerError
+				if errors.Is(err, errEngineNameTaken) || errors.Is(err, errEngineAddressTaken) {
+					code = http.StatusConflict
+				}
+				fail(code, err)
+				return
+			}
+		case "rename":
+			if err := renameEngineConnection(req.ID, req.Name); err != nil {
+				code := http.StatusInternalServerError
+				switch {
+				case errors.Is(err, errEngineConnectionNotFound):
+					code = http.StatusNotFound
+				case errors.Is(err, errEngineNameTaken):
+					code = http.StatusConflict
+				case errors.Is(err, errEngineNameRequired):
+					code = http.StatusBadRequest
+				}
+				fail(code, err)
 				return
 			}
 		case "activate":

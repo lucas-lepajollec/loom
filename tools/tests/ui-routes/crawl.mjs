@@ -50,7 +50,7 @@ try {
   await fetch(base + 'api/prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ onboarded: '1', lang: process.env.CRAWL_LANG || 'en' }) });
   const ws = await (await fetch(base + 'api/workspace')).json();
   const runtimes = (ws.runtimes || []).map(r => r.id);
-  let routes = ['sessions', 'inbox', 'more', 'more/jarvis', 'chat', 'models', 'cloud', 'local', 'engines', 'engines/install/' + remote.id, 'engine', 'local/engine', 'settings/engine', 'workspaces', 'terminals', 'local/hub', 'voice', 'jarvis',
+  let routes = ['sessions', 'inbox', 'more', 'more/jarvis', 'chat', 'models', 'cloud', 'local', 'engines', 'engines/library', 'engines/api', 'engines/install/' + remote.id, 'engine', 'local/engine', 'settings/engine', 'workspaces', 'terminals', 'local/hub', 'voice', 'jarvis',
     'machines', 'machines/local', 'machines/' + remote.id, 'machines/workspaces', 'machines/terminals', 'machines/environment',
     'files', 'usage', 'quotas', 'market', 'agents', 'agents/overview', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections',
     'settings', 'settings/general', 'settings/internet', 'settings/startup', 'settings/notifications', 'settings/policy', 'settings/doctor', 'settings/security', 'settings/about'];
@@ -380,19 +380,20 @@ try {
         await page.locator('.engine-deploy').getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
       }
       if (scenario === 'phone-layout' && r === 'engines') {
-        const discover = page.locator('.engine-setup');
-        if (await discover.getAttribute('open') !== null) throw new Error('Engine setup is open by default');
-        await discover.getByText(dictionary['engines.setup'], { exact: true }).click();
-        const setup = page.locator('.engine-deploy');
-        await setup.getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-1.5b-instruct-q4_k_m.gguf')).waitFor();
-        await setup.getByRole('button', { name: dictionary['engines.deploy.machine'], exact: true }).click();
-        await page.getByRole('option', { name: new RegExp(remote.name) }).click();
-        await setup.getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
-        const catalog = page.locator('.engine-catalog');
+        const installed = page.locator('.engine-host');
+        await installed.first().getByText('Ollama on a machine with a long name', { exact: true }).waitFor();
+        await page.getByRole('button', { name: dictionary['engines.add'], exact: true }).click();
+        await page.getByRole('menuitem', { name: dictionary['engines.add_link'], exact: true }).click();
+        await page.locator('.eng-link input').first().waitFor();
+        await inspect(page, errors, label + ' engine link');
+        await page.getByRole('button', { name: dictionary['settings.page.annuler'], exact: true }).click();
+      }
+      if (scenario === 'phone-layout' && r === 'engines/library') {
+        const catalog = page.locator('.engine-catalog-card');
         await catalog.locator('.engine-catalog-row').nth(8).waitFor();
-        await catalog.getByRole('button', { name: dictionary['engines.filter.installed'], exact: true }).click();
+        await page.getByRole('tab', { name: dictionary['engines.filter.installed'], exact: true }).click();
         if (await catalog.locator('.engine-catalog-row').count() !== 2) throw new Error('Catalog filter did not select installed engines');
-        await catalog.getByRole('button', { name: dictionary['engines.filter.all'], exact: true }).click();
+        await page.getByRole('tab', { name: dictionary['engines.filter.all'], exact: true }).click();
         const ollama = catalog.locator('.engine-catalog-row').filter({ has: page.getByText('Ollama', { exact: true }) });
         await ollama.getByRole('button', { name: dictionary['settings.page.lier'], exact: true }).click();
         const address = page.locator('.eng-link input').first();
@@ -402,7 +403,7 @@ try {
         await page.getByRole('button', { name: dictionary['settings.page.annuler'], exact: true }).click();
 
         const basalt = catalog.locator('.engine-catalog-row').filter({ has: page.getByText('Basalt', { exact: true }) });
-        await basalt.getByText(dictionary['engines.hardware.blackwell'], { exact: true }).waitFor();
+        await basalt.getByText(dictionary['engines.hardware.blackwell'], { exact: false }).waitFor();
         await basalt.getByRole('button', { name: dictionary['engines.install_guide'], exact: true }).click();
         const basaltDrawer = page.getByRole('dialog', { name: 'Basalt', exact: true });
         const basaltGuide = basaltDrawer.getByRole('link', { name: dictionary['engines.install_guide'], exact: true });
@@ -417,7 +418,16 @@ try {
         if (await address.inputValue() !== 'http://127.0.0.1:52415') throw new Error('Detected exo address was not prefilled');
         await page.getByRole('button', { name: dictionary['settings.page.annuler'], exact: true }).click();
 
-        await page.locator('summary').getByText(dictionary['engines.settings'], { exact: true }).click();
+        const llama = catalog.locator('.engine-catalog-row').filter({ has: page.getByText('llama.cpp', { exact: true }) });
+        await llama.getByRole('button', { name: dictionary['engines.install_again'], exact: true }).click();
+        const setup = page.locator('.engine-deploy');
+        await setup.getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-1.5b-instruct-q4_k_m.gguf')).waitFor();
+        await setup.getByRole('button', { name: dictionary['engines.deploy.machine'], exact: true }).click();
+        await page.getByRole('option', { name: new RegExp(remote.name) }).click();
+        await setup.getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
+        await inspect(page, errors, label + ' engine setup');
+      }
+      if (scenario === 'phone-layout' && r === 'engines/api') {
         const wiring = page.locator('.engine-harness');
         await wiring.locator('summary').click();
         await wiring.getByRole('button', { name: 'Codex', exact: true }).click();

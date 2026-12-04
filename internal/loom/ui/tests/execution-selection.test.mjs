@@ -100,7 +100,8 @@ test('picker keeps an execution label next to the same model on local and harnes
   const env = { html, chatShape, validShape, eventShape, t: french, getLang: () => 'fr', executionKey, runtimeKind: id => id === 'pi' ? 'retired' : 'local',
     app: { get: () => appState }, chat: { get: () => state }, Icon: 'Icon', cls: (...v) => v.filter(Boolean).join(' '),
     baseName: p => String(p || '').split('/').pop(), useStore: (store, select) => select(store.get()), useState: v => [hook++ === 0 ? {} : hook === 2 ? 'local' : v, () => {}], useMemo: f => f(),
-    DropdownButton: 'DropdownButton', Popover: 'Popover', Seg: 'Seg', fmtBytes: () => '1 GB' };
+    DropdownButton: 'DropdownButton', Popover: 'Popover', Seg: 'Seg', fmtBytes: () => '1 GB',
+    linkedEngineActive: () => false, kindLabel: kind => kind, loadLinks: async () => ({ links: [] }), backToLlama: async () => true, useLink: async () => true };
   const source = fs.readFileSync(new URL('../next/js/features/chat/picker.js', import.meta.url), 'utf8');
   vm.runInNewContext(source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nglobalThis.picker = Picker;', env);
   const render = () => { hook = 0; return env.picker(); };
@@ -119,7 +120,8 @@ test('closed Picker does not traverse large model or workspace catalogs', () => 
   const state = { status: null, workspace: { models: untouched }, models: untouched, presets: untouched, unavailable: {} };
   const env = { html: () => null, t: french, getLang: () => 'fr', executionKey, runtimeKind: () => 'local',
     app: { get: () => state }, chat: { get: () => ({ mode: 'native' }) }, Icon: 'Icon', cls: () => '', baseName: String,
-    useStore: (store, select) => select(store.get()), useState: value => [value, () => {}], useMemo: f => f(), DropdownButton: 'DropdownButton' };
+    useStore: (store, select) => select(store.get()), useState: value => [value, () => {}], useMemo: f => f(), DropdownButton: 'DropdownButton',
+    linkedEngineActive: () => false, kindLabel: kind => kind };
   const source = fs.readFileSync(process.env.LOOM_PICKER_BASELINE || new URL('../next/js/features/chat/picker.js', import.meta.url), 'utf8');
   vm.runInNewContext(source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nglobalThis.picker = Picker;', env);
   assert.doesNotThrow(() => env.picker());

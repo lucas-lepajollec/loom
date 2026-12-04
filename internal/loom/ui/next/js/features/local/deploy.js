@@ -40,6 +40,7 @@ export function EngineDeployment({ initialMachine, children }) {
   const [kind, setKind] = useState('');
   const [job, setJob] = useState(null);
   const [directories, setDirectories] = useState({});
+  const [names, setNames] = useState({});
   const [variants, setVariants] = useState({});
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
@@ -90,6 +91,8 @@ export function EngineDeployment({ initialMachine, children }) {
   const selection = machine + '/' + kind;
   const defaultDirectory = option?.directory || target?.install_root || '';
   const directory = directories[selection] ?? defaultDirectory;
+  const machineName = machine === 'local' ? t('api.this_machine') : machines.find(m => m.id === machine)?.name || machine;
+  const name = names[selection] ?? (option ? option.name + ' · ' + machineName : '');
   const setDirectory = value => setDirectories(previous => ({ ...previous, [selection]: value }));
   const model = option?.models?.includes(variants[selection]) ? variants[selection] : option?.model;
   const installFolder = option?.model && (target.install_root || target.mode === 'ssh');
@@ -103,7 +106,7 @@ export function EngineDeployment({ initialMachine, children }) {
       if (result.job.running) watchedJob.current = result.job.id;
       setJob(result.job);
     }
-    if (!result.ok) toast(result.error === 'directory' ? copy('error.directory') : result.error || copy('request_error'), 'err');
+    if (!result.ok) toast(['directory', 'directory_taken'].includes(result.error) ? copy('error.' + result.error) : /name/.test(result.error || '') ? t('engines.name_taken') : result.error || copy('request_error'), 'err');
     setPending(false);
   };
   const chooseEngine = value => {
@@ -115,10 +118,10 @@ export function EngineDeployment({ initialMachine, children }) {
     document.getElementById('engine-deploy-title')?.scrollIntoView({ block: 'nearest' });
   };
   const start = async e => {
-    e.preventDefault();
+    e?.preventDefault();
     if (!option?.model || job?.running || pending) return;
     if (target.mode === 'ssh' && !await confirm(copy('ssh_title'), copy('ssh_confirm'), { ok: copy('start') })) return;
-    await run({ action: 'start', machine, kind, model, ...(directory && directory !== defaultDirectory ? { directory } : {}) });
+    await run({ action: 'start', machine, kind, model, name: name.trim(), ...(directory && directory !== defaultDirectory ? { directory } : {}) });
   };
   const link = async () => {
     if (target.mode === 'ssh' && !await confirm(copy('ssh_title'), copy('ssh_link_confirm'), { ok: copy('link_detected') })) return;
@@ -143,21 +146,20 @@ export function EngineDeployment({ initialMachine, children }) {
   const busy = pending || job?.running;
   const memory = target?.host?.vram_mib || target?.host?.ram_mib;
   const scan = () => retry(value => value + 1);
-  const setup = html`<section class="models-group" aria-labelledby="engine-deploy-title">
+  const setup = html`<section class="models-group" aria-label=${copy('title')}>
     <div class="models-card engine-deploy">
       <form class="models-row engine-deploy-form" onSubmit=${start}>
-        <div class="models-row-main">
-          <h2 id="engine-deploy-title">${copy('title')}</h2>
-          ${target && html`<small>${[target.host.os, target.host.arch, ...(target.host.accelerators || []), memory ? fmtBytes(memory * 1048576) : ''].filter(Boolean).join(' · ')}</small>`}
-        </div>
+        ${target && html`<small id="engine-deploy-title" class="models-row-main">${[target.host.os, target.host.arch, ...(target.host.accelerators || []), memory ? fmtBytes(memory * 1048576) : ''].filter(Boolean).join(' · ')}</small>`}
         <label class="field"><span>${copy('machine')}</span>
           <${ListPick} label=${copy('machine')} value=${machine} options=${list} onChange=${setMachine} disabled=${busy} /></label>
         <label class="field"><span>${copy('engine')}</span>
           <${ListPick} label=${copy('engine')} value=${kind} options=${(target?.options || []).map(o => ({ value: o.kind, label: o.name, sub: o.reason ? copy('guide_label') : '' }))} onChange=${chooseEngine} disabled=${busy || !target?.options.length} /></label>
-        ${!option?.reason && html`<div class="engine-deploy-action">
-          <button type="submit" class="btn primary" disabled=${busy || !option?.model}><${Icon} n="play" />${copy(option?.installed ? 'start_installed' : 'start')}</button>
-        </div>`}
       </form>
+      ${option?.model && html`<div class="models-row engine-deploy-folder">
+        <label class="field models-row-main"><span>${t('engines.connection.name')}</span>
+          <input class="input" value=${name} disabled=${busy} onInput=${e => setNames(previous => ({ ...previous, [selection]: e.target.value }))} />
+          <small>${t('engines.name_hint')}</small></label>
+      </div>`}
       ${installFolder && html`<div class="models-row engine-deploy-folder">
         <label class="field models-row-main"><span>${copy('directory')}</span>
           <input class="input mono" value=${directory} disabled=${busy} placeholder=${copy('directory_default')} onInput=${e => setDirectory(e.target.value)} /></label>
@@ -172,6 +174,9 @@ export function EngineDeployment({ initialMachine, children }) {
         ${option.cpu_fallback && html`<small class="models-warning">${copy('prism_cpu')}</small>`}
         ${kind === 'ollama' && html`<small>${copy('ollama_portable')}</small>`}
         ${target.mode === 'ssh' && html`<small>${copy('ssh_summary')}</small>`}</div></div>`}
+      ${option && !option.reason && html`<div class="models-row engine-deploy-action">
+        <button type="button" class="btn primary" disabled=${busy || !option?.model || !name.trim()} onClick=${start}><${Icon} n="play" />${copy(option?.installed ? 'start_installed' : 'start')}</button>
+      </div>`}
       ${option?.reason && html`<${DeploymentGuide} option=${option} target=${target} busy=${busy} scan=${scan} link=${link} />`}
       ${!target && !error && html`<div class="models-row" role="status"><span class="spinner"></span>${copy('checking')}</div>`}
       ${target && !option && html`<div class="models-row" role="status">${copy(target.mode === 'ssh' && target.host.os !== 'linux' ? 'ssh_linux' : 'no_engine')}</div>`}
@@ -189,5 +194,5 @@ export function EngineDeployment({ initialMachine, children }) {
       </div>`}
     </div>
   </section>`;
-  return children({ setup, busy, target, selectEngine, activate: id => run({ action: 'start', connection_id: id }) });
+  return children({ setup, busy, target, selectEngine, job, activate: id => run({ action: 'start', connection_id: id }) });
 }

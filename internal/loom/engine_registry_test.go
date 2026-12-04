@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -132,5 +133,41 @@ func TestEngineRegistryMigratesLegacyLinkAndKeepsConcurrentSaves(t *testing.T) {
 	registryRequest(t, map[string]any{"action": "unlink"}, 200)
 	if currentEngineNode() != nil || len(registryRequest(t, nil, 200)) != 5 {
 		t.Fatal("unlink removed saved profiles")
+	}
+}
+
+func TestEngineRegistryKeepsNamesAndAddressesDistinct(t *testing.T) {
+	testHome(t)
+	a, _ := fakeInference(t, "llama")
+	b, _ := fakeInference(t, "llama")
+	registryRequest(t, map[string]any{"action": "save", "url": a.URL}, 400)
+	registryRequest(t, map[string]any{"action": "save", "name": "llama.cpp build", "url": a.URL}, 200)
+	registryRequest(t, map[string]any{"action": "save", "name": "Other", "url": a.URL}, 409)
+	registryRequest(t, map[string]any{"action": "save", "name": "  LLAMA.CPP   build ", "url": b.URL}, 409)
+	profiles := registryRequest(t, map[string]any{"action": "save", "name": "llama.cpp b12977", "url": b.URL}, 200)
+	if len(profiles) != 2 {
+		t.Fatalf("two instances of one engine = %+v", profiles)
+	}
+	registryRequest(t, map[string]any{"action": "rename", "id": connectionID(b.URL), "name": "LLAMA.CPP BUILD"}, 409)
+	registryRequest(t, map[string]any{"action": "rename", "id": connectionID(b.URL), "name": "   "}, 400)
+	registryRequest(t, map[string]any{"action": "rename", "id": "missing", "name": "x"}, 404)
+	profiles = registryRequest(t, map[string]any{"action": "rename", "id": connectionID(b.URL), "name": " Prebuilt   b12977 "}, 200)
+	if !slices.ContainsFunc(profiles, func(p engineConnection) bool { return p.ID == connectionID(b.URL) && p.Name == "Prebuilt b12977" }) {
+		t.Fatalf("rename = %+v", profiles)
+	}
+	// Activating a renamed engine keeps the chosen name.
+	profiles = registryRequest(t, map[string]any{"action": "activate", "id": connectionID(b.URL)}, 200)
+	if profiles[0].ID != connectionID(b.URL) || profiles[0].Name != "Prebuilt b12977" {
+		t.Fatalf("activation renamed the engine: %+v", profiles)
+	}
+}
+
+func TestDeployedEngineNamesStayUnique(t *testing.T) {
+	saved := []storedEngineConnection{{engineConnection: engineConnection{ID: "a", Name: "vllm · tower"}}, {engineConnection: engineConnection{ID: "b", Name: "vllm · tower 2"}}}
+	if got := uniqueEngineName(saved, "c", "VLLM · tower"); got != "VLLM · tower 3" {
+		t.Fatalf("unique name = %q", got)
+	}
+	if got := uniqueEngineName(saved, "a", "vllm · tower"); got != "vllm · tower" {
+		t.Fatalf("own name = %q", got)
 	}
 }

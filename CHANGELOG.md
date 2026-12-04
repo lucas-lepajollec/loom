@@ -2,9 +2,19 @@
 
 ## [Unreleased]
 
-- **Engines** shows the machine running inference and groups saved connections
-  by their Loom server or paired node. Installation and API settings open on
-  demand.
+- **Engines** is split into three tabs. **My engines** shows the engine
+  serving conversations with its memory use, then every engine ready to take
+  over, grouped by machine, with **Use** to switch. **Library** lists the
+  engines to install or link. **API** holds the OpenAI-compatible settings.
+  An engine can be added several times: each one needs its own name and
+  address (or install folder), and saved engines can be renamed.
+- **Models** lists every model in one place with the engine that runs it:
+  presets and GGUF files with their llama.cpp build, and the models of linked
+  engines such as Strata or Basalt. GGUF files stay listed while a linked
+  engine serves. The conversation model picker is grouped by engine, and
+  choosing a model of another engine switches to it.
+- **Sidebar.** In Discussions, the engine card with GPU and system memory is
+  back above the account.
 - **Agents run on Loom's own engine.** Claude Code, Codex, Antigravity and the
   other CLIs start in tmux on Loom's machine, without a Codeman server. The
   Agents interface is unchanged. Sessions keep running when Loom restarts.

@@ -17,6 +17,6 @@ function render(file, name, states, overrides = {}) {
 
 test('local model metrics retain their labels when the desktop table header is hidden', () => {
   const nodes = render('local/page.js', 'Library', [], { useStore: (_s, select) => select({ models: [{ name: 'synthetic-Q4_K_M.gguf', path: '/synthetic/model.gguf', dir: '/synthetic', size: 1024 }], presets: [], status: null }),
-    app: { get: () => ({}) }, baseName: s => s, fmtBytes: n => n + ' B', vendorOf: () => 'synthetic', inspectTrigger: () => ({}) });
+    app: { get: () => ({}) }, baseName: s => s, fmtBytes: n => n + ' B', vendorOf: () => 'synthetic', inspectTrigger: () => ({}), linkedEngineActive: () => false });
   for (const label of ['local.page.quant', 'local.page.fichier', 'local.page.memoire_estimee']) assert.ok(nodes.some(n => n.props['data-label'] === label), label + ' needs a metric label');
 });
