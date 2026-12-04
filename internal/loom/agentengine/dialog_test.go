@@ -1,6 +1,9 @@
 package agentengine
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Frames copied from the real CLIs (Antigravity 1.5.22, Codex 0.172.0).
 const agyRunFrame = `● Ran 2 commands (ls -la ×2) (ctrl+o to expand)
@@ -114,6 +117,35 @@ func TestClaudePicker(t *testing.T) {
 	for _, re := range p.Dialogs {
 		if re.MatchString(answer) {
 			t.Fatal("answer list taken for a dialog")
+		}
+	}
+}
+
+// Words of a dialog printed by a tool above the composer are history: only
+// a dialog that replaced the composer waits for an answer.
+func TestDialogWordsInHistory(t *testing.T) {
+	rule := strings.Repeat("─", 60)
+	cases := []struct {
+		cli, frame string
+		want       bool
+	}{
+		{"claude", "● Bash(grep profiles.go)\n  ⎿  Dialogs: Do you want to (?:proceed|allow)?\n     Trust this folder\n\n" + rule + "\n❯ \n" + rule + "\n  ⏵⏵ bypass permissions on", false},
+		{"claude", " Bash command\n   ls -la\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No (esc)\n", true},
+		{"antigravity", "  Output: Run this command? matched in a file\n\n" + rule + "\n>\n" + rule + "\n? for shortcuts      auto · Gemini", false},
+		{"antigravity", agyRunFrame, true},
+		{"codex", "• Ran grep\n  └ Would you like to run the following command?\n\n› Ask Codex to do anything\n  ? for shortcuts", false},
+		{"codex", codexExecFrame, true},
+	}
+	for i, c := range cases {
+		p := profileFor(c.cli)
+		got := false
+		for _, re := range p.Dialogs {
+			if loc := re.FindStringIndex(c.frame); loc != nil && !composerBelow(p, c.frame[loc[1]:]) {
+				got = true
+			}
+		}
+		if got != c.want {
+			t.Fatalf("case %d (%s): dialog=%v, want %v", i, c.cli, got, c.want)
 		}
 	}
 }

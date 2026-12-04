@@ -58,6 +58,21 @@ func (e *Engine) BackgroundTasks(id string) ([]BackgroundTask, error) {
 		return readTranscriptSnapshot(s.TranscriptPath, "blocks", newCodexParser, func(p transcriptParser) []BackgroundTask {
 			return p.(*codexParser).background.tasks(started)
 		})
+	case "antigravity":
+		if s.TranscriptPath == "" {
+			e.trackAntigravity(rs)
+			s = rs.snapshot()
+		}
+		blocks, _, err := readAntigravity(s.TranscriptPath)
+		if err != nil {
+			return empty, nil
+		}
+		for _, b := range blocks {
+			if t := b.Tool; t != nil && t.Name == "invoke_subagent" && t.Status == "running" {
+				empty = append(empty, BackgroundTask{ID: t.ID, Description: t.Summary, StartedAt: t.StartMs, Kind: "agent"})
+			}
+		}
+		return empty, nil
 	case "opencode":
 		if s.TranscriptPath == "" || s.ResumeSessionID == "" {
 			e.trackOpenCode(rs)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -20,7 +21,10 @@ import (
 //	14  user input        field 19 → 2: text
 //	15  planner response  field 20 → 1: answer text, 3: thinking,
 //	                      7 (repeated): tool call {1: id, 2: name, 3: JSON args}
-//	132, 101              a tool's execution: field 5 → 4 is the call, 5 → 3 its status
+//	132, 101              a tool's execution: field 5 → 4 is the call, 5 → 3 its status;
+//	                      invoke_subagent's 140 → 2 → 1 names the child conversation
+//	101                   also a message from a subagent: 114 → 3 "agent_message",
+//	                      114 → 4 → 3 the sender's conversation id
 //	17  error             field 24 → 1: message shown to the user
 //	23  usage metrics     ignored
 //
@@ -249,6 +253,7 @@ func decodeAntigravity(path string) ([]Block, map[int]int, error) {
 	unknown := map[int]int{}
 	turn := 0
 	calls := map[string]int{}
+	subagents := map[string]int{} // child conversation id → its call
 	for _, s := range steps {
 		fs, ok := pbParse(s.payload)
 		if !ok {
@@ -295,7 +300,7 @@ func decodeAntigravity(path string) ([]Block, map[int]int, error) {
 			if text := strings.TrimSpace(pbString(fs, 20, 1)); text != "" {
 				out = append(out, Block{Kind: "response", Label: "Response", Role: "assistant", Text: text, Timestamp: ts, Turn: turn})
 			}
-		case 132, 101:
+		case 132:
 			call := pbGet(fs, 5, 4)
 			if len(call) == 0 {
 				continue
@@ -304,8 +309,31 @@ func decodeAntigravity(path string) ([]Block, map[int]int, error) {
 			if !ok {
 				continue
 			}
-			if i, ok := calls[pbString(sub, 1)]; ok && out[i].Tool != nil {
-				out[i].Tool.Status = "done"
+			i, ok := calls[pbString(sub, 1)]
+			if !ok || out[i].Tool == nil {
+				continue
+			}
+			// A subagent runs on after its call returns: it stays running
+			// until it messages back.
+			if child := agySubagentID(fs); child != "" && out[i].Tool.Name == "invoke_subagent" {
+				subagents[child] = i
+				continue
+			}
+			out[i].Tool.Status = "done"
+		case 101:
+			if call := pbGet(fs, 5, 4); len(call) > 0 {
+				if sub, ok := pbParse(call[0].bytes); ok {
+					if i, ok := calls[pbString(sub, 1)]; ok && out[i].Tool != nil {
+						out[i].Tool.Status = "done"
+					}
+				}
+			}
+			// A message from a subagent this conversation started.
+			if from := agyMessageSender(fs); from != "" {
+				if i, ok := subagents[from]; ok {
+					out[i].Tool.Status = "done"
+					delete(subagents, from)
+				}
 			}
 		case 17:
 			msg := strings.TrimSpace(pbString(fs, 24, 1))
@@ -333,6 +361,42 @@ func decodeAntigravity(path string) ([]Block, map[int]int, error) {
 		out = []Block{}
 	}
 	return out, unknown, nil
+}
+
+var agyChildRe = regexp.MustCompile(`"conversationId":\s*"([0-9a-f-]{36})"`)
+
+// agySubagentID is the conversation id of the subagent an invoke_subagent
+// step created ("Created the following subagent: {conversationId…}").
+func agySubagentID(fs []pb) string {
+	if m := agyChildRe.FindStringSubmatch(pbString(fs, 140, 2, 1)); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// agyMessageSender is the conversation that sent a message step.
+func agyMessageSender(fs []pb) string {
+	if pbString(fs, 114, 3) != "agent_message" {
+		return ""
+	}
+	return pbString(fs, 114, 4, 3)
+}
+
+// agyWaiting reports whether a conversation's last turn still waits on a
+// subagent: the CLI is back at its prompt but the turn is not over.
+func agyWaiting(path string) bool {
+	blocks, _, err := readAntigravity(path)
+	if err != nil || len(blocks) == 0 {
+		return false
+	}
+	last := blocks[len(blocks)-1].Turn
+	for i := len(blocks) - 1; i >= 0 && blocks[i].Turn == last; i-- {
+		t := blocks[i].Tool
+		if t != nil && t.Name == "invoke_subagent" && t.Status == "running" && time.Since(time.UnixMilli(t.StartMs)) < 2*time.Hour {
+			return true
+		}
+	}
+	return false
 }
 
 func agyToolName(name string) string {

@@ -179,6 +179,31 @@ func head(text string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+var (
+	ruleLine     = regexp.MustCompile(`^\s*[─━]{10,}`)
+	cursorOption = regexp.MustCompile(`^\s*[>❯›]\s*\d+\.`)
+)
+
+// composerBelow reports whether the CLI's input row is drawn in text, the
+// screen below a dialog's words. A dialog replaces the composer while it
+// waits; an option row under a cursor ("❯ 1. Yes") is not one. CLIs that
+// box their composer draw a rule right above it; Codex draws none.
+func composerBelow(p *Profile, text string) bool {
+	if p.PromptMarker == nil {
+		return false
+	}
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if !p.PromptMarker.MatchString(l+" ") || cursorOption.MatchString(l) {
+			continue
+		}
+		if p.ID == "codex" || (i > 0 && ruleLine.MatchString(lines[i-1])) {
+			return true
+		}
+	}
+	return false
+}
+
 func bottom(text string, n int) string {
 	lines := strings.Split(strings.TrimRight(text, "\n "), "\n")
 	if len(lines) > n {
@@ -193,6 +218,13 @@ func (rs *runtimeSession) detectWork(p *Profile, text string) {
 	}
 	tail := bottom(text, 14)
 	isWorking := p.WorkingLine.MatchString(tail)
+	if !isWorking && p.ID == "antigravity" {
+		// Back at its prompt while its subagents run: the turn goes on.
+		rs.mu.Lock()
+		path := rs.s.TranscriptPath
+		rs.mu.Unlock()
+		isWorking = path != "" && agyWaiting(path)
+	}
 	now := time.Now()
 	rs.mu.Lock()
 	was := rs.working
@@ -255,7 +287,10 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 	tail := bottom(text, 40)
 	found := ""
 	for _, re := range p.Dialogs {
-		if loc := re.FindStringIndex(tail); loc != nil {
+		// The words of a dialog can also sit in the history above the
+		// composer (a command's output, a quoted file): only a dialog with
+		// no composer below it waits for an answer.
+		if loc := re.FindStringIndex(tail); loc != nil && !composerBelow(p, tail[loc[1]:]) {
 			found = tail
 			break
 		}
