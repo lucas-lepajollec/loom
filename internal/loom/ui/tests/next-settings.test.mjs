@@ -13,6 +13,7 @@ import { Config } from '../next/js/features/inspector/config.js';
 const settings = fs.readFileSync(new URL('../next/js/features/settings/kit.js', import.meta.url), 'utf8')
   + fs.readFileSync(new URL('../next/js/features/settings/page.js', import.meta.url), 'utf8');
 const local = fs.readFileSync(new URL('../next/js/features/local/page.js', import.meta.url), 'utf8');
+const engines = fs.readFileSync(new URL('../next/js/features/local/engines.js', import.meta.url), 'utf8');
 const vnode = (type, props, ...children) => ({ type, props: { ...props, children } });
 const html = htm.bind(vnode);
 const flatten = tree => Array.isArray(tree) ? tree.flatMap(flatten) : tree && typeof tree === 'object'
@@ -408,9 +409,32 @@ test('node updates target only the node and warn about stopping engines', async 
 test('node server view uses its protected endpoint without an ineffective network toggle', async () => {
   const h = harness(local, 'EngineRuntime', { KIND_LABEL: {}, setInterval: () => 1, clearInterval: () => {}, engineState: () => ({ tone: 'muted' }) });
   h.data['/api/server'] = { node_managed: true, key_required: true, url: 'http://fixture:2511/v1', slots: { items: [] }, stats: {} };
-  const tree = await h.ready();
+  const tree = await h.ready({ access: server => server?.url });
   assert.equal(nodes(tree, 'Switch').length, 0);
   assert.match(textOf(tree), /2511\/v1/);
+});
+
+test('engine selection names the inference host and activates saved profiles in their own registry', async () => {
+  const active = { kind: 'strata', name: 'Strata 98K', id: 'strata-one', active: true };
+  const linked = { kind: 'basalt', name: 'Basalt 98K', id: 'basalt-one', url: 'http://127.0.0.1:18080' };
+  const main = { kind: 'ollama', name: 'Ollama on the server', id: 'ollama-one', url: 'http://127.0.0.1:11434' };
+  const h = harness(engines, 'EngineCatalog', {
+    KIND_LABEL: {}, OverflowMenu: 'OverflowMenu', refreshEngineNode: async () => {}, refreshWorkspace: async () => {},
+  });
+  h.data['/api/engines/catalog'] = { connections: [active, linked], engines: [], active_engine: { kind: 'strata' } };
+  h.data['/api/engines/connections?scope=main'] = { connections: [main] };
+  const tree = await h.ready({ node: { hostname: 'GPU tower', url: 'http://tower:2510' } });
+  const groups = nodes(tree, 'section');
+  const paired = groups.find(g => g.props['aria-label'] === 'GPU tower');
+  const localGroup = groups.find(g => g.props['aria-label'] === 'Serveur Loom');
+  assert.match(textOf(paired), /Strata 98K.*Utilisé par Loom/s);
+  assert.doesNotMatch(textOf(paired), /127\.0\.0\.1/);
+  await button(paired, 'Utiliser').props.onClick();
+  await button(localGroup, 'Utiliser').props.onClick();
+  assert.deepEqual(h.posts.map(([path, body]) => [path, body.action, body.id]), [
+    ['/api/engines/connections', 'activate', 'basalt-one'],
+    ['/api/engines/connections?scope=main', 'activate', 'ollama-one'],
+  ]);
 });
 
 

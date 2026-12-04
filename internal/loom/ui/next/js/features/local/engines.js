@@ -3,7 +3,7 @@ import { t } from '../../core/i18n.js';
 import { get, post } from '../../core/api.js';
 import { refreshEngineNode, refreshLibrary, refreshStatus, refreshWorkspace } from '../../core/state.js';
 import { visibleRefresh } from '../../core/poll.js';
-import { Empty } from '../../ui/controls.js';
+import { Empty, OverflowMenu } from '../../ui/controls.js';
 import { Drawer } from '../../ui/drawer.js';
 import { confirm, toast } from '../../ui/dialog.js';
 import { Icon } from '../../ui/icons.js';
@@ -71,7 +71,8 @@ function CatalogManager({ item, onChanged, local }) {
   </div>`;
 }
 
-export function EngineCatalog({ source, remote, deployBusy, activateManaged, deployTarget, selectEngine }) {
+export function EngineCatalog({ node, setup, setupOpen, deployBusy, activateManaged, deployTarget, selectEngine }) {
+  const remote = !!node && !node.direct;
   const [catalog, setCatalog] = useState(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -104,7 +105,7 @@ export function EngineCatalog({ source, remote, deployBusy, activateManaged, dep
     }
     reload();
     return () => { request.current++; };
-  }, [source, remote, jobs, deployBusy]);
+  }, [node?.url, remote, jobs, deployBusy]);
 
   const select = async (action, id, scope) => {
     setBusy(true);
@@ -148,20 +149,49 @@ export function EngineCatalog({ source, remote, deployBusy, activateManaged, dep
   const openLink = item => setDrawer({ item, link: true });
   const current = drawer && (catalog?.engines.find(e => e.id === drawer.item.id) || drawer.item);
   const active = catalog?.active_engine;
-  return html`<section class="models-group engine-catalog">
-    <div class="models-section-head"><h2>${t('engines.catalog_title')}</h2></div>
-    ${catalog?.connections.length > 0 && html`<section class="models-card engine-connections" aria-label=${t('engines.connections')}>
-      <div class="models-row"><h3>${t('engines.connections')}</h3></div>
-      ${catalog.connections.map(p => html`<div class="models-row" key=${p.scope + ':' + p.id}>
-        <div class="models-row-main"><b>${p.machine === 'local' ? t('api.this_machine') : p.name || labelFor(p.kind)}</b><small>${[labelFor(p.kind), p.scope === 'node' ? t('api.remote') : '', p.machine ? '' : p.url, p.model].filter(Boolean).join(' · ')}</small></div>
-        <div class="models-actions"><button class="btn sm" disabled=${busy || deployBusy || p.active && p.machine === 'local' && p.kind === 'llama.cpp'}
-          onClick=${() => p.machine && !p.active ? activateManaged(p.id) : select(p.active ? 'unlink' : 'activate', p.id, p.scope)}>
-          ${p.active ? t(p.machine === 'local' && p.kind === 'llama.cpp' ? 'engines.status.active' : 'engines.unlink') : t('engines.activate')}</button>
-          <button class="btn sm" disabled=${busy || deployBusy} onClick=${async () => {
-            if (await confirm(t('engines.connection.delete'), p.name, { ok: t('settings.page.retirer'), danger: true })) select('delete', p.id, p.scope);
-          }}>${t('settings.page.retirer')}</button></div>
-      </div>`)}
+  const mainHost = t('engines.loom_host');
+  const host = remote && node.hostname || mainHost;
+  const groups = [
+    { scope: 'node', host },
+    { scope: 'main', host: mainHost },
+  ].map(group => ({ ...group, entries: catalog?.connections.filter(p => p.scope === group.scope) || [] }));
+  const remove = async p => {
+    if (await confirm(t('engines.connection.delete'), p.name, { ok: t('settings.page.retirer'), danger: true })) {
+      await select('delete', p.id, p.scope);
+    }
+  };
+  return html`
+    ${groups.some(g => g.entries.length) && html`<section class="models-group engine-connections" aria-labelledby="engine-connections-title">
+      <div class="models-section-head"><h2 id="engine-connections-title">${t('engines.connections')}</h2></div>
+      ${groups.filter(g => g.entries.length).map(g => html`<section class="models-card" key=${g.scope} aria-label=${g.host}>
+        <div class="models-row engine-connection-host"><h3>${g.host}</h3></div>
+        ${g.entries.map(p => {
+          const name = p.name || labelFor(p.kind);
+          const canUnlink = p.active && !(p.machine === 'local' && p.kind === 'llama.cpp');
+          const actions = [
+            ...(canUnlink ? [{ label: t('engines.unlink'), run: () => select('unlink', p.id, p.scope) }] : []),
+            { label: t('settings.page.retirer'), icon: 'trash', danger: true, run: () => remove(p) },
+          ];
+          return html`<div class="models-row" key=${p.id}>
+            <div class="models-row-main"><b>${name}</b>
+              <small>${[labelFor(p.kind), p.model, g.scope === 'main' && !p.machine && p.url].filter(Boolean).join(' · ')}</small></div>
+            <div class="models-actions">
+              ${p.active ? html`<span class="tag green">${t('engines.in_use')}</span>` : html`
+                <button class="btn sm" disabled=${busy || deployBusy}
+                  onClick=${() => p.machine ? activateManaged(p.id) : select('activate', p.id, p.scope)}>${t('local.page.utiliser')}</button>`}
+              <${OverflowMenu} label=${t('models.row.actions', { name })} items=${actions} disabled=${busy || deployBusy} />
+            </div>
+          </div>`;
+        })}
+      </section>`)}
     </section>`}
+    <details class="models-extra models-card engine-setup" open=${setupOpen}>
+      <summary>${t('engines.setup')}</summary>
+      <div class="engine-details-body">
+        ${setup}
+        <section class="models-group engine-catalog">
+          <div class="models-section-head"><h2>${t('engines.catalog_title')}</h2>
+            <small>${t('engines.catalog_host', { host })}</small></div>
     <div class="models-toolbar engine-catalog-search">
       <label class="search"><${Icon} n="search" /><input aria-label=${t('engines.search')} placeholder=${t('engines.search')} value=${search} onInput=${e => setSearch(e.target.value)} /></label>
       <button class="btn" disabled=${loading} onClick=${reload}><${Icon} n="refresh" />${t('engines.scan')}</button>
@@ -208,5 +238,7 @@ export function EngineCatalog({ source, remote, deployBusy, activateManaged, dep
         onDone=${saved => { setDrawer(null); if (saved) reload(); }} />`
         : html`<${CatalogManager} item=${current} onChanged=${reload} local=${!active?.url || !!active.managed || current.installed || !!current.job} />`}
     </${Drawer}>`}
-  </section>`;
+        </section>
+      </div>
+    </details>`;
 }
