@@ -171,6 +171,7 @@ func handleLlamacpp(w http.ResponseWriter, r *http.Request) {
 		kind = "full" // A missing binary is still a repairable source installation.
 	}
 
+	probes := probedLlamaServers()
 	out := map[string]any{
 		"kind":             kind,
 		"config_bin":       cfgBin,
@@ -179,9 +180,18 @@ func handleLlamacpp(w http.ResponseWriter, r *http.Request) {
 		"os":               runtime.GOOS,
 		"arch":             runtime.GOARCH,
 		"default_full_dir": defaultRepoDir(),
-		"probes":           probedLlamaServers(),
+		"probes":           probes,
 		"backends_dir":     filepath.Join(LoomHome(), "backends"),
 	}
+	builds := append([]string{cfgBin}, probes...)
+	if list, err := ListPresets(); err == nil {
+		for _, p := range list {
+			if content, err := ReadPreset(p.ID); err == nil {
+				builds = append(builds, strings.TrimSpace(parseEnv(content)["BIN"]))
+			}
+		}
+	}
+	out["versions"] = llamaBuildVersions(builds)
 
 	compiled := ""
 	if repo != "" {

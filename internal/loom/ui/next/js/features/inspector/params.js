@@ -12,6 +12,7 @@ import { app, refreshStatus, refreshLibrary } from '../../core/state.js';
 import { chat } from '../chat/engine.js';
 import { ModelSettings } from './model-settings.js';
 import { Config, fromMap } from './config.js';
+import { kindLabel, linkedFacts, useEngineDetails } from '../engines/inventory.js';
 
 const fmtK = n => { n = +n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n); };
 const gib = mb => ((+mb || 0) / 1024).toFixed(1);
@@ -69,6 +70,7 @@ export function LocalParams() {
   const engine = direct ? node?.direct && node.kind || status?.engine_kind : status?.engine_kind;
   const managed = node?.managed || status?.engine_managed;
   const key = JSON.stringify([node?.url, node?.v1, engine, direct, target, preset?.id, status?.preset_id, status?.model, status?.boot]);
+  const details = useEngineDetails(!!direct && !managed);
   const [state, setState] = useState(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -86,8 +88,10 @@ export function LocalParams() {
       .catch(e => { if (!controller.signal.aborted) setState({ key, error: e.message }); });
     return () => controller.abort();
   }, [key, retry, !!status]);
-  if (direct && target) return html`<div class="insp-body"><div class="insp-model"><b>${baseName(target)}</b><span>${engine}</span></div>
-    <${ModelSettings} key=${key} model=${target} context=${target === status?.model ? status.ctx : 0} kind=${engine} managed=${managed} /></div>`;
+  if (direct && target) return html`<div class="insp-body"><div class="insp-model"><b>${baseName(target)}</b>
+      <span>${[details?.name, kindLabel(engine), details?.hostname].filter(Boolean).join(' · ')}</span></div>
+    ${details && html`<dl class="engine-facts insp-facts">${linkedFacts(details).map(([label, value]) => html`<div key=${label}><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>`}
+    <${ModelSettings} key=${key} model=${target} context=${target === status?.model ? status.ctx : 0} kind=${engine} managed=${managed} summary=${!details} /></div>`;
   const result = state?.key === key ? state : null;
   if (result?.error) return html`<div class="insp-body"><p class="note err" role="alert">${result.error}</p><button class="btn" onClick=${() => { setState(null); setRetry(n => n + 1); }}>${t('access.retry')}</button></div>`;
   const src = result?.src;

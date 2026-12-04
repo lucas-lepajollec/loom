@@ -3,7 +3,8 @@
 // Modèles et le sélecteur de modèle s'en servent pour montrer chaque modèle avec
 // le moteur qui le sert, et pour basculer de l'un à l'autre.
 import { useEffect, useRef, useState, useStore } from '../../core/lib.js';
-import { t } from '../../core/i18n.js';
+import { visibleRefresh } from '../../core/poll.js';
+import { getLang, t } from '../../core/i18n.js';
 import { get, post } from '../../core/api.js';
 import { app, refreshEngineNode, refreshLibrary, refreshStatus, refreshWorkspace } from '../../core/state.js';
 import { prompt, confirm, toast } from '../../ui/dialog.js';
@@ -21,25 +22,38 @@ export function buildName(bin) {
   return top >= 0 ? parts[top] : 'llama.cpp';
 }
 
+// Famille d'une build d'après son chemin : llama.cpp ou l'un de ses forks.
+export function buildFamily(bin) {
+  const path = String(bin || '').toLowerCase();
+  return path.includes('prism') ? 'prismml-llama.cpp' : path.includes('ik_llama') ? 'ik_llama.cpp' : 'llama.cpp';
+}
+
+// Compilée sur la machine (dossier build/ d'un dépôt) ou binaire précompilé.
+export function buildOrigin(bin) {
+  return /[\\/]build[\\/](?:bin[\\/])?(?:release[\\/])?llama-server(?:\.exe)?$/i.test(String(bin || '')) ? 'compiled' : 'prebuilt';
+}
+
 // Les builds connues : celle par défaut (BIN), celles trouvées sur la machine
-// et celles qu'un preset utilise. Chaque build garde un nom distinct.
+// et celles qu'un preset utilise. Chaque build a un nom distinct : sa famille
+// et sa version, puis son dossier si deux builds se ressemblent.
 export function llamaBuilds(llama, presets) {
   const paths = [];
   const add = path => { if (path && !paths.includes(path)) paths.push(path); };
   add(llama?.config_bin);
   (llama?.probes || []).forEach(add);
   (presets || []).forEach(p => add(p.bin));
-  const names = paths.map(buildName);
+  const versions = llama?.versions || {};
+  const base = paths.map(path => versions[path] ? kindLabel(buildFamily(path)) + ' ' + versions[path] : buildName(path));
+  const parent = path => { const parts = path.split(/[\\/]/).filter(Boolean); return parts[parts.indexOf(buildName(path)) - 1] || path; };
+  const once = base.map((name, i) => base.filter(n => n === name).length > 1
+    ? name + ' · ' + (buildName(paths[i]) !== name ? buildName(paths[i]) : parent(paths[i])) : name);
   return paths.map((path, i) => {
-    let name = names[i];
-    if (names.filter(n => n === name).length > 1) {
-      const parts = path.split(/[\\/]/).filter(Boolean);
-      const top = parts.indexOf(name);
-      name += ' · ' + (parts[top - 1] || path);
-    }
+    const name = once.filter(n => n === once[i]).length > 1 ? once[i] + ' · ' + parent(path) : once[i];
+    const isDefault = path === llama?.config_bin;
+    const users = (presets || []).filter(p => p.bin ? p.bin === path : isDefault).map(p => p.name);
     return {
-      type: 'llama', id: 'bin:' + path, name, path, short: home(path), kind: 'llama.cpp', isDefault: path === llama?.config_bin,
-      presets: (presets || []).filter(p => p.bin === path).map(p => p.name),
+      type: 'llama', id: 'bin:' + path, name, path, short: home(path), kind: 'llama.cpp', family: buildFamily(path),
+      origin: buildOrigin(path), version: versions[path] || '', isDefault, presets: users,
     };
   });
 }
@@ -152,4 +166,38 @@ export function useEngineInventory() {
   useEffect(() => { reload(); return () => { seq.current++; }; }, [node?.url, node?.direct, status?.engine_url, status?.engine_kind]);
   const builds = llamaBuilds(state.llama, presets);
   return { ...state, builds, reload, node, status };
+}
+
+// Ce que le moteur lié dit de lui : modèle chargé ou en veille, entrées,
+// contexte, requêtes simultanées et réglages appliqués par défaut.
+export function useEngineDetails(linked) {
+  const [details, setDetails] = useState(null);
+  useEffect(() => {
+    if (!linked) { setDetails(null); return undefined; }
+    return visibleRefresh(async alive => {
+      const result = await get('/api/engine/details', { timeout: 6000, retryAuth: false }).catch(() => null);
+      if (alive()) setDetails(result?.linked ? result : null);
+    }, 10000);
+  }, [linked]);
+  return details;
+}
+
+const number = value => new Intl.NumberFormat(getLang(), { maximumFractionDigits: 2 }).format(value);
+
+// Lignes « libellé : valeur » du moteur lié, dans un ordre stable.
+export function linkedFacts(details) {
+  if (!details) return [];
+  const state = details.loading ? t('engines.model_loading') : details.loaded === true ? t('engines.model_loaded')
+    : details.loaded === false ? t('engines.model_asleep') : '';
+  const inputs = (details.inputs || []).map(i => ({ text: t('engines.input.text'), image: t('engines.input.image'), video: t('engines.input.video'), audio: t('engines.input.audio') })[i] || i);
+  const sampling = Object.entries(details.sampling || {}).map(([k, v]) => (k === 'temperature' ? t('engines.temperature') : k) + ' ' + number(v));
+  return [
+    [t('engines.fact.state'), state + (details.busy ? ' · ' + t('engines.answering') : '')],
+    [t('engines.fact.inputs'), inputs.join(', ')],
+    [t('engines.fact.context'), details.context > 0 && t('engines.context', { n: number(details.context) })],
+    [t('engines.fact.slots'), details.slots > 0 && String(details.slots)],
+    [t('engines.fact.sampling'), sampling.join(' · ')],
+    [t('engines.fact.version'), details.version],
+    [t('engines.fact.address'), String(details.url || '').replace(/^https?:\/\//, '')],
+  ].filter(([, value]) => value);
 }

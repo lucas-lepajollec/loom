@@ -463,6 +463,10 @@ func serveDirectEngineRoute(w http.ResponseWriter, r *http.Request, n *engineNod
 			list = append(list, localModelEntries()...)
 		}
 		sendJSON(w, 200, list)
+	case "/api/engine/details":
+		if workspaceMethod(w, r, http.MethodGet) {
+			sendJSON(w, 200, probeEngineDetails(r.Context(), n))
+		}
 	case "/api/stop", "/api/unload":
 		if r.Method == http.MethodPost && stopManagedDirect(n) {
 			sendJSON(w, 200, map[string]any{"ok": true})

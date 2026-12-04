@@ -71,6 +71,7 @@ func registerEngineControlRoutes(api func(string, http.HandlerFunc)) {
 	api("/api/naked/remember", handleNakedRemember) // souvenir par .gguf pour le prochain chargement nu
 	api("/api/naked/defaults", handleNakedDefaults) // défauts GGUF d'un modèle nu
 	api("/api/llama-flags", handleLlamaFlags)       // catalogue llama-server --help
+	api("/api/engine/details", handleEngineDetails) // linked engine state, inputs and sampling
 	api("/api/engine/params", handleEngineParams)   // curated controls merged with installed help
 	api("/api/model-caps", handleModelCaps)         // vision / raisonnement natifs d'un GGUF
 	api("/api/estimate", handleEstimate)            // estimation VRAM (panneau / presets / alerte)
