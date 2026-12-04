@@ -223,3 +223,8 @@ Without it, CMake fails with “No CUDA toolset found”. To fix it, either:
        %s
      to the BuildCustomizations directory above, then run loom llamacpp install again`, installPath, src)
 }
+
+// libraryPathValue returns PATH with dir first, for a one-off child process.
+func libraryPathValue(dir string) (string, string) {
+	return "PATH", dir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
