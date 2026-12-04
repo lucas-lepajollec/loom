@@ -183,6 +183,10 @@ func (e *Engine) trackConversation(rs *runtimeSession) {
 		}
 	case "antigravity":
 		e.trackAntigravity(rs)
+	case "opencode":
+		e.trackOpenCode(rs)
+	case "pi":
+		e.trackPi(rs)
 	}
 }
 
@@ -281,6 +285,12 @@ func (e *Engine) Conversation(id string) ([]Block, error) {
 		return rs.mergeCommands(blocks), err
 	case "antigravity":
 		blocks, err := e.antigravityConversation(rs)
+		return rs.mergeCommands(blocks), err
+	case "opencode":
+		blocks, err := e.openCodeConversation(rs)
+		return rs.mergeCommands(blocks), err
+	case "pi":
+		blocks, err := e.piConversation(rs)
 		return rs.mergeCommands(blocks), err
 	}
 	return []Block{}, nil

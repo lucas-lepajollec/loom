@@ -61,17 +61,19 @@ export const CAPS = {
   claude: { approvals: 'answer', stop: true, transcript: 'jsonl' },
   codex: { approvals: 'answer', stop: false, transcript: 'rollout' },
   antigravity: { approvals: 'answer', stop: false, transcript: 'db' },
+  opencode: { approvals: 'terminal', stop: false, transcript: 'db' },
+  pi: { approvals: 'terminal', stop: false, transcript: 'jsonl' },
   deepseek: { approvals: 'terminal', stop: true, transcript: 'jsonl' },
 };
 export const capsOf = mode => CAPS[mode] || (mode === 'shell' ? { approvals: 'none', stop: false, transcript: 'none' } : { approvals: 'terminal', stop: false, transcript: 'screen' });
 
 // Vue conversation : pour les CLI dont le moteur lit une vraie transcription
-// (Claude, Codex, Antigravity). Le registre servi par le moteur le dit ; les
-// autres CLI ne montrent que leur terminal.
+// (Claude, Codex, Antigravity, OpenCode, Pi). Le registre servi par le moteur
+// le dit ; les autres CLI ne montrent que leur terminal.
 export const hasConversation = mode => {
   const cli = agents.get().clis.find(c => c.id === mode);
   if (cli && typeof cli.conversation === 'boolean') return cli.conversation;
-  return ['jsonl', 'rollout'].includes(capsOf(mode).transcript);
+  return ['jsonl', 'rollout', 'db'].includes(capsOf(mode).transcript);
 };
 
 export function approvalsFor(id, st = agents.get()) {

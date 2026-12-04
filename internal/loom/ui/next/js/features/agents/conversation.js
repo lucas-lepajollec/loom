@@ -468,6 +468,6 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
 const EMPTY_TOOLS = [];
 // Modifications de fichiers et outils en cours que le moteur lit dans la
 // transcription de ces CLI.
-const EDIT_MODES = new Set(['claude', 'codex']);
-const TOOL_MODES = new Set(['claude', 'codex', 'antigravity']);
+const EDIT_MODES = new Set(['claude', 'codex', 'opencode', 'pi']);
+const TOOL_MODES = new Set(['claude', 'codex', 'antigravity', 'opencode', 'pi']);
 

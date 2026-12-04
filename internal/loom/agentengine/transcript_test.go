@@ -161,8 +161,10 @@ func TestCompactBlocksKeepsRecentToolDetail(t *testing.T) {
 func TestToolSummary(t *testing.T) {
 	cases := []struct{ tool, in, want string }{
 		{"Bash", `{"command":"ls\n-la"}`, "ls -la"},
+		{"Shell", `{"command":"go test ./..."}`, "go test ./..."},
 		{"run_command", `{"CommandLine":"npm test"}`, "npm test"},
 		{"Edit", `{"file_path":"/a/b.go"}`, "/a/b.go"},
+		{"Read", `{"filePath":"/a/c.go"}`, "/a/c.go"},
 		{"Read", `{"Path":"/x"}`, "/x"},
 		{"WebSearch", `{"query":"go 1.26"}`, "go 1.26"},
 	}

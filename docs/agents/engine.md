@@ -74,7 +74,7 @@ and CLIs without a background task reader return an empty array.
 
 `internal/loom/agentengine/compatibility.json` records the CLI versions the
 build was verified with (Claude Code 2.1.334, Codex 0.172.0, Antigravity
-1.5.22). Settings → Agents → Engine shows each installed version as verified,
+1.5.22, OpenCode 2.4.2, Pi 1.8.0). Settings → Agents → Engine shows each installed version as verified,
 newer or older. Two things make a CLI update visible instead of silently
 breaking:
 
@@ -89,7 +89,7 @@ When a CLI changes:
 
 1. Run `tools/check-agent-clis.sh` and note what failed.
 2. Update the profile in `profiles.go` (flag, working line, dialog), the
-   reader (`transcript.go`, `antigravity.go`) or the hooks.
+   reader (`transcript.go`, `antigravity.go`, `opencode.go`, `pi.go`) or the hooks.
 3. Add a fixture reproducing the new format to the tests.
 4. Update `compatibility.json` with the newly verified version.
 
@@ -97,7 +97,7 @@ When a CLI changes:
 
 | Check | Covers |
 | --- | --- |
-| `go test -race ./internal/loom/agentengine` | Readers (Claude, Codex modern and legacy, Antigravity with WAL and overflow pages), edits and diffs, dialogs, working lines, argv, schedules, the HTTP contract, and a real shell session in tmux including an engine restart |
+| `go test -race ./internal/loom/agentengine` | Readers (Claude, Codex modern and legacy, Antigravity with WAL and overflow pages, OpenCode SQLite with WAL, Pi incremental JSONL), edits and diffs, dialogs, working lines, argv, schedules, the HTTP contract, and a real shell session in tmux including an engine restart |
 | `go test ./internal/loom` | Backend selection, gateway routing, Codeman gateway behaviour |
 | `make check-ui` | Interface modules and tests |
 | `node tools/tests/ui-routes/agent-terminal.mjs bin/loom` | Chromium with an isolated Loom and tmux. Checks panel drags, pane geometry, scrollback, offline recovery, restart, and session switching. Run after `make build` and `npm ci --prefix tools/tests/ui-routes`, with Playwright Chromium installed. |

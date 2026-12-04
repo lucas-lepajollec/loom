@@ -3,7 +3,10 @@ package agentengine
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // LOOM_REAL_TRANSCRIPT=<file> LOOM_REAL_KIND=claude|codex runs the parsers on
@@ -68,6 +71,65 @@ func TestRealAntigravity(t *testing.T) {
 		}
 		t.Logf("%s ws=%q err=%v blocks=%d %v running=%d unknown=%v", en.Name()[:8], agyWorkspace(p), err, len(blocks), counts, running, unknown)
 	}
+}
+
+func TestRealOpenCode(t *testing.T) {
+	db := os.Getenv("LOOM_REAL_OPENCODE_DB")
+	if db == "" {
+		t.Skip("set LOOM_REAL_OPENCODE_DB")
+	}
+	t0 := time.Now()
+	sessions, err := listOpenCodeSessions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("listed %d sessions in %v", len(sessions), time.Since(t0))
+	for _, s := range sessions {
+		ts := time.Now()
+		blocks, meta, edits, err := readOpenCode(db, s.ID)
+		counts := map[string]int{}
+		running := 0
+		for _, b := range blocks {
+			counts[b.Kind]++
+			if b.Tool != nil && b.Tool.Status == "running" {
+				running++
+			}
+		}
+		t.Logf("%s ver=%q parent=%v model=%q err=%v blocks=%d %v running=%d edits=%d dur=%v",
+			s.ID[:min(12, len(s.ID))], meta.Version, meta.ParentID != "", meta.Model, err, len(blocks), counts, running, len(edits), time.Since(ts))
+	}
+}
+
+func TestRealPi(t *testing.T) {
+	dir := os.Getenv("LOOM_REAL_PI_DIR")
+	if dir == "" {
+		t.Skip("set LOOM_REAL_PI_DIR")
+	}
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".jsonl") {
+			return nil
+		}
+		blocks, err := readTranscript(p, newPiParser)
+		counts := map[string]int{}
+		running := 0
+		for _, b := range blocks {
+			counts[b.Kind]++
+			if b.Tool != nil && b.Tool.Status == "running" {
+				running++
+			}
+		}
+		_, _ = readTranscriptKind(p, "edits", newEditsParser)
+		var edits int
+		if c := cachedParser(p, "edits"); c != nil {
+			edits = len(c.parser.(*editsParser).entries)
+		}
+		model := ""
+		if c := cachedParser(p, "blocks"); c != nil {
+			model = c.parser.(*piParser).model
+		}
+		t.Logf("%s model=%q err=%v blocks=%d %v running=%d edits=%d", filepath.Base(p)[:min(24, len(filepath.Base(p)))], model, err, len(blocks), counts, running, edits)
+		return nil
+	})
 }
 
 // LOOM_REAL_CODEMAN=<data dir> imports a copy of a real Codeman state into a
