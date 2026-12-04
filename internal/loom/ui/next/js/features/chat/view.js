@@ -15,6 +15,7 @@ import { BackButton } from '../../app/phone-nav.js';
 import { usePhone } from '../../core/viewport.js';
 import { Minimap } from '../conversation/minimap.js';
 import { JumpBottom } from '../conversation/kit.js';
+import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
 
 function Thread({ phone, onPreview }) {
   const { items, gen, loading, compacting } = useStore(chat, s => s.frozen ? { items: s.frozen, gen: null, loading: false, compacting: false } : { items: s.items, gen: s.gen, loading: s.loading, compacting: s.compacting });
@@ -23,16 +24,12 @@ function Thread({ phone, onPreview }) {
   useStore(app, s => s.status && s.status.model + '|' + s.status.health);
   const { root, sessionId } = useStore(chat, s => ({ root: s.session?.workdir || '', sessionId: s.sessionId }));
   const box = useRef(), stick = useRef(true);
-  const onScroll = () => {
-    const el = box.current; if (!el) return; // scroll events can land after an unmount
-    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    stick.current = atEnd;
-  };
+  useThreadScroll(box, stick, [loading]);
   useLayoutEffect(() => { const el = box.current; if (el && stick.current) el.scrollTop = el.scrollHeight; });
   useEffect(() => { if (!loading) { stick.current = true; const el = box.current; if (el) el.scrollTop = el.scrollHeight; } }, [loading]);
   const empty = !loading && !items.length;
   const exec = currentExec();
-  return html`<div class="cv-wrap">${!phone && !loading && !empty && html`<${Minimap} scroller=${box} />`}<div class="thread up-inline-preview" ref=${box} onScroll=${onScroll}
+  return html`<div class="cv-wrap">${!phone && !loading && !empty && html`<${Minimap} scroller=${box} />`}<div class="thread up-inline-preview" ref=${box}
     onClick=${event => { const item = previewFromClick(event, root); if (item) onPreview(sessionId, item); }}>
     ${loading ? html`<div class="thread-in"><div class="skeleton" style="height:44px;width:46%;margin-left:auto"></div><div class="skeleton" style="height:16px;width:80%;margin-top:26px"></div><div class="skeleton" style="height:16px;width:64%;margin-top:10px"></div></div>`
       : empty ? html`<div class="welcome anim-rise"><div class="welcome-in"><div class="welcome-mark"><${LoomMark} /></div><h1>${exec.name ? t("chat.view.que_veux_tu_faire") : t("chat.view.bienvenue_dans_loom")}</h1>
@@ -69,9 +66,11 @@ export function ChatView({ route }) {
   const voice = useStore(app, s => s.voiceMode);
   const empty = useStore(chat, s => !s.loading && !(s.frozen || s.items || []).length);
   const hasTitle = !!useChatTitle();
+  const col = useRef();
+  useDockHeight(col);
   if (voice) return html`<div class="view chat-view"><${VoiceMode} discussionId=${voice.discussion} internet=${!!voice.internet} onClose=${async injected => { app.set({ voiceMode: null }); if (injected && voice.discussion) await open(voice.discussion, true); }} /></div>`;
   return html`<div class="view chat-view">
-    <div class=${cls('chat-col', empty && 'is-empty', !phone && 'with-ambient')}>
+    <div class=${cls('chat-col', empty && 'is-empty', !phone && 'with-ambient')} ref=${col}>
       ${!phone && html`<${AmbientField} variant="calm" />`}
       <header class=${cls('topbar', phone && 'phone-session-head')}>
         ${phone ? html`<${BackButton} /><div class=${cls('phone-chat-model', hasTitle && 'has-title')}><${Picker} phone /><${ChatTitle} phone /></div>` : html`<${ChatTitle} /><span class="grow"></span>`}

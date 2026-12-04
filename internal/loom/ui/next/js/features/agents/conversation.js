@@ -7,7 +7,8 @@ import { extractMentionedFiles } from './panel-helpers.js';
 // Codeman, les commandes en cours de ses outils actifs. Rien n'est inventé :
 // sans bloc, la vue renvoie au terminal natif.
 import { t } from '../../core/i18n.js';
-import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useStore, cls } from '../../core/lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useStore, createStore, cls } from '../../core/lib.js';
+import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
 import { Icon } from '../../ui/icons.js';
 import { toast } from '../../ui/dialog.js';
 import { md } from '../chat/md.js';
@@ -70,6 +71,19 @@ export function evictConversationCache(id) {
   try { if (!id || storedConversation(id)) sessionStorage.removeItem(CONV_STORE); } catch (_) {}
 }
 
+// Demandes envoyées que la transcription n'a pas encore : elles s'affichent
+// tout de suite, puis laissent la place au message lu chez le CLI.
+const sentPrompts = createStore({ byId: {} });
+const setSent = (id, value) => sentPrompts.set(s => ({ byId: { ...s.byId, [id]: value } }));
+const flat = text => String(text || '').replace(/\s+/g, ' ').trim();
+export function promptArrived(turns, sent) {
+  const want = flat(sent.text).slice(0, 120);
+  return !!want && turns.slice(-3).some(turn => {
+    const got = flat(turn.prompt);
+    return got && (got.startsWith(want) || want.startsWith(got.slice(0, 120)));
+  });
+}
+
 function sameBlocks(a, b) {
   if (a === b) return true;
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
@@ -112,7 +126,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
   const [sending, setSending] = useState(false);
   const [files, setFiles] = useState([]);
   const [over, setOver] = useState(false);
-  const area = useRef(), file = useRef(), inflight = useRef(false), prevId = useRef(session.id);
+  const area = useRef(), file = useRef(), inflight = useRef(false), prevId = useRef(session.id), aside = useRef('');
   const ready = !waiting && (state === 'idle' || state === 'working');
   const cli = cliOf(session.mode);
   useEffect(() => {
@@ -142,9 +156,12 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
     const prompt = typeof override === 'string' ? override : body();
     if (inflight.current || !ready || pending || !promptText(prompt)) return;
     inflight.current = true; setSending(true);
+    const draft = typeof override === 'string' ? '' : text;
+    setSent(session.id, { text: prompt, at: Date.now() });
+    setText('');
     try {
-      await sendPrompt(session.id, prompt); setText(''); files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)); setFiles([]);
-    } catch (e) { toast(e.code === 'NOT_DELIVERED' ? t('agents.composer.not_delivered') : e.code === 'CONFLICT' ? t('agents.approval.gone') : e.message, 'err'); }
+      await sendPrompt(session.id, prompt); files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)); setFiles([]);
+    } catch (e) { setSent(session.id, null); if (draft) setText(draft); toast(e.code === 'NOT_DELIVERED' ? t('agents.composer.not_delivered') : e.code === 'CONFLICT' ? t('agents.approval.gone') : e.message, 'err'); }
     finally { inflight.current = false; setSending(false); area.current?.focus(); }
   };
   const slash = useSlash({ session, text, setText, onSend: cmd => send(cmd), working: state === 'working', menuOpen });
@@ -160,6 +177,16 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
     : t('agents.composer.placeholder', { cli: phone ? session.name || cli.label : cli.label });
   const model = session.displayModel?.model;
   const canSend = ready && !sending && !pending && !!promptText(body());
+  const controls = CONTROL_MODES.has(session.mode) && session.pid
+    ? { session, phone, disabled: state === 'stopped', waiting: waiting || menuOpen, working: state === 'working' } : null;
+  // Le menu / s'ouvre aussi à la souris : un « / » dans un champ vide, que
+  // le même bouton retire pour refermer la liste.
+  // Un brouillon en cours est mis de côté le temps de la liste.
+  const openCommands = () => {
+    if (slash.open && /^\/\S*$/.test(text)) { setText(aside.current); aside.current = ''; }
+    else { aside.current = /^\//.test(text) ? '' : text; setText('/'); }
+    area.current?.focus();
+  };
   return html`<div class=${cls('composer-wrap cm-composer cv-comp', compact && 'compact', phone && 'phone-composer')} ...${dnd}>
     <div class="cv-stack">
       <${SessionApprovals} session=${session} onTerminal=${onTerminal} />
@@ -176,11 +203,14 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
           onKeyDown=${e => { if (slash.onKeyDown(e)) return; if (e.key === 'Enter' && !e.shiftKey && !touch && !e.isComposing) { e.preventDefault(); send(); } }}></textarea>
         <div class="composer-bar">
           <button type="button" class="icon-btn" aria-label=${t('agents.composer.attach')} title=${t('agents.composer.attach_hint')} disabled=${!ready} onClick=${() => file.current.click()}><${Icon} n="plus" /></button>
-          ${CONTROL_MODES.has(session.mode) && session.pid ? html`<${ControlsBar} session=${session} phone=${phone} disabled=${state === 'stopped'} waiting=${waiting || menuOpen} working=${state === 'working'} />`
-            : model && !phone && html`<span class="cv-chip" title=${t('agents.info.model')}>${model}</span>`}
+          <button type="button" class=${cls('icon-btn', slash.open && 'on')} aria-label=${t('agents.composer.commands')} title=${t('agents.composer.commands_hint')} aria-expanded=${String(!!slash.open)}
+            disabled=${!ready && state !== 'starting'} onClick=${openCommands}><${Icon} n="slash" /></button>
           ${onTerminal && !phone && html`<button type="button" class="icon-btn" aria-label=${t('agents.view.terminal')} title=${t('agents.view.terminal')} onClick=${onTerminal}><${Icon} n="terminal" /></button>`}
+          ${controls && !phone && html`<${ControlsBar} part="mode" ...${controls} />`}
           <span class=${cls('grow composer-hint', hint && 'warn')}>${over ? t('agents.attach.drop') : phone ? '' : hint}</span>
-          ${state === 'working' && !canSend ? html`<button type="button" class="send stop" aria-label=${t('agents.composer.interrupt')} title=${t('agents.composer.interrupt_hint')}
+          ${controls ? html`<${ControlsBar} part="model" ...${controls} />`
+            : model && !phone && html`<span class="cv-chip" title=${t('agents.info.model')}>${model}</span>`}
+          ${state === 'working' && !canSend ? html`<button type="button" class="send cm-send stop" aria-label=${t('agents.composer.interrupt')} title=${t('agents.composer.interrupt_hint')}
               onClick=${() => interrupt(session.id).catch(e => toast(e.message, 'err'))}><${Icon} n="stop" /></button>`
             : html`<button type="button" class="send cm-send" aria-label=${t('agents.composer.send')} disabled=${!canSend} onClick=${send}>${sending ? html`<span class="spinner"></span>` : html`<${Icon} n="arrowUp" />`}</button>`}
         </div>
@@ -242,7 +272,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
   const [failed, setFailed] = useState('');
   const [tools, setTools] = useState([]);
   const [count, setCount] = useState(30);
-  const scroller = useRef();
+  const scroller = useRef(), root = useRef();
   const stick = useRef(initial ? initial.stick : true);
   const restoreScroll = useRef(initial && !initial.stick ? initial.scrollTop : -1);
   const seq = useRef(0);
@@ -320,6 +350,20 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
 
   useEffect(() => { if (turnSeq) load(true, { force: true }); }, [turnSeq, load]);
 
+  // Fin d'un tour : le CLI finit souvent d'écrire juste après. Deux
+  // relectures rattrapent le dernier message entier sans recharger la page.
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current && !live) {
+      load(true, { force: true });
+      const timer = setTimeout(() => load(true, { force: true }), 1500);
+      wasLive.current = live;
+      return () => clearTimeout(timer);
+    }
+    wasLive.current = live;
+    return undefined;
+  }, [live, load]);
+
   // Pendant un tour, la transcription grandit sans événement dédié pour la
   // plupart des CLI : relecture régulière tant que la session travaille.
   useEffect(() => {
@@ -380,22 +424,27 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
     return { text: parts.map(p => p?.diff || '').join('\n'), truncated: parts.some(p => p?.truncated) };
   }, [id]);
   const model = session.displayModel?.model;
-  const onScroll = e => {
-    const el = e.currentTarget;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  };
-  return html`<div class=${cls('cm-conv', compact && 'compact')}>
+  useThreadScroll(scroller, stick, [blocks === null]);
+  useDockHeight(root);
+  // Demande envoyée, pas encore lue chez le CLI : visible tout de suite.
+  const sent = useStore(sentPrompts, s => s.byId[id]);
+  const arrived = !!sent && promptArrived(turns, sent);
+  useEffect(() => { if (sent && (arrived || Date.now() - sent.at > 180000)) setSent(id, null); }, [sent, arrived, id]);
+  useEffect(() => { if (sent) stick.current = true; }, [sent]);
+  // Un CLI lu à l'écran ne rend pas ses demandes : son terminal fait foi.
+  const showSent = sent && !arrived && Date.now() - sent.at <= 180000 && capsOf(session.mode).transcript !== 'screen';
+  return html`<div class=${cls('cm-conv', compact && 'compact')} ref=${root}>
     <div class="cv-wrap">
       ${!compact && !phone && html`<${Minimap} scroller=${scroller} />`}
-      <div class="thread" ref=${scroller} onScroll=${onScroll}>
+      <div class="thread" ref=${scroller}>
         <div class="thread-in up-inline-preview" onClick=${onThreadClick}>
           ${blocks === null && !failed && html`<div class="skeleton" style="height:64px"></div><div class="skeleton" style="height:120px;width:80%"></div>`}
           ${failed && html`<div class="msg-err"><${Icon} n="alert" /><span>${t('agents.conv.unavailable')} — ${failed}</span></div>`}
-          ${blocks && !hasPrompt && !terminalVisible && session.mode !== 'shell' && html`<div class=${cls('cm-boot anim-rise', submitted && 'live')}>
+          ${blocks && !hasPrompt && !showSent && !terminalVisible && session.mode !== 'shell' && html`<div class=${cls('cm-boot anim-rise', submitted && 'live')}>
             <div class="cm-boot-h"><b>${state === 'starting' ? t('agents.conv.empty_starting', { cli: cli.label }) : submitted ? t('agents.conv.live_title', { cli: cli.label }) : t('agents.conv.boot_title', { cli: cli.label })}</b>
               <span class="muted">${submitted ? t('agents.conv.live_text') : t('agents.conv.boot_text')}</span></div>
             <div class="cm-boot-term"><${AgentTerminal} sessionId=${id} mode=${session.mode} workingDir=${session.workingDir} scrollback=${2000} /></div></div>`}
-          ${blocks && !hasPrompt && (terminalVisible || session.mode === 'shell') && html`<div class="cm-conv-empty">
+          ${blocks && !hasPrompt && !showSent && (terminalVisible || session.mode === 'shell') && html`<div class="cm-conv-empty">
             <p>${t('agents.conv.empty', { cli: cli.label })}</p></div>`}
           ${hasPrompt && capsOf(session.mode).transcript === 'screen' && html`<p class="cm-screen-note muted"><${Icon} n="info" />${t('agents.conv.screen_note')}</p>`}
           ${turns.length > count && html`<button type="button" class="cv-more" onClick=${() => { stick.current = false; setCount(count + 30); }}>${t('conv.earlier', { n: turns.length - count })}</button>`}
@@ -403,6 +452,10 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
             <${Prompt} text=${turn.prompt} />
             <${Turn} turn=${turn} tools=${turn.live ? tools : EMPTY_TOOLS} waiting=${turn.live && pending > 0} loadDiff=${loadDiff} model=${model} workingDir=${session.workingDir} onPreview=${onPreview} onReview=${onReview} />
           </div>`)}
+          ${showSent && html`<div class="cv-pair cv-sent" key="sent">
+            <${Prompt} text=${sent.text} />
+            ${!turns.at(-1)?.live && html`<div class="cv-turn msg-ai"><${Step} live since=${sent.at}>${t('conv.working')}</${Step}></div>`}
+          </div>`}
         </div>
       </div>
       <${JumpBottom} scroller=${scroller} watch=${turns.length} />

@@ -415,7 +415,7 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 
 	taskSent := false
 	if promptText := buildInitialWorkerPrompt(role, args.Task, parentID, effectiveRoot, wtInfo.Branch); promptText != "" {
-		codemanWaitReady(ctx, created.ID, cli, 10*time.Second)
+		codemanWaitReady(ctx, created.ID, cli, readyTimeout(cli))
 		if _, err := codemanSendPrompt(ctx, created.ID, promptText, false, 0); err == nil {
 			taskSent = true
 		}
@@ -837,4 +837,12 @@ func registerLoomOrchestrationTools(server *mcp.Server) {
 		msgs := orchReadBoard(rootID, args.SinceID, args.Limit)
 		return nil, boardReadResult{RootID: rootID, Messages: msgs}, nil
 	})
+}
+
+// readyTimeout leaves slower CLIs time to draw their input before the task.
+func readyTimeout(cli string) time.Duration {
+	if strings.EqualFold(strings.TrimSpace(cli), "antigravity") {
+		return 25 * time.Second
+	}
+	return 10 * time.Second
 }

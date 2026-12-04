@@ -483,6 +483,10 @@ func codemanWaitReady(ctx context.Context, id, cli string, maxWait time.Duration
 		_, _ = codemanWaitOutput(ctx, id, "❯", "buffer", min(rem, 6000))
 	case "codex":
 		_, _ = codemanWaitOutput(ctx, id, "›", "buffer", min(rem, 800))
+	case "antigravity":
+		// Its interface takes a few seconds to draw; text typed before the
+		// footer appears is lost.
+		_, _ = codemanWaitOutput(ctx, id, "for shortcuts", "buffer", min(rem, 20000))
 	case "shell":
 		select {
 		case <-ctx.Done():

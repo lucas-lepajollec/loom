@@ -64,9 +64,11 @@ export function useControls(session) {
     : models.map(m => ({ label: m.label, note: m.hint, selected: isCurrentModel(m, model), run: () => apply('model', m.label) }));
   // Sur téléphone, un seul bouton : modèle, effort et mode en trois groupes.
   const grouped = (group, list) => list.map((it, i) => ({ ...it, group, key: group + i }));
+  // Le menu du modèle porte aussi l'effort de réflexion, en deux groupes.
   const items = !menu ? [] : menu.kind === 'all'
     ? [...grouped(t('agents.ctl.model'), modelItems()), ...grouped(t('agents.ctl.effort'), effortItems()), ...grouped(t('agents.ctl.mode_label'), modeItems())]
-    : menu.kind === 'mode' ? modeItems() : menu.kind === 'effort' ? effortItems() : modelItems();
+    : menu.kind === 'mode' ? modeItems() : menu.kind === 'effort' ? effortItems()
+      : c.efforts?.length ? [...grouped(t('agents.ctl.model'), modelItems()), ...grouped(t('agents.ctl.effort'), effortItems())] : modelItems();
   const view = menu && html`<${Menu} anchor=${menu.anchor} place="above" onClose=${() => setMenu(null)} items=${items}
     label=${menu.kind === 'model' ? t('agents.ctl.model') : menu.kind === 'effort' ? t('agents.ctl.effort') : menu.kind === 'all' ? t('agents.ctl.settings') : t('agents.ctl.mode_label')} />`;
   return { c, model, menu, busy, open, view, available: CONTROL_MODES.has(session.mode) && !!session.pid };
@@ -78,26 +80,31 @@ export const modeNote = modeHint;
 
 // waiting : une demande attend à l'écran du CLI (les touches iraient dans
 // son dialogue) ; working : le modèle ne change qu'entre deux tours.
-export function ControlsBar({ session, phone, disabled, waiting, working }) {
+// part : 'mode' (accords et liberté de l'agent) ou 'model' (modèle et
+// réflexion) ; sur téléphone, un seul bouton regroupe tout.
+export function ControlsBar({ session, phone, disabled, waiting, working, part }) {
   const ctl = useControls(session);
   const { c, model, menu, busy } = ctl;
   if (!ctl.available) return null;
-  const chip = (kind, icon, text, title) => {
+  const chip = (kind, text, title, icon) => {
     const off = disabled || !!busy || waiting || (working && kind !== 'mode' && kind !== 'all');
     const why = waiting ? t('agents.ctl.busy') : working && kind !== 'mode' ? t('agents.ctl.after_turn') : title;
     return html`<button type="button" class=${cls('cv-ctl', menu?.kind === kind && 'on')} disabled=${off}
       aria-haspopup="menu" aria-expanded=${String(menu?.kind === kind)} title=${why} aria-label=${title + (text ? ' : ' + text : '')}
       onClick=${e => ctl.open(kind, e.currentTarget)}>
-      ${busy === kind || (kind === 'all' && busy) ? html`<span class="spinner"></span>` : html`<${Icon} n=${icon} />`}${text && html`<span class="trunc">${text}</span>`}</button>`;
+      ${icon && html`<${Icon} n=${icon} />`}${text && html`<span class="trunc">${text}</span>`}
+      ${busy === kind || (kind === 'all' && busy) || (kind === 'model' && busy === 'effort') ? html`<span class="spinner"></span>` : html`<${Icon} n="chevron" class="cv-ctl-caret" />`}</button>`;
   };
   if (phone) return html`<div class="cv-ctls">
-    ${chip('all', 'sliders', c.effort ? effortLabel(c.effort) : '', t('agents.ctl.settings'))}
+    ${chip('all', c.effort ? effortLabel(c.effort) : '', t('agents.ctl.settings'), 'sliders')}
     ${ctl.view}
   </div>`;
+  if (part === 'mode') return c.modes?.length > 0 ? html`<div class="cv-ctls">
+    ${chip('mode', c.mode ? modeLabel(c.mode) : t('agents.ctl.mode_label'), t('agents.ctl.mode_label'))}
+    ${ctl.view}
+  </div>` : null;
   return html`<div class="cv-ctls">
-    ${chip('model', 'sparkle', model || t('agents.ctl.model'), t('agents.ctl.model'))}
-    ${c.efforts?.length > 0 && chip('effort', 'gauge', c.effort ? effortLabel(c.effort) : t('agents.ctl.effort'), t('agents.ctl.effort'))}
-    ${c.modes?.length > 0 && chip('mode', 'lock', c.mode ? modeLabel(c.mode) : t('agents.ctl.mode_label'), t('agents.ctl.mode_label'))}
+    ${chip('model', model || t('agents.ctl.model'), c.efforts?.length ? t('agents.ctl.model_effort') : t('agents.ctl.model'))}
     ${ctl.view}
   </div>`;
 }

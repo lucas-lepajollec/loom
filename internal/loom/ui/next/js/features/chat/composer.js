@@ -151,9 +151,9 @@ export function Composer({ phone, dock } = {}) {
         </button>
         ${c.busy || c.starting || hasDraft ? sendBtn : html`<button class="send" aria-label=${t('vm.open')} disabled=${!!dictation.phase} onClick=${talk}><${Icon} n="waveform" /></button>`}
       </div>` : html`<div class="composer-bar">
-        ${canAttach && html`<button class="icon-btn" aria-label="${t("chat.composer.joindre_un_fichier")}" title=${t("chat.composer.joindre")} onClick=${() => fileIn.current.click()}><${Icon} n="paperclip" /></button>`}
-        ${toolList.length > 0 && html`<button class=${cls('chip-btn', activeTools.length && 'on')} onClick=${e => setMenu(e.currentTarget)}><${Icon} n="sliders" />${t("chat.composer.outils")}${activeTools.length ? html` <span class="n">${activeTools.length}</span>` : ''}</button>`}
-        ${workdir && html`<button class="chip-btn" title=${workdir} onClick=${() => app.set({ inspector: true })}><${Icon} n="folder" />${workdir.split('/').pop()}</button>`}
+        ${canAttach && html`<button class="icon-btn" aria-label="${t("chat.composer.joindre_un_fichier")}" title=${t("chat.composer.joindre")} onClick=${() => fileIn.current.click()}><${Icon} n="plus" /></button>`}
+        ${toolList.length > 0 && html`<button class=${cls('cv-ctl', (activeTools.length || menu) && 'on')} aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${e => setMenu(e.currentTarget)}><span class="trunc">${t("chat.composer.outils")}${activeTools.length ? ' · ' + activeTools.length : ''}</span><${Icon} n="chevron" class="cv-ctl-caret" /></button>`}
+        ${workdir && html`<button class="cv-ctl" title=${workdir} onClick=${() => app.set({ inspector: true })}><span class="trunc">${workdir.split('/').pop()}</span></button>`}
         <span class="grow"></span>
         <button class="icon-btn vm-open" aria-label=${t('vm.open')} title=${t('vm.open')} onClick=${talk}><${Icon} n="mic" /></button>
         ${size ? html`<button class=${cls('ctx', pct >= 85 && 'hot')} title=${t("chat.composer.contexte_utilise") + used + ' / ' + size + ' tokens'} onClick=${native ? compact : compactSession}>

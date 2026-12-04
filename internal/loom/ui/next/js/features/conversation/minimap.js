@@ -2,12 +2,13 @@
 // Codex ou Conductor. Les traits des demandes sont plus longs ; ceux des
 // messages visibles s'éclairent. Survol : début du message ; clic : on y va.
 import { html, useState, useEffect, useRef, cls } from '../../core/lib.js';
+import { t } from '../../core/i18n.js';
 
 const MARKS = '.msg-user, .msg-ai';
 
 function preview(el) {
   const text = (el.querySelector('.bubble, .md') || el).textContent || '';
-  return text.replace(/\s+/g, ' ').trim().slice(0, 90);
+  return text.replace(/\s+/g, ' ').trim().slice(0, 220);
 }
 
 export function Minimap({ scroller }) {
@@ -78,6 +79,6 @@ export function Minimap({ scroller }) {
   return html`<nav class="minimap" aria-label="Messages" onMouseLeave=${() => setHover(-1)}>
     ${shown.map((m, n) => { const i = from + n; return html`<button key=${i} type="button" class=${cls('mm-tick', m.user && 'user', i >= seen[0] && i <= seen[1] && 'on')}
       aria-label=${m.text} onMouseEnter=${() => setHover(i)} onFocus=${() => setHover(i)} onClick=${() => go(i)}><i></i></button>`; })}
-    ${hover >= from && hover < from + span && marks[hover]?.text && html`<span class="mm-tip" style=${`--i:${hover - from};--n:${shown.length}`}>${marks[hover].text}</span>`}
+    ${hover >= from && hover < from + span && marks[hover]?.text && html`<span class="mm-tip" style=${`--i:${hover - from};--n:${shown.length}`}><b>${t(marks[hover].user ? 'conv.mark_user' : 'conv.mark_ai')}</b><span>${marks[hover].text}</span></span>`}
   </nav>`;
 }

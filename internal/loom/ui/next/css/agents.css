@@ -18,7 +18,7 @@
 .cm-main.with-ambient>.cm-body,.cm-main.with-ambient>.phone-agent-views{position:relative;z-index:1}
 .cm-main.with-ambient>.cm-sh{position:absolute;top:0;left:0;right:0;z-index:6;border-bottom:0;background:transparent;pointer-events:none}
 .cm-main.with-ambient>.cm-sh>*{pointer-events:auto}
-.cm-main.with-ambient>.cm-sh::before{content:"";position:absolute;inset:0 0 -32px 0;z-index:-1;pointer-events:none;background:linear-gradient(to bottom,var(--panel) 0%,color-mix(in srgb,var(--panel) 92%,transparent) 38%,color-mix(in srgb,var(--panel) 62%,transparent) 66%,color-mix(in srgb,var(--panel) 18%,transparent) 86%,transparent 100%)}
+.cm-main.with-ambient>.cm-sh::before{content:"";position:absolute;inset:0 0 -64px 0;z-index:-1;pointer-events:none;background:linear-gradient(to bottom,var(--panel) 0%,color-mix(in srgb,var(--panel) 97%,transparent) 34%,color-mix(in srgb,var(--panel) 86%,transparent) 56%,color-mix(in srgb,var(--panel) 62%,transparent) 72%,color-mix(in srgb,var(--panel) 30%,transparent) 86%,color-mix(in srgb,var(--panel) 8%,transparent) 95%,transparent 100%)}
 .cm-main.with-ambient .cm-conv{background:var(--panel-veil)}
 .cm-main.with-ambient .cm-conv .thread{overflow-x:hidden}
 .cm-main.with-ambient .cm-conv .thread-in{position:relative;z-index:1;padding-top:calc(var(--head-h) + 22px)}
