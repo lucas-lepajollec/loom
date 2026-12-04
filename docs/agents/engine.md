@@ -26,6 +26,16 @@ engine serves with the same JSON envelope (`{success, data}` /
 | Settings | settings, CLIs (enable, install), model configuration, cases |
 | Events | `session:*`, `approval:*`, `hook:stop`, `hook:prompt_submitted`, `transcript:complete`, `cron:*`, `subagent:*`, `sse:heartbeat` |
 
+The Loom terminal WebSocket accepts `sync=1` with the capture options
+`lines`, `tail`, and `alt`. It sends a screen and bounded scrollback frame
+(`s`, with text in `d`, pane columns and rows in `c` and `r`, and the history
+line count in `h`) before live output, after a pane resize, or when the
+subscriber falls behind. A tmux redraw updates the visible pane at the handoff
+to live output. The live stream also carries idle heartbeats (`h`).
+The browser reconnects with backoff and applies the current pane geometry.
+External Codeman sessions continue to use their existing WebSocket and HTTP
+screen capture endpoints.
+
 Codeman features Loom never exposed (respawn and Ralph loops, orchestrator
 plans, Docker/remote cases, tunnels, voice, web tabs, multi-user) are not
 part of the engine. Loom already has its own machines, voice, policy and
@@ -81,6 +91,7 @@ When a CLI changes:
 | `go test -race ./internal/loom/agentengine` | Readers (Claude, Codex modern and legacy, Antigravity with WAL and overflow pages), edits and diffs, dialogs, working lines, argv, schedules, the HTTP contract, and a real shell session in tmux including an engine restart |
 | `go test ./internal/loom` | Backend selection, gateway routing, Codeman gateway behaviour |
 | `make check-ui` | Interface modules and tests |
+| `node tools/tests/ui-routes/agent-terminal.mjs bin/loom` | Chromium with an isolated Loom and tmux. Checks panel drags, pane geometry, scrollback, offline recovery, restart, and session switching. Run after `make build` and `npm ci --prefix tools/tests/ui-routes`, with Playwright Chromium installed. |
 | `LOOM_REAL_TRANSCRIPT=<file> go test -run TestReal ./internal/loom/agentengine` | Readers against real transcripts, reporting counts only |
 | `tools/check-agent-clis.sh` | Installed CLIs against the verified baseline |
 

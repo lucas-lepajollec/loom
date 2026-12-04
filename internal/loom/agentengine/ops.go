@@ -1,6 +1,7 @@
 package agentengine
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -325,7 +326,7 @@ func (e *Engine) handleWaitOutput(w http.ResponseWriter, r *http.Request) (any, 
 	off := rs.stream.end()
 	if q.Get("from") == "buffer" {
 		off -= 256 << 10
-		if c, err := rs.tmux().capture(rs.snapshot().MuxName, true, 2000); err == nil {
+		if c, err := rs.tmux().capture(context.Background(), rs.snapshot().MuxName, true, 2000); err == nil {
 			hay := stripANSI(c.Data)
 			if nocase {
 				hay = strings.ToLower(hay)

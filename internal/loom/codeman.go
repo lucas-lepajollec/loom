@@ -809,8 +809,21 @@ func handleCodemanWS(w http.ResponseWriter, r *http.Request) {
 		u.Scheme = "ws"
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/ws/sessions/" + id + "/terminal"
-	if cid := r.URL.Query().Get("cid"); codemanClientIDRe.MatchString(cid) {
-		u.RawQuery = url.Values{"cid": {cid}}.Encode()
+	query := r.URL.Query()
+	forward := url.Values{}
+	if cid := query.Get("cid"); codemanClientIDRe.MatchString(cid) {
+		forward.Set("cid", cid)
+	}
+	if c.URL == nativeAgentsURL && query.Get("sync") == "1" {
+		forward.Set("sync", "1")
+		for _, k := range []string{"lines", "tail", "alt"} {
+			if v := query.Get(k); v != "" {
+				forward.Set(k, v)
+			}
+		}
+	}
+	if len(forward) > 0 {
+		u.RawQuery = forward.Encode()
 	}
 	header := http.Header{}
 	if auth := codemanAuthHeader(c); auth != "" {
