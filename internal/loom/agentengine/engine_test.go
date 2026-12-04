@@ -81,6 +81,8 @@ func TestWorkingLines(t *testing.T) {
 		{"codex", "› Ask Codex to do anything", false},
 		{"antigravity", "⠋  Thinking...", true},
 		{"antigravity", ">   Auto mode", false},
+		{"antigravity", "⣽  4/9 steps · Reading the schema 18s\n>\nesc to cancel        auto · Gemini · high", true},
+		{"antigravity", ">\n? for shortcuts        auto · Gemini · high", false},
 	}
 	for _, c := range cases {
 		if got := profileFor(c.mode).WorkingLine.MatchString(c.screen); got != c.working {

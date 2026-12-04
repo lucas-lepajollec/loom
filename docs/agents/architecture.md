@@ -30,6 +30,8 @@ CLI hooks ── `loom agent-hook <event>` ────────────�
 | `hooks.go` | Claude Code hooks and status line, passed with `--settings` for that launch only. Nothing is written into the project or the user's Claude settings |
 | `transcript.go`, `conversation.go` | Incremental readers: Claude JSONL (prompts, answers, tool calls and results, queued prompts), Codex rollout (messages, commands, file changes, turn errors) |
 | `antigravity.go`, `sqlite.go` | Antigravity conversations: a read-only SQLite reader in Go (with the WAL) and a protobuf wire decoder for the `steps` table |
+| `opencode.go` | OpenCode conversations: reads `session_v2`/`session_message`/`session_part` (and legacy 1.x tables) from `opencode.db` with WAL support, tool calls, reasoning, edits, compaction, errors and model |
+| `pi.go` | Pi conversations: incremental JSONL reader for `~/.pi/agent/sessions`, covering prompts, answers, reasoning, tool calls, `!` commands, compaction, errors, interruptions and model |
 | `edits.go`, `inspect.go`, `extras.go` | File changes with diffs, Git status of every repository in the folder, file tree and preview, uploads, activity, Claude subagents, resumable history, reboot restore, token counts |
 | `approvals.go` | Requests waiting on the user: permission and question dialogs, idle prompts. Claude dialogs are answered from Loom; other CLIs' dialogs are shown with their screen and answered in the terminal |
 | `cron.go` | Scheduled launches (once, interval, daily, weekly), with run history |
@@ -44,6 +46,8 @@ CLI hooks ── `loom agent-hook <event>` ────────────�
 | Claude Code | `--session-id` / `--resume`, `--model`, `--effort`, permission mode, `--settings` with hooks | `~/.claude/projects/<folder>/<id>.jsonl`, path confirmed by every hook | Hooks: prompt submitted, stop, subagent stop, permission request, notifications; status line gives model, cost and context | Answered from Loom: option digits and Esc, checked against the screen first |
 | Codex | `--model`, `model_reasoning_effort`, `resume <thread>`, approvals bypass setting, no update prompt at start | `~/.codex/sessions/…/rollout-*.jsonl` matched by folder and start time | Working line on screen; a turn ends when it goes idle | Read off the screen, answered in the terminal |
 | Antigravity | `--model`, `--effort`, `--conversation <id>`, approvals setting | `~/.gemini/antigravity-cli/conversations/<id>.db` matched by workspace and start time | Working line on screen | Read off the screen, answered in the terminal |
+| OpenCode | `--model`, `--continue` | `~/.local/share/opencode/opencode.db` (`session_v2`, `session_message`, `session_part`, WAL) matched by folder and start time | Working line on screen | Terminal |
+| Pi | `--model`, `--continue` | `~/.pi/agent/sessions/--<folder>--/*.jsonl` matched by folder and start time | Working line on screen | Terminal |
 | Others | Profile argv; latest conversation where the CLI supports it | Terminal | Screen heuristics | Terminal |
 
 A first launch in a folder answers the CLI's workspace-trust dialog for the
@@ -86,7 +90,7 @@ quotas. With the engine:
 - Prompts keep their line breaks.
 - Typing `/` in the composer lists the session's CLI commands
   (`slash.js`, `GET /sessions/:id/commands`).
-- Antigravity sessions open in conversation view.
+- Antigravity, OpenCode and Pi sessions open in conversation view.
 
 ## Codeman
 

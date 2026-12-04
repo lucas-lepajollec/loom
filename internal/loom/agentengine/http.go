@@ -151,6 +151,10 @@ func (e *Engine) Handler() http.Handler {
 		}
 		return map[string]any{"tools": tools}, nil
 	})
+	h("GET /api/v1/sessions/{id}/background", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		tasks, err := e.BackgroundTasks(r.PathValue("id"))
+		return map[string]any{"tasks": tasks}, err
+	})
 	h("GET /api/v1/sessions/{id}/run-summary", func(w http.ResponseWriter, r *http.Request) (any, error) { return e.RunSummary(r.PathValue("id")) })
 	h("GET /api/v1/sessions/{id}/git-status", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return e.GitStatus(r.PathValue("id"), r.URL.Query().Get("fresh") == "1")
@@ -617,35 +621,20 @@ func (e *Engine) handleTerminalCapture(w http.ResponseWriter, r *http.Request) (
 	lines, _ := strconv.Atoi(q.Get("lines"))
 	tail, _ := strconv.Atoi(q.Get("tail"))
 	rs.mu.Lock()
-	name := rs.s.MuxName
+	name, t := rs.s.MuxName, rs.tmux()
 	rs.mu.Unlock()
 	out := map[string]any{"terminalBuffer": "", "source": "mux-visible", "truncated": false, "fullSize": 0}
-	if name == "" || !rs.tmux().hasSession(name) {
+	if name == "" || !t.hasSession(name) {
 		out["source"] = "history"
 		return out, nil
 	}
-	c, err := rs.tmux().capture(name, full, lines)
+	c, full, err := captureTerminal(r.Context(), t, name, full, lines, q.Get("alt") == "recording")
 	if err != nil {
 		return nil, &apiError{422, "OPERATION_FAILED", err.Error()}
 	}
-	if full && c.Alternate && q.Get("alt") == "recording" {
-		c2, err := rs.tmux().capture(name, false, 0)
-		if err == nil {
-			c = c2
-			full = false
-		}
-	}
-	data := c.Data
-	out["fullSize"] = len(data)
-	if tail > 0 && len(data) > tail {
-		cut := len(data) - tail
-		for cut < len(data) && (data[cut]&0xC0) == 0x80 {
-			cut++
-		}
-		if i := strings.Index(data[cut:], "\n"); i >= 0 && i < 4096 {
-			cut += i + 1
-		}
-		data = data[cut:]
+	data := tailTerminal(c.Data, tail)
+	out["fullSize"] = len(c.Data)
+	if len(data) < len(c.Data) {
 		out["truncated"] = true
 		out["truncationReason"] = "tail"
 	}
@@ -660,10 +649,40 @@ func (e *Engine) handleTerminalCapture(w http.ResponseWriter, r *http.Request) (
 	return out, nil
 }
 
-const (
-	syncStart = "\x1b[?2026h"
-	syncEnd   = "\x1b[?2026l"
-)
+func captureTerminal(ctx context.Context, t *tmux, name string, full bool, lines int, alternateVisible bool) (capture, bool, error) {
+	c, err := t.capture(ctx, name, full, lines)
+	if err == nil && full && c.Alternate && alternateVisible {
+		if visible, err := t.capture(ctx, name, false, 0); err == nil {
+			return visible, false, nil
+		}
+	}
+	return c, full, err
+}
+
+func tailTerminal(data string, tail int) string {
+	if tail <= 0 || len(data) <= tail {
+		return data
+	}
+	cut := len(data) - tail
+	for cut < len(data) && (data[cut]&0xC0) == 0x80 {
+		cut++
+	}
+	if i := strings.IndexByte(data[cut:], '\n'); i >= 0 && i < 4096 {
+		cut += i + 1
+	}
+	return data[cut:]
+}
+
+type terminalMessage struct {
+	T   string `json:"t"`
+	D   string `json:"d"`
+	C   int    `json:"c"`
+	R   int    `json:"r"`
+	V   string `json:"v"`
+	F   bool   `json:"f"`
+	Seq *int64 `json:"seq"`
+	Cid string `json:"cid"`
+}
 
 func (e *Engine) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	rs := e.get(r.PathValue("id"))
@@ -671,122 +690,196 @@ func (e *Engine) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	defer conn.CloseNow()
 	conn.SetReadLimit(1 << 20)
 	if rs == nil {
 		conn.Close(4004, "Session not found")
 		return
 	}
-	rs.mu.Lock()
-	running := rs.s.PID != nil
-	rs.mu.Unlock()
-	if !running {
+	running := func() bool {
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		return rs.s.PID != nil
+	}
+	if !running() {
 		conn.Close(4009, "Session not running")
 		return
 	}
-	rs.attach()
-	subID, out := rs.subscribe()
-	defer rs.unsubscribe(subID)
 	claim := new(int)
 	defer rs.releaseDesktop(claim)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+
+	q := r.URL.Query()
+	syncScreen := q.Get("sync") == "1"
+	lines, _ := strconv.Atoi(q.Get("lines"))
+	tail, _ := strconv.Atoi(q.Get("tail"))
+	if tail <= 0 {
+		tail = 1 << 20
+	}
+	write := func(msg any) bool {
+		data, err := json.Marshal(msg)
+		if err != nil {
+			return false
+		}
+		wctx, done := context.WithTimeout(ctx, 10*time.Second)
+		defer done()
+		return conn.Write(wctx, websocket.MessageText, data) == nil
+	}
+
+	var sub *terminalSubscription
+	defer func() {
+		if sub != nil {
+			rs.unsubscribe(sub)
+		}
+	}()
+	openStream := func() bool {
+		rs.attach()
+		c, ok := func() (capture, bool) {
+			rs.attachMu.Lock()
+			defer rs.attachMu.Unlock()
+			rs.mu.Lock()
+			cmd, name, t := rs.cmd, rs.s.MuxName, rs.tmux()
+			rs.mu.Unlock()
+			if cmd == nil {
+				return capture{}, false
+			}
+			sub = rs.subscribe()
+			if !syncScreen {
+				return capture{}, true
+			}
+			c, _, err := captureTerminal(ctx, t, name, true, min(max(lines, 1), 100000), q.Get("alt") == "recording")
+			if err != nil || c.Cols <= 0 || c.Rows <= 0 {
+				return capture{}, false
+			}
+			// Pending bytes can predate the capture. A fresh tmux redraw covers
+			// the transition to live output while keeping captured scrollback.
+			for pending := len(sub.out); pending > 0; pending-- {
+				<-sub.out
+			}
+			err = t.refreshClient(ctx, name, cmd.Process.Pid)
+			return c, err == nil
+		}()
+		if !ok || !syncScreen {
+			return ok
+		}
+		return write(struct {
+			T string `json:"t"`
+			D string `json:"d"`
+			C int    `json:"c"`
+			R int    `json:"r"`
+			H int    `json:"h"`
+		}{"s", tailTerminal(c.Data, min(tail, 1<<20)), c.Cols, c.Rows, c.HistLines})
+	}
+
+	incoming := make(chan terminalMessage)
 	go func() {
+		defer cancel()
 		for {
 			_, data, err := conn.Read(ctx)
 			if err != nil {
-				cancel()
 				return
 			}
-			var m struct {
-				T   string `json:"t"`
-				D   string `json:"d"`
-				C   int    `json:"c"`
-				R   int    `json:"r"`
-				V   string `json:"v"`
-				F   bool   `json:"f"`
-				Seq *int64 `json:"seq"`
-				Cid string `json:"cid"`
-			}
+			var m terminalMessage
 			if json.Unmarshal(data, &m) != nil {
 				continue
 			}
-			switch m.T {
-			case "i":
-				if len(m.D) > 256<<10 {
-					continue
-				}
-				apply := true
-				if m.Seq != nil && m.Cid != "" {
-					apply = rs.shouldApply(m.Cid, *m.Seq)
-				}
-				ok := true
-				if apply {
-					ok = rs.writeRaw(m.D)
-				}
-				if m.Seq != nil && ok {
-					_ = conn.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"t":"ia","seq":%d}`, *m.Seq)))
-				}
-			case "z":
-				if m.C >= 1 && m.C <= 500 && m.R >= 1 && m.R <= 200 {
-					c, rr := rs.resize(m.C, m.R, m.V, claim, m.F)
-					_ = conn.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"t":"zc","c":%d,"r":%d}`, c, rr)))
-				}
+			select {
+			case incoming <- m:
+			case <-ctx.Done():
+				return
 			}
 		}
 	}()
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
+	if !openStream() {
+		return
+	}
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
 	var batch []byte
 	flush := time.NewTimer(time.Hour)
+	flush.Stop()
 	defer flush.Stop()
 	send := func() bool {
 		if len(batch) == 0 {
 			return true
 		}
-		msg, _ := json.Marshal(map[string]string{"t": "o", "d": syncStart + string(batch) + syncEnd})
+		select {
+		case <-sub.done:
+			return true
+		default:
+		}
+		// Preserve the PTY byte stream. Inserting a sync escape here can
+		// interrupt an escape sequence split across two PTY reads.
+		ok := write(map[string]string{"t": "o", "d": string(batch)})
 		batch = batch[:0]
-		wctx, c := context.WithTimeout(ctx, 10*time.Second)
-		defer c()
-		return conn.Write(wctx, websocket.MessageText, msg) == nil
+		return ok
 	}
+
 	for {
 		select {
+		case <-sub.done:
+			// A gap or a resize supersedes all bytes from this subscription.
+			batch = batch[:0]
+			flush.Stop()
+			if !running() {
+				conn.Close(4009, "Session terminated")
+				return
+			}
+			if !openStream() || (!syncScreen && !write(map[string]string{"t": "r"})) {
+				return
+			}
+		default:
+		}
+
+		select {
 		case <-ctx.Done():
-			conn.Close(websocket.StatusNormalClosure, "")
 			return
-		case b, ok := <-out:
-			if !ok {
-				// Detached (exit) or fell behind: tell the view to re-read.
-				rs.mu.Lock()
-				running := rs.s.PID != nil
-				rs.mu.Unlock()
-				if !running {
-					conn.Close(4009, "Session terminated")
+		case <-e.stop:
+			conn.Close(websocket.StatusGoingAway, "Agent engine stopping")
+			return
+		case <-sub.done:
+			continue
+		case m := <-incoming:
+			switch m.T {
+			case "i":
+				if len(m.D) > 256<<10 {
+					continue
+				}
+				apply := m.Seq == nil || m.Cid == "" || rs.shouldApply(m.Cid, *m.Seq)
+				if (!apply || rs.writeRaw(m.D)) && m.Seq != nil && !write(map[string]any{"t": "ia", "seq": *m.Seq}) {
 					return
 				}
-				_ = conn.Write(ctx, websocket.MessageText, []byte(`{"t":"r"}`))
-				subID, out = rs.subscribe()
-				continue
+			case "z":
+				if m.C < 12 || m.C > 500 || m.R < 4 || m.R > 200 {
+					continue
+				}
+				c, rr, err := rs.resize(ctx, m.C, m.R, m.V, claim, m.F)
+				if err != nil || !write(map[string]any{"t": "zc", "c": c, "r": rr}) {
+					return
+				}
+			}
+		case b := <-sub.out:
+			if len(batch) == 0 {
+				flush.Reset(16 * time.Millisecond)
 			}
 			batch = append(batch, b...)
-			if len(batch) > 32<<10 {
+			if len(batch) >= 32<<10 {
+				flush.Stop()
 				if !send() {
 					return
 				}
-			} else {
-				flush.Reset(16 * time.Millisecond)
 			}
 		case <-flush.C:
 			if !send() {
 				return
 			}
-		case <-tick.C:
-			rs.mu.Lock()
-			running := rs.s.PID != nil
-			rs.mu.Unlock()
-			if !running {
-				send()
+		case <-heartbeat.C:
+			if !running() {
 				conn.Close(4009, "Session terminated")
+				return
+			}
+			if syncScreen && !write(map[string]string{"t": "h"}) {
 				return
 			}
 		}

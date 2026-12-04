@@ -22,7 +22,7 @@ type Profile struct {
 	Binary     string
 	Install    string
 	// Transcript is where the conversation is read: claude-jsonl, codex-rollout,
-	// antigravity-db or screen.
+	// antigravity-db, opencode-db, pi-jsonl or screen.
 	Transcript string
 	// Hooks: the CLI reports its lifecycle to Loom (claude).
 	Hooks bool
@@ -107,7 +107,9 @@ var profiles = []*Profile{
 		Install:      "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 		Transcript:   "antigravity-db",
 		Hooks:        false,
-		WorkingLine:  regexp.MustCompile(`(?m)^[⠀-⣿]  [A-Z][A-Za-z ]{2,30}(?:\.\.\.|…)`),
+		// The spinner line also carries step counts and long status text;
+		// the footer reads "esc to cancel" for the whole turn.
+		WorkingLine:  regexp.MustCompile(`(?m)^[⠀-⣿]  [A-Z][A-Za-z ]{2,30}(?:\.\.\.|…)|esc to cancel`),
 		PromptMarker: regexp.MustCompile(`(?m)^\s*[>❯›]\s`),
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "antigravityConfig",
 		Efforts: []string{"low", "medium", "high", "xhigh", "max"},
@@ -123,7 +125,7 @@ var profiles = []*Profile{
 	{
 		ID: "opencode", Label: "OpenCode", ShortBadge: "OC", Kind: "agent", Binary: "opencode",
 		Install:      "npm install -g opencode-ai",
-		Transcript:   "screen",
+		Transcript:   "opencode-db",
 		WorkingLine:  regexp.MustCompile(`(?i)esc (?:to )?interrupt|working…|⬝⬝`),
 		PromptMarker: regexp.MustCompile(`(?m)^\s*[┃>]`),
 		Resume:       "latest", ModelFlag: true, ConfigKey: "openCodeConfig",
@@ -140,7 +142,7 @@ var profiles = []*Profile{
 	{
 		ID: "pi", Label: "Pi", ShortBadge: "PI", Kind: "agent", Binary: "pi",
 		Install:     "npm install -g @mariozechner/pi-coding-agent",
-		Transcript:  "screen",
+		Transcript:  "pi-jsonl",
 		WorkingLine: regexp.MustCompile(`(?i)working\.\.\.|esc to (?:interrupt|abort)`),
 		Resume:      "latest", ModelFlag: true, ConfigKey: "piConfig",
 		ContinueArg: []string{"--continue"},

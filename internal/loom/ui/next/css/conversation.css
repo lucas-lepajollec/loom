@@ -12,15 +12,24 @@
 .cv-more{align-self:center;height:28px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:none;font-size:12.5px;color:var(--text-3);cursor:pointer}
 .cv-more:hover{color:var(--text);border-color:var(--line-strong)}
 
-/* Barre à traits (minimap) : à gauche du fil, un trait par message. */
-.minimap{position:absolute;left:18px;top:50%;transform:translateY(-50%);z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-height:min(60%,360px);padding:6px 0;animation:in-fade var(--mid) var(--ease)}
-.mm-tick{flex:0 1 6px;min-height:3px;width:28px;display:flex;align-items:center;justify-content:flex-start;padding:0;border:0;background:none;cursor:pointer}
-.mm-tick i{display:block;width:7px;height:1.5px;border-radius:2px;background:var(--text-4);opacity:.6;transition:width var(--mid) var(--out),background-color var(--fast),opacity var(--fast)}
-.mm-tick.user i{width:13px;opacity:.85}
+/* Barre à traits : un trait par message, centrée sur la hauteur du fil
+   (le composeur qui grandit ne la déplace pas). Au survol, les traits
+   s'allongent autour du pointeur comme un dock et l'aperçu du message suit. */
+.minimap{position:absolute;left:14px;top:50%;transform:translateY(-50%);z-index:2;display:flex;flex-direction:column;align-items:flex-start;max-height:min(62%,420px);padding:10px 14px 10px 4px;animation:in-fade var(--mid) var(--ease)}
+.mm-tick{flex:0 1 9px;min-height:5px;width:34px;display:flex;align-items:center;justify-content:flex-start;padding:0;border:0;background:none;cursor:pointer}
+.mm-tick i{display:block;width:8px;height:2px;border-radius:2px;background:var(--text-4);opacity:.55;transition:width 220ms cubic-bezier(.2,.8,.2,1),background-color 160ms,opacity 160ms}
+.mm-tick.user i{width:14px;opacity:.8}
 .mm-tick.on i{background:var(--text-2);opacity:1}
-.mm-tick:hover i,.mm-tick:focus-visible i{background:var(--text);opacity:1;width:18px}
+.minimap:hover .mm-tick i{opacity:.7}
+.mm-tick:has(+.mm-tick+.mm-tick:hover) i,.mm-tick:hover+.mm-tick+.mm-tick i{width:15px}
+.mm-tick:has(+.mm-tick:hover) i,.mm-tick:hover+.mm-tick i{width:21px;opacity:.9}
+.mm-tick:hover i,.mm-tick:focus-visible i{width:28px;background:var(--text);opacity:1}
 .mm-tick:focus-visible{outline:0}
-.mm-tip{position:absolute;left:34px;top:calc(var(--i) / var(--n) * 100%);transform:translateY(-30%);width:max-content;max-width:300px;padding:6px 10px;border-radius:8px;background:var(--raised);box-shadow:var(--shadow-pop);color:var(--text-2);font-size:12.5px;line-height:1.4;pointer-events:none;animation:in-fade var(--fast) var(--ease)}
+.mm-tip{position:absolute;left:46px;top:calc(var(--i) / var(--n) * 100%);transform:translateY(-35%);display:flex;flex-direction:column;gap:3px;width:280px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--raised);box-shadow:var(--shadow-pop);pointer-events:none;transition:top 180ms cubic-bezier(.2,.8,.2,1);animation:mm-tip-in 160ms var(--out)}
+.mm-tip b{font-size:11.5px;font-weight:500;color:var(--text-3)}
+.mm-tip span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px;line-height:1.45;color:var(--text)}
+@keyframes mm-tip-in{from{opacity:0;transform:translate(-4px,-35%)}to{opacity:1;transform:translateY(-35%)}}
+@media (prefers-reduced-motion:reduce){.mm-tick i,.mm-tip{transition:none;animation:none}}
 @media (max-width:1100px),(hover:none){.minimap{display:none}}
 
 /* Un tour de l'agent */
@@ -84,6 +93,14 @@
 /* Composeur : la demande de l'agent se pose au-dessus du champ */
 .cv-comp .cv-stack{width:100%;max-width:780px;display:flex;flex-direction:column;gap:8px}
 .cv-comp .cv-stack>.composer{max-width:none}
+.cv-background{min-width:0;margin:0 6px 6px;padding:2px 12px;border-radius:12px;background:color-mix(in srgb,var(--surface) 88%,transparent);color:var(--text-2);font-size:12px}
+.cv-background>summary{width:fit-content;padding:5px 0;cursor:pointer}
+.cv-background>summary>.spinner{display:inline-block;width:10px;height:10px;margin:0 6px;vertical-align:-1px}
+.cv-background-list{display:grid;gap:4px;max-height:30dvh;overflow:auto;overscroll-behavior:contain;margin:0;padding:3px 0 4px;list-style:none}
+.cv-background-list>li{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.cv-background-list code{font:12px/1.45 var(--mono);white-space:pre-wrap}
+.cv-background-meta{display:inline-flex;gap:8px;color:var(--text-3);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.cv-background .spinner{animation:none}}
 .cv-approval-stack{display:grid;gap:8px;min-width:0;max-height:min(460px,50dvh);overflow:auto;overscroll-behavior:contain;flex:none}
 .cv-approval-count{font-size:12px;font-weight:500;color:var(--text-3);padding:2px 4px 0}
 .cv-tray{display:flex;flex-direction:column;min-width:0;gap:10px;padding:12px;border:1px solid var(--line);border-radius:var(--r-xl);background:var(--surface)}
@@ -235,3 +252,19 @@
 .cv-menu-more .ico.up{transform:rotate(180deg)}
 /* Un menu peut être long (modèles + effort) : la pile lui laisse la place. */
 .cv-approval-stack:has(.cv-menu){max-height:min(680px,72dvh);overflow-y:auto;overscroll-behavior:contain}
+
+/* Le composeur flotte sur le bas du fil : la barre de défilement descend
+   jusqu'en bas et la place du dernier message est réservée (--cv-dock). */
+@media (min-width:761px){
+  .cm-conv:not(.compact),.chat-col:not(.is-empty){position:relative}
+  .cm-conv:not(.compact)>.cm-composer,.chat-col:not(.is-empty)>.composer-wrap{position:absolute;left:0;right:0;bottom:0;z-index:4;pointer-events:none}
+  .cm-conv:not(.compact)>.cm-composer>*,.chat-col:not(.is-empty)>.composer-wrap>*{pointer-events:auto}
+  .cm-conv:not(.compact)>.cm-composer{background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--panel) 82%,transparent) 26%,var(--panel) 62%)}
+  .cm-conv:not(.compact) .thread-in,.chat-col:not(.is-empty) .thread-in{padding-bottom:calc(var(--cv-dock,150px) + 20px)}
+  .cm-conv:not(.compact) .cv-jump,.chat-col:not(.is-empty) .cv-jump{bottom:calc(var(--cv-dock,150px) + 10px)}
+}
+/* Barre du composeur : réglages en menus, flèche après le texte. */
+.cv-ctl-caret{width:12px!important;height:12px!important;opacity:.55;margin-left:-1px}
+.cv-ctl:hover .cv-ctl-caret,.cv-ctl.on .cv-ctl-caret{opacity:.9}
+.composer-bar .icon-btn.on{background:var(--hover);color:var(--text)}
+.cv-sent .msg-user{opacity:.86}

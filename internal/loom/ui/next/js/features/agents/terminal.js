@@ -1,21 +1,19 @@
 import { extractUrlsFromText } from './panel-helpers.js';
 import { mergePreviewUrls } from './panel-state.js';
-// Terminal natif d'une session Codeman, rendu par xterm.js. Le WebSocket ne
-// renvoie pas l'historique : on lit d'abord l'écran courant par HTTP, puis on
-// s'attache au flux. Une reconnexion relit l'écran, ne rejoue aucune saisie.
 import { lt } from './labels.js';
 import { t } from '../../core/i18n.js';
 import { html, useEffect, useRef, useState, cls } from '../../core/lib.js';
 import { visibleConnection } from '../../core/poll.js';
-import { loadXterm, disposeTerm } from '../../ui/xterm.js';
+import { loadXterm, disposeTerm, observeTerminalSize, terminalWriter, viewportOffset, restoreViewport } from '../../ui/xterm.js';
 import { Icon } from '../../ui/icons.js';
 import { api, sendPrompt, terminalClientId } from './client.js';
+import { agents } from './store.js';
 import { agentDraftKey } from './actions.js';
 import { toast } from '../../ui/dialog.js';
 import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import {
   panelState, previewFor, openPreview, mergeDetectedDocs,
-  normalizeSessionPath, extractOsc8Uris, extractFilesFromText, findFileLinksInLine,
+  normalizeSessionPath, extractFilesFromText, findFileLinksInLine,
 } from './panel-state.js';
 
 const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -28,11 +26,18 @@ const viewport = () => innerWidth < 600 ? 'mobile' : innerWidth < 768 ? 'tablet'
 // de secours, plus étroite, elle donne trop de colonnes et le texte déborde du
 // panneau quand la vraie police arrive. On l'attend (borné), et on re-mesure
 // si elle arrive après.
-function fontsReady(size) {
+async function fontsReady(size, signal) {
   const fam = cssVar('--mono').split(',')[0].trim() || 'monospace';
-  if (!document.fonts?.load) return Promise.resolve();
+  if (!document.fonts?.load || signal.aborted) return;
+  let timeout, finish;
+  const deadline = new Promise(resolve => {
+    finish = resolve;
+    timeout = setTimeout(finish, 3000);
+    signal.addEventListener('abort', finish, { once: true });
+  });
   const wait = Promise.all([document.fonts.load(`${size}px ${fam}`), document.fonts.load(`bold ${size}px ${fam}`)]).catch(() => {});
-  return Promise.race([wait, new Promise(r => setTimeout(r, 3000))]);
+  try { await Promise.race([wait, deadline]); }
+  finally { clearTimeout(timeout); signal.removeEventListener('abort', finish); }
 }
 
 export function theme() {
@@ -73,14 +78,10 @@ function Accessory({ send, ctrl, setCtrl, dismiss, persistent, connected }) {
 const ctrlByte = ch => { const c = ch.toUpperCase().charCodeAt(0); return c >= 64 && c <= 95 ? String.fromCharCode(c - 64) : ch === ' ' ? '\x00' : ch === '?' ? '\x7f' : ch; };
 
 const TAIL = 1024 * 1024;
-// Instantané de l'écran par session : rouvrir une session l'affiche aussitôt,
-// puis l'historique à jour le remplace.
-const snapshots = new Map();
-// Rendu GPU coupé pour la visite si le navigateur a perdu le contexte WebGL
-// ou s'il s'est montré lent (rendu logiciel), comme Codeman.
 const glOff = () => { try { return sessionStorage.getItem('loom.term.nogl') === '1'; } catch (_) { return false; } };
 const markGlOff = () => { try { sessionStorage.setItem('loom.term.nogl', '1'); } catch (_) {} };
 const historyQuery = (shell, lines) => `full=1&tail=${TAIL}&lines=${lines}` + (shell ? '&alt=recording' : '');
+const validGrid = (cols, rows) => Number.isInteger(cols) && Number.isInteger(rows) && cols > 0 && rows > 0;
 
 export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = false, fit = true, fontSize = 13, focus = false, readOnly = false, scrollback = 20000, onState, phoneControls = false }) {
   const box = useRef(), termRef = useRef(), workingDirRef = useRef(workingDir);
@@ -90,7 +91,8 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
   const [over, setOver] = useState(false);
   // Taille imposée par un autre écran, plus grande que ce panneau.
   const [foreign, setForeignState] = useState(false);
-  const reclaimRef = useRef(null), inputRef = useRef(null), ctrlRef = useRef(false), saveRef = useRef(null);
+  const reclaimRef = useRef(null), inputRef = useRef(null), ctrlRef = useRef(false), focusRef = useRef(focus);
+  focusRef.current = focus;
   const phone = phoneControls || viewport() === 'mobile';
   const [typing, setTyping] = useState(false);
   // CLI en plein écran : il garde lui-même son historique, la barre de
@@ -100,17 +102,23 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
   const setCtrl = v => { ctrlRef.current = v; setCtrlState(v); };
   const report = s => { setState(s); onState && onState(s); };
   useEffect(() => {
-    let term, fitAddon, ws, ro, stopConn, detach, alive = true, resizeTimer, hollow = false, isForeign = false;
-    const setForeign = v => { if (v !== isForeign) { isForeign = v; if (alive) setForeignState(v); } };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const listen = (target, type, fn, options) => target?.addEventListener?.(type, fn, { ...options, signal });
+    const native = agents.get().conn.backend === 'loom';
+    let term, ws, sizing, writer, stopConn, stopScroll, alive = true, scanTimer, rendererFrame, viewportFrame, hollow = false;
+    let desired, requested, synced = false, isForeign = false;
+    const setForeign = v => { if (v !== isForeign) { isForeign = v; setForeignState(v); } };
+    const updateForeign = () => setForeign(viewport() === 'desktop' && !!desired && term.cols > desired.cols);
     (async () => {
       const w = await loadXterm();
-      // Comme Codeman : texte plus petit sur téléphone pour garder des colonnes.
-      if (viewport() === 'mobile' && fontSize > 10) fontSize = 10;
-      await fontsReady(fontSize);
+      const size = viewport() === 'mobile' ? Math.min(fontSize, 10) : fontSize;
+      await fontsReady(size, signal);
       if (!alive) return;
+      const el = box.current;
       const light = document.documentElement.dataset.theme === 'light';
       term = new w.Terminal({
-        fontFamily: cssVar('--mono') || 'monospace', fontSize, lineHeight: 1.18, letterSpacing: 0, cursorBlink: false,
+        fontFamily: cssVar('--mono') || 'monospace', fontSize: size, lineHeight: 1.18, letterSpacing: 0, cursorBlink: false,
         cursorStyle: 'bar', scrollback, allowProposedApi: true, convertEol: false, minimumContrastRatio: light ? 4.5 : 1,
         disableStdin: readOnly, theme: theme(),
         // Hyperliens OSC 8 émis par les CLI (Antigravity, Claude, Codex…) :
@@ -126,7 +134,7 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
       termRef.current = term;
       // Liens cliquables sur les chemins de fichiers imprimés en texte brut dans
       // le terminal (y compris sur plusieurs lignes enveloppées).
-      const linkDisposable = term.registerLinkProvider?.({
+      term.registerLinkProvider?.({
         provideLinks(bufferLineNumber, callback) {
           try {
             const buf = term.buffer?.active;
@@ -167,15 +175,14 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
       // chemins dans les dernières lignes du buffer) pour faire apparaître
       // l'onglet et le bouton Aperçu sans intervention manuelle.
       const oscUris = [];
-      let scanTimer = 0;
-      const recordOsc8 = chunk => {
-        const uris = extractOsc8Uris(chunk);
-        if (!uris.length) return;
-        for (const u of uris) {
-          oscUris.push(u);
+      term.parser.registerOscHandler(8, data => {
+        const separator = data.indexOf(';');
+        if (separator >= 0 && separator < data.length - 1) {
+          oscUris.push(data.slice(separator + 1));
           if (oscUris.length > 32) oscUris.shift();
         }
-      };
+        return false;
+      });
       const scanDocs = () => {
         scanTimer = 0;
         if (!alive || !term?.buffer?.active) return;
@@ -202,204 +209,233 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
         clearTimeout(scanTimer);
         scanTimer = setTimeout(scanDocs, 450);
       };
-      fitAddon = new w.FitAddon.FitAddon();
+      const fitAddon = new w.FitAddon.FitAddon();
       term.loadAddon(fitAddon);
-      term.open(box.current);
-      // Rendu GPU (WebGL) comme Codeman ; si le contexte est perdu, retour au
-      // rendu DOM pour la visite. Largeurs Unicode 11 pour les emojis.
-      let webgl = null;
+      term.open(el);
+      let webgl;
       if (w.WebglAddon && !glOff()) {
+        const fallback = () => {
+          if (!webgl || rendererFrame) return;
+          markGlOff();
+          rendererFrame = requestAnimationFrame(() => {
+            rendererFrame = 0;
+            webgl?.dispose();
+            webgl = null;
+            term.refresh(0, term.rows - 1);
+            sizing?.schedule();
+          });
+        };
         try {
           webgl = new w.WebglAddon.WebglAddon();
-          webgl.onContextLoss(() => { const gl = webgl; webgl = null; markGlOff(); setTimeout(() => { if (!alive) return; try { gl?.dispose(); } catch (_) {} try { fitAddon.fit(); } catch (_) {} }, 0); });
           term.loadAddon(webgl);
-          // Un redimensionnement lent deux fois de suite (GPU émulé par
-          // logiciel) : retour au rendu DOM pour la visite.
-          let slow = 0;
-          term.onResize(() => {
-            const t0 = performance.now();
-            const once = term.onRender(() => {
-              once.dispose();
-              if (!webgl || performance.now() - t0 < 250 || ++slow < 2) return;
-              // Hors du rendu en cours : xterm lit encore le moteur GPU pendant ce rappel.
-              const gl = webgl; webgl = null; markGlOff();
-              setTimeout(() => { if (!alive) return; try { gl.dispose(); } catch (_) {} try { fitAddon.fit(); } catch (_) {} }, 0);
-            });
-          });
-        } catch (_) { webgl = null; }
+          webgl.onContextLoss(fallback);
+          listen(el, 'webglcontextlost', fallback, { capture: true });
+        } catch (_) {
+          webgl?.dispose();
+          webgl = null;
+        }
       }
       if (w.Unicode11Addon) try { term.loadAddon(new w.Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = '11'; } catch (_) {}
-      let serializer = null;
-      if (w.SerializeAddon) try { serializer = new w.SerializeAddon.SerializeAddon(); term.loadAddon(serializer); } catch (_) { serializer = null; }
-      // Écho prédictif (xterm-zerolag-input, le moteur de Codeman) : la touche
-      // part au CLI comme avant, son caractère s'affiche sans attendre l'écho.
-      let predictor = null;
-      if (!readOnly && w.XtermZerolagInput?.PredictiveEchoAddon) try { predictor = new w.XtermZerolagInput.PredictiveEchoAddon(); term.loadAddon(predictor); } catch (_) { predictor = null; }
-      try { fitAddon.fit(); } catch (_) {}
-      const snapKey = sessionId + (shell ? ':shell' : '');
-      const snap = snapshots.get(snapKey);
-      if (snap && snap.cols === term.cols) term.write(snap.data, () => { if (alive) term.scrollToBottom(); });
-      const saveSnapshot = () => {
-        if (!serializer) return;
+      let predictor;
+      if (!readOnly && w.XtermZerolagInput?.PredictiveEchoAddon) {
         try {
-          snapshots.delete(snapKey);
-          snapshots.set(snapKey, { data: serializer.serialize({ scrollback: 3000 }), cols: term.cols });
-          while (snapshots.size > 12) snapshots.delete(snapshots.keys().next().value);
-        } catch (_) {}
-      };
-      saveRef.current = saveSnapshot;
-      // Le flux en direct s'écrit au plus une fois par image, et pas avant que
-      // l'écriture précédente soit analysée (contrôle du débit).
-      let outQ = [], outBusy = false, outFrame = 0;
-      const outFlush = () => {
-        outFrame = 0;
-        if (!alive || outBusy || !outQ.length) return;
-        const data = outQ.length === 1 ? outQ[0] : outQ.join('');
-        outQ = []; outBusy = true;
-        recordOsc8(data);
-        term.write(data, () => { outBusy = false; scheduleScan(); if (outQ.length) outSchedule(); });
-      };
-      const outSchedule = () => { if (!outFrame) outFrame = document.hidden ? setTimeout(outFlush, 100) : requestAnimationFrame(outFlush); };
-      const output = d => { outQ.push(d); outSchedule(); };
-      // Sur téléphone, toucher le terminal n'ouvre pas le clavier (la barre
-      // de saisie s'en charge), et le bas du terminal (là où le CLI attend
-      // sa saisie) reste visible quand le pane est plus haut que l'écran.
-      // Pas de correction automatique d'iOS : elle réécrit les mots déjà
-      // envoyés au CLI. Le clavier ouvert sur ce terminal montre la barre.
-      if (term.textarea) for (const [k, v] of [['autocorrect', 'off'], ['autocapitalize', 'off'], ['autocomplete', 'off'], ['spellcheck', 'false']]) term.textarea.setAttribute(k, v);
-      if (phone && !readOnly && term.textarea) {
-        term.textarea.addEventListener('focus', () => setTyping(true));
-        term.textarea.addEventListener('blur', () => { setTyping(false); setCtrl(false); });
+          predictor = new w.XtermZerolagInput.PredictiveEchoAddon();
+          term.loadAddon(predictor);
+        } catch (_) { predictor = null; }
       }
-
-      const remeasure = () => {
-        if (!alive) return;
+      const alignPaneBottom = () => {
+        const bottom = el.scrollHeight - el.clientHeight;
+        if (el.scrollTop !== bottom) el.scrollTop = bottom;
+      };
+      const applySize = (cols, rows, preserve = true) => {
+        if (!validGrid(cols, rows) || (cols === term.cols && rows === term.rows)) return;
+        const offset = viewportOffset(term);
+        term.resize(cols, rows);
+        webgl?.clearTextureAtlas();
+        alignPaneBottom();
+        if (preserve) restoreViewport(term, offset);
+      };
+      let paneKnown = false, forceResize = false;
+      const sendResize = d => {
+        if (!fit || !synced || ws?.readyState !== 1) return;
+        if (requested?.cols === d.cols && requested?.rows === d.rows && !forceResize) return;
+        ws.send(JSON.stringify({ t: 'z', c: d.cols, r: d.rows, v: viewport(), ...(forceResize ? { f: true } : {}) }));
+        requested = d;
+        forceResize = false;
+      };
+      sizing = observeTerminalSize(el, () => fitAddon.proposeDimensions(), d => {
+        desired = d;
+        // A live TUI addresses cells in the pane's grid. The browser only
+        // changes that grid when the backend confirms the actual size.
+        if (fit && !paneKnown && d) applySize(d.cols, d.rows);
+        if (d) alignPaneBottom();
+        updateForeign();
+      }, sendResize);
+      listen(document.fonts, 'loadingdone', () => {
         const fam = term.options.fontFamily;
         term.options.fontFamily = fam + ' ';
         term.options.fontFamily = fam;
-        refit();
-      };
-      document.fonts?.addEventListener?.('loadingdone', remeasure);
-      // La taille que ce panneau voudrait. Elle est DEMANDÉE à Codeman ; le
-      // terminal ne prend que celle que Codeman confirme (zc). Redimensionner
-      // localement d'abord faisait sauter l'affichage à chaque geste quand la
-      // demande était refusée (téléphone pendant qu'un ordinateur est actif).
-      const wanted = () => { try { return fitAddon.proposeDimensions(); } catch (_) { return null; } };
-      const sendResize = force => {
-        const d = fit && wanted();
-        if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows)) return;
-        if (ws?.readyState !== 1) { if (d.cols !== term.cols || d.rows !== term.rows) term.resize(d.cols, d.rows); return; }
-        ws.send(JSON.stringify({ t: 'z', c: d.cols, r: d.rows, v: viewport(), ...(force ? { f: true } : {}) }));
-      };
-      // Un seul redimensionnement par geste : pendant le glissement d'un
-      // séparateur de la grille, on attend qu'il soit lâché.
-      const refit = () => {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-          if (document.body.classList.contains('cm-dragging')) return refit();
-          try { sendResize(false); } catch (_) {}
-        }, 150);
-      };
-      // Plusieurs écrans partagent le pane ; Codeman lui donne la taille du
-      // dernier ordinateur qui la demande. Celui qu'on utilise la reprend :
-      // clic, frappe, molette, retour sur l'onglet, ou la pastille.
-      // Codeman ne prévient pas les autres écrans d'un changement de taille :
-      // celui qu'on utilise la réaffirme (au plus toutes les 2 s ; une taille
-      // inchangée ne coûte rien côté Codeman).
-      let lastClaim = 0;
-      const reclaim = now => { if (!fit || readOnly) return; if (!now && Date.now() - lastClaim < 2000) return; lastClaim = Date.now(); sendResize(false); };
-      reclaimRef.current = () => reclaim(true);
-      // Après un changement de géométrie, l'écran est relu une fois pour
-      // effacer ce que les tailles intermédiaires ont laissé.
-      let redrawTimer;
-      const redraw = () => { clearTimeout(redrawTimer); redrawTimer = setTimeout(() => { if (alive) loadScreen(); }, 400); };
-      // Relecture de l'écran : une seule à la fois (la plus récente gagne), à la
-      // largeur réelle du pane, et le flux en direct reçu pendant la lecture
-      // est rejoué après elle au lieu d'être effacé par le reset.
-      let screenGen = 0, loading = false, held = [], drawnCols = 0;
-      const loadScreen = async () => {
-        const gen = ++screenGen;
-        loading = true;
-        try {
-          const r = await api.terminal(sessionId, historyQuery(shell, scrollback + term.rows));
-          if (!alive || gen !== screenGen) return;
-          // Position de lecture avant la relecture : en bas, ou à N lignes du bas.
-          const buf = term.buffer.active;
-          const fromBottom = Math.max(0, buf.baseY - buf.viewportY);
-          term.reset();
-          // Colonnes du pane, lignes du panneau (comme Codeman) : sinon le CLI
-          // dessine à une autre largeur et sa ligne de saisie sort du cadre.
-          if (Number.isInteger(r?.captureCols) && r.captureCols > 0 && r.captureCols !== term.cols) term.resize(r.captureCols, term.rows);
-          drawnCols = term.cols;
-          // L'écriture est asynchrone : la position se rétablit une fois finie
-          // (sinon l'affichage pouvait rester tout en haut de l'historique).
-          const restore = () => { if (!alive) return; const place = () => (fromBottom === 0 ? term.scrollToBottom() : term.scrollToLine(Math.max(0, term.buffer.active.baseY - fromBottom))); place(); requestAnimationFrame(() => alive && place()); };
+        sizing.schedule();
+      });
+      let retryConnection;
+      writer = terminalWriter(term, scheduleScan, () => retryConnection?.());
+      const paint = (screen, keepLive, done) => {
+        const cols = Number.isInteger(screen.cols) && screen.cols > 0 ? screen.cols : term.cols;
+        const rows = Number.isInteger(screen.rows) && screen.rows > 0 ? screen.rows : term.rows;
+        paneKnown = true;
+        let offset;
+        writer.replace(screen.data || '', () => {
+          cancelAnimationFrame(viewportFrame);
+          offset = viewportOffset(term);
           predictor?.clearPredictions();
-          // Une seule écriture : xterm.js la découpe déjà lui-même dans le temps
-          // (le découper en plus faisait geler l'écran avec le rendu GPU).
-          const data = r?.terminalBuffer || '';
-          recordOsc8(data);
-          await new Promise(done => (data ? term.write(data, done) : done()));
-          if (!alive || gen !== screenGen) return;
-          restore();
-          scheduleScan();
-          // Pas d'historique tmux : le CLI dessine en plein écran et garde lui-même son historique.
-          hollow = r?.paneHistoryLines === 0;
-          if (alive) setFullscreen(hollow && !shell);
-          // La capture dit la taille réelle du pane : plus large que ce panneau, il déborde.
-          const want = fit && wanted();
-          if (want && Number.isInteger(r?.captureCols)) setForeign(viewport() === 'desktop' && r.captureCols > want.cols);
-        } catch (_) {}
-        finally {
-          if (gen === screenGen) { loading = false; const live = held; held = []; if (live.length) output(live.join('')); }
-        }
+          oscUris.length = 0;
+          term.reset();
+          applySize(cols, rows, false);
+          updateForeign();
+        }, () => {
+          restoreViewport(term, offset);
+          // xterm updates the DOM scrollbar on a frame after reset. Restore
+          // after that update as well so its scroll event cannot win.
+          viewportFrame = requestAnimationFrame(() => restoreViewport(term, offset));
+          hollow = screen.history === 0;
+          setFullscreen(hollow && !shell);
+          done?.();
+        }, keepLive);
       };
-      stopConn = visibleConnection(async owner => {
+
+      if (term.textarea) for (const [k, v] of [['autocorrect', 'off'], ['autocapitalize', 'off'], ['autocomplete', 'off'], ['spellcheck', 'false']]) term.textarea.setAttribute(k, v);
+      if (phone && !readOnly) {
+        listen(term.textarea, 'focus', () => setTyping(true));
+        listen(term.textarea, 'blur', () => { setTyping(false); setCtrl(false); });
+      }
+      const canSend = () => !readOnly && synced && ws?.readyState === 1;
+      const sendInput = d => {
+        if (!canSend()) return false;
+        ws.send(JSON.stringify({ t: 'i', d }));
+        return true;
+      };
+      let lastClaim = 0;
+      const reclaim = (force = false) => {
+        if (!fit || !canSend() || !desired || (desired.cols === term.cols && desired.rows === term.rows)) return;
+        const now = Date.now();
+        if (!force && now - lastClaim < 2000) return;
+        lastClaim = now;
+        requested = null;
+        forceResize ||= force;
+        sizing.request();
+      };
+      reclaimRef.current = () => reclaim(true);
+
+      let retryDelay = 500;
+      stopConn = visibleConnection(owner => {
         report('connecting');
-        await loadScreen();
-        if (!owner.alive()) return;
         const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-        const socket = new WebSocket(proto + location.host + '/api/codeman/ws/' + encodeURIComponent(sessionId) + '?cid=' + encodeURIComponent(terminalClientId()));
+        const history = historyQuery(shell, scrollback);
+        const query = 'cid=' + encodeURIComponent(terminalClientId()) + (native ? '&sync=1&' + history : '');
+        const socket = new WebSocket(proto + location.host + '/api/codeman/ws/' + encodeURIComponent(sessionId) + '?' + query);
         ws = socket;
-        let ended = false;
-        socket.onopen = () => { if (!owner.alive()) return; report('open'); sendResize(true); if (focus && !readOnly && !phone) term.focus(); };
+        synced = false;
+        requested = null;
+        forceResize = false;
+        writer.pause();
+        let http, redraw, watchdog, readyAt;
+        const retry = () => {
+          if (!owner.alive()) return;
+          if (readyAt && Date.now() - readyAt >= 30000) retryDelay = 500;
+          report('disconnected');
+          owner.retry();
+        };
+        retryConnection = retry;
+        const watch = ms => {
+          clearTimeout(watchdog);
+          watchdog = setTimeout(retry, ms);
+        };
+        watch(12000);
+        const ready = () => {
+          if (!owner.alive() || socket.readyState !== 1 || synced) return;
+          synced = true;
+          readyAt = Date.now();
+          report('open');
+          sizing.request();
+          if (focusRef.current && !readOnly && !phone) term.focus();
+        };
+        const capture = async (closed = false, geometry) => {
+          http?.abort();
+          const request = new AbortController();
+          http = request;
+          if (!closed) writer.pause();
+          try {
+            const r = await api.terminal(sessionId, history, { signal: request.signal, timeout: 8000 });
+            if (!owner.alive() || request.signal.aborted) return;
+            paint({ data: r?.terminalBuffer, cols: r?.captureCols ?? geometry?.c, rows: r?.captureRows ?? geometry?.r,
+              history: r?.paneHistoryLines }, !closed, ready);
+          } catch (_) {
+            if (!closed && !request.signal.aborted) retry();
+          }
+        };
+        socket.onopen = () => {
+          if (!owner.alive()) return;
+          if (native) watch(12000);
+          else { clearTimeout(watchdog); capture(); }
+        };
         socket.onmessage = e => {
           if (!owner.alive() || typeof e.data !== 'string') return;
           let m; try { m = JSON.parse(e.data); } catch (_) { return; }
-          if (m.t === 'o' && typeof m.d === 'string') { if (loading) held.push(m.d); else output(m.d); }
-          else if (m.t === 'c') term.clear();
-          else if (m.t === 'r') loadScreen();
-          // Géométrie réellement retenue par le pane (arbitrage entre appareils).
-          // Géométrie retenue par Codeman : on adopte ses colonnes, on garde les
-          // lignes du panneau (comme Codeman). Si l'écran affiché a été écrit à
-          // une autre largeur, une relecture le répare.
-          else if (m.t === 'zc' && Number.isInteger(m.c) && Number.isInteger(m.r)) {
-            const want = wanted();
-            const rows = want && Number.isFinite(want.rows) ? want.rows : term.rows;
-            if (m.c !== term.cols || rows !== term.rows) term.resize(m.c, rows);
-            setForeign(viewport() === 'desktop' && !!want && m.c > want.cols);
-            if (m.c !== drawnCols) redraw();
+          if (native) watch(35000);
+          if (m.t === 'o' && typeof m.d === 'string') writer.push(m.d);
+          else if (m.t === 's' && native && typeof m.d === 'string' && validGrid(m.c, m.r)) {
+            paint({ data: m.d, cols: m.c, rows: m.r, history: m.h }, false, ready);
+          } else if (m.t === 'c') {
+            writer.replace('', () => term.clear());
+          } else if (!native && m.t === 'r') {
+            clearTimeout(redraw);
+            capture();
+          } else if (!native && m.t === 'zc' && validGrid(m.c, m.r) && (m.c !== term.cols || m.r !== term.rows)) {
+            clearTimeout(redraw);
+            redraw = setTimeout(() => capture(false, m), 200);
           }
         };
+        // Reset backoff only after a stable connection, so a busy pane or an
+        // upstream that accepts and then closes cannot cause a retry loop.
         socket.onclose = e => {
           if (!owner.alive()) return;
-          // 4009 : session terminée ; 4004 : introuvable ; 4003 : refusé.
-          if (e.code === 4009 || e.code === 4004) { ended = true; report(e.code === 4009 ? 'exited' : 'missing'); return; }
-          if (e.code === 4010) return; // remplacé par notre propre reconnexion
-          report('disconnected'); owner.retry();
+          clearTimeout(watchdog);
+          clearTimeout(redraw);
+          synced = false;
+          if (e.code === 4009 || e.code === 4004) {
+            report(e.code === 4009 ? 'exited' : 'missing');
+            if (e.code === 4009) capture(true);
+            return;
+          }
+          if (e.code === 4010) return;
+          if (e.code === 4003 || e.code === 1008) { report('error'); return; }
+          retry();
         };
-        socket.onerror = () => {};
-        return () => { socket.onopen = socket.onmessage = socket.onclose = null; if (!ended) socket.close(); };
-      }, 1500);
+        return () => {
+          clearTimeout(watchdog);
+          clearTimeout(redraw);
+          http?.abort();
+          writer.pause();
+          ws = null;
+          synced = false;
+          retryConnection = null;
+          socket.onopen = socket.onmessage = socket.onclose = null;
+          socket.close();
+        };
+      }, () => {
+        const delay = retryDelay;
+        retryDelay = Math.min(15000, retryDelay * 2);
+        return delay;
+      });
       // Ctrl+V (Cmd+V) reste au navigateur : son collage apporte le texte ou
       // l'image, et le CLI ne reçoit pas ^V (Claude Code lirait alors le
       // presse-papiers du serveur : « No image found in clipboard »).
       term.attachCustomKeyEventHandler(ev => !(ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'v'));
       // Le terminal où l'on clique reprend sa taille (plusieurs écrans
       // partagent le même pane ; Codeman suit le dernier qui la demande).
-      term.textarea?.addEventListener('focus', () => reclaim(true));
+      listen(term.textarea, 'focus', () => reclaim());
       term.onData(d => {
-        if (readOnly || ws?.readyState !== 1) return;
+        if (!canSend()) return;
         reclaim();
         if (ctrlRef.current && d.length === 1) { d = ctrlByte(d); setCtrl(false); }
         if (predictor) {
@@ -407,14 +443,18 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
           if (cps.length === 1) { const cp = cps[0].codePointAt(0); if (cp === 0x7f) predictor.predictBackspace(); else if (cp >= 0x20) predictor.predictChar(d); else predictor.clearPredictions(); }
           else predictor.clearPredictions();
         }
-        ws.send(JSON.stringify({ t: 'i', d }));
+        sendInput(d);
       });
-      const onBack = () => { if (!document.hidden && box.current?.offsetParent) reclaim(isForeign); };
-      box.current.addEventListener('pointerdown', onBack);
-      window.addEventListener('focus', onBack);
-      document.addEventListener('visibilitychange', onBack);
-      ro = new ResizeObserver(refit); ro.observe(box.current);
-      inputRef.current = d => { if (readOnly || ws?.readyState !== 1) return false; reclaim(); predictor?.clearPredictions(); ws.send(JSON.stringify({ t: 'i', d })); return true; };
+      const onBack = () => { if (!document.hidden) sizing.schedule(); };
+      listen(el, 'pointerdown', () => reclaim());
+      listen(window, 'focus', onBack);
+      listen(document, 'visibilitychange', onBack);
+      inputRef.current = d => {
+        if (!canSend()) return false;
+        reclaim();
+        predictor?.clearPredictions();
+        return sendInput(d);
+      };
       // Une image collée ou un fichier déposé part vers Codeman ; son chemin
       // est tapé dans le terminal, comme dans l'interface officielle.
       const attach = async files => {
@@ -422,12 +462,12 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
         setBusy(true);
         try {
           const paths = await uploadFiles(sessionId, files);
-          if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'i', d: paths.map(quotePath).join(' ') + ' ' }));
+          if (!alive) return;
+          sendInput(paths.map(quotePath).join(' ') + ' ');
           term.focus();
-        } catch (e) { toast(e.message, 'err'); }
+        } catch (e) { if (alive) toast(e.message, 'err'); }
         finally { if (alive) setBusy(false); }
       };
-      const el = box.current;
       const onPaste = e => { const files = filesOf(e.clipboardData); if (files.length) { e.preventDefault(); e.stopPropagation(); attach(files); } };
       const onOver = e => { if (hasFiles(e) && !readOnly) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); } };
       const onLeave = e => { if (!el.contains(e.relatedTarget)) setOver(false); };
@@ -441,7 +481,6 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
       // local ; un programme qui suit la souris ou l'écran alternatif d'un
       // shell (vim, less) gardent le comportement de xterm.
       let travel = 0, local = 0, pending = 0, frame = 0, lastSend = 0, point = { x: 0, y: 0 };
-      const send = d => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'i', d })); };
       const ownsWheel = () => {
         const tracking = term.modes?.mouseTrackingMode;
         return !(tracking && tracking !== 'none') && term.buffer.active.type !== 'alternate';
@@ -461,13 +500,13 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
           travel -= n;
           const col = Math.min(term.cols, Math.max(1, Math.floor((x - screen.left) / cellW) + 1));
           const row = Math.min(term.rows, Math.max(1, Math.floor((y - screen.top) / cellH) + 1));
-          send(`\x1b[<${n < 0 ? 64 : 65};${col};${row}M`.repeat(Math.min(Math.abs(n), 5)));
+          sendInput(`\x1b[<${n < 0 ? 64 : 65};${col};${row}M`.repeat(Math.min(Math.abs(n), 5)));
         } else {
           const page = Math.max(2, Math.round(term.rows / 2));
           const pages = Math.trunc(travel / page);
           if (!pages) return;
           travel -= pages * page;
-          send((pages < 0 ? '\x1b[5~' : '\x1b[6~').repeat(Math.min(Math.abs(pages), 4)));
+          sendInput((pages < 0 ? '\x1b[5~' : '\x1b[6~').repeat(Math.min(Math.abs(pages), 4)));
         }
       };
       // Les mouvements s'accumulent et partent une fois par image (au plus
@@ -536,20 +575,31 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
         }
         touch = null;
       };
-      el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
-      el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
-      el.addEventListener('touchend', onTouchEnd);
-      const onTouchCancel = () => { touch = null; stopGlide(); };
-      el.addEventListener('touchcancel', onTouchCancel);
-      el.addEventListener('wheel', onWheel, { capture: true, passive: false });
-      el.addEventListener('paste', onPaste, true);
-      el.addEventListener('dragover', onOver);
-      el.addEventListener('dragleave', onLeave);
-      el.addEventListener('drop', onDrop, true);
-      detach = () => { clearTimeout(scanTimer); try { linkDisposable?.dispose?.(); } catch (_) {} stopGlide(); cancelAnimationFrame(frame); el.removeEventListener('touchstart', onTouchStart, true); el.removeEventListener('touchmove', onTouchMove, true); el.removeEventListener('touchend', onTouchEnd); el.removeEventListener('touchcancel', onTouchCancel); document.fonts?.removeEventListener?.('loadingdone', remeasure); window.removeEventListener('focus', onBack); document.removeEventListener('visibilitychange', onBack); el.removeEventListener('pointerdown', onBack); el.removeEventListener('wheel', onWheel, true); el.removeEventListener('paste', onPaste, true); el.removeEventListener('dragover', onOver); el.removeEventListener('dragleave', onLeave); el.removeEventListener('drop', onDrop, true); };
-    })().catch(() => report('error'));
-    return () => { try { saveRef.current?.(); } catch (_) {} alive = false; clearTimeout(resizeTimer); detach?.(); ro?.disconnect(); stopConn?.(); disposeTerm(term); };
-  }, [sessionId, readOnly]);
+      listen(el, 'touchstart', onTouchStart, { passive: true, capture: true });
+      listen(el, 'touchmove', onTouchMove, { passive: false, capture: true });
+      listen(el, 'touchend', onTouchEnd);
+      listen(el, 'touchcancel', () => { touch = null; stopGlide(); });
+      listen(el, 'wheel', onWheel, { capture: true, passive: false });
+      listen(el, 'paste', onPaste, { capture: true });
+      listen(el, 'dragover', onOver);
+      listen(el, 'dragleave', onLeave);
+      listen(el, 'drop', onDrop, { capture: true });
+      stopScroll = () => { stopGlide(); cancelAnimationFrame(frame); };
+    })().catch(() => { if (alive) report('error'); });
+    return () => {
+      alive = false;
+      listeners.abort();
+      stopConn?.();
+      sizing?.dispose();
+      writer?.dispose();
+      stopScroll?.();
+      clearTimeout(scanTimer);
+      cancelAnimationFrame(rendererFrame);
+      cancelAnimationFrame(viewportFrame);
+      termRef.current = inputRef.current = reclaimRef.current = null;
+      disposeTerm(term);
+    };
+  }, [sessionId, readOnly, fit, fontSize, scrollback, shell, phone]);
   // Un volet qui reçoit le focus donne le clavier à son terminal.
   // Sur téléphone, le clavier ne s'ouvre qu'au toucher (comme dans Codeman).
   useEffect(() => { if (focus && !readOnly && !phone) termRef.current?.focus(); }, [focus]);

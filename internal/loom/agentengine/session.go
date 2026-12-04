@@ -1,9 +1,11 @@
 package agentengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,8 +27,7 @@ type runtimeSession struct {
 
 	ptyFile  *os.File
 	cmd      *exec.Cmd
-	subs     map[int]chan []byte
-	subSeq   int
+	subs     map[*terminalSubscription]struct{}
 	attachMu sync.Mutex
 
 	stream     *textRing
@@ -68,7 +69,7 @@ type signalEvent struct {
 
 func newRuntimeSession(e *Engine, s *Session) *runtimeSession {
 	return &runtimeSession{
-		e: e, s: s, subs: map[int]chan []byte{}, stream: newTextRing(256 << 10),
+		e: e, s: s, subs: make(map[*terminalSubscription]struct{}), stream: newTextRing(256 << 10),
 		seqs: map[string]int64{}, cols: 120, rows: 40, desktop: map[any]time.Time{},
 		changed: make(chan struct{}),
 	}
@@ -112,10 +113,16 @@ func (rs *runtimeSession) attach() {
 		rs.mu.Unlock()
 		return
 	}
-	name, cols, rows := rs.s.MuxName, rs.cols, rs.rows
+	name := rs.s.MuxName
 	t := rs.tmux()
 	rs.mu.Unlock()
-	if !t.hasSession(name) {
+	select {
+	case <-rs.e.stop:
+		return
+	default:
+	}
+	p, err := t.pane(name)
+	if err != nil || p.Dead || p.Cols <= 0 || p.Rows <= 0 || p.Cols > math.MaxUint16 || p.Rows > math.MaxUint16 {
 		return
 	}
 	cmd := exec.Command(t.bin, t.base("attach-session", "-t", "="+name)...)
@@ -123,13 +130,14 @@ func (rs *runtimeSession) attach() {
 	env = append(env, "TERM=xterm-256color")
 	cmd.Env = env
 	cmd.Dir = os.TempDir()
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(p.Cols), Rows: uint16(p.Rows)})
 	if err != nil {
 		rs.e.logf("attach %s: %v", name, err)
 		return
 	}
 	rs.mu.Lock()
 	rs.ptyFile, rs.cmd = f, cmd
+	rs.cols, rs.rows = p.Cols, p.Rows
 	rs.mu.Unlock()
 	go rs.readLoop(f, cmd)
 }
@@ -154,7 +162,7 @@ func (rs *runtimeSession) readLoop(f *os.File, cmd *exec.Cmd) {
 			}
 			out := append([]byte(nil), chunk[:cut]...)
 			carry = append(carry[:0], chunk[cut:]...)
-			rs.broadcast(out)
+			rs.broadcast(f, out)
 			rs.stream.write(stripANSI(string(out)))
 			rs.mu.Lock()
 			rs.s.LastActivityAt = time.Now().UnixMilli()
@@ -168,17 +176,19 @@ func (rs *runtimeSession) readLoop(f *os.File, cmd *exec.Cmd) {
 	rs.mu.Lock()
 	if rs.ptyFile == f {
 		rs.ptyFile, rs.cmd = nil, nil
+		rs.invalidateTerminalStreams()
 	}
 	rs.mu.Unlock()
 	f.Close()
 }
 
 func (rs *runtimeSession) detach() {
+	rs.attachMu.Lock()
+	defer rs.attachMu.Unlock()
 	rs.mu.Lock()
 	f, cmd := rs.ptyFile, rs.cmd
 	rs.ptyFile, rs.cmd = nil, nil
-	subs := rs.subs
-	rs.subs = map[int]chan []byte{}
+	rs.invalidateTerminalStreams()
 	rs.mu.Unlock()
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
@@ -186,42 +196,52 @@ func (rs *runtimeSession) detach() {
 	if f != nil {
 		f.Close()
 	}
-	for _, ch := range subs {
-		close(ch)
-	}
 }
 
-func (rs *runtimeSession) broadcast(b []byte) {
+type terminalSubscription struct {
+	out  chan []byte
+	done chan struct{}
+}
+
+func (rs *runtimeSession) broadcast(f *os.File, b []byte) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	for id, ch := range rs.subs {
+	if rs.ptyFile != f {
+		return
+	}
+	for sub := range rs.subs {
 		select {
-		case ch <- b:
+		case sub.out <- b:
 		default:
-			// A view that cannot keep up re-reads the screen instead.
-			close(ch)
-			delete(rs.subs, id)
+			// A gap invalidates the entire stream, including queued bytes.
+			close(sub.done)
+			delete(rs.subs, sub)
 		}
 	}
 }
 
-// subscribe returns a channel of terminal output; it closes when the session
-// is detached or the subscriber falls behind.
-func (rs *runtimeSession) subscribe() (int, <-chan []byte) {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	rs.subSeq++
-	ch := make(chan []byte, 512)
-	rs.subs[rs.subSeq] = ch
-	return rs.subSeq, ch
+// invalidateTerminalStreams requires rs.mu.
+func (rs *runtimeSession) invalidateTerminalStreams() {
+	for sub := range rs.subs {
+		close(sub.done)
+		delete(rs.subs, sub)
+	}
 }
 
-func (rs *runtimeSession) unsubscribe(id int) {
+func (rs *runtimeSession) subscribe() *terminalSubscription {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	if ch, ok := rs.subs[id]; ok {
-		close(ch)
-		delete(rs.subs, id)
+	sub := &terminalSubscription{out: make(chan []byte, 64), done: make(chan struct{})}
+	rs.subs[sub] = struct{}{}
+	return sub
+}
+
+func (rs *runtimeSession) unsubscribe(sub *terminalSubscription) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if _, ok := rs.subs[sub]; ok {
+		close(sub.done)
+		delete(rs.subs, sub)
 	}
 }
 
@@ -249,41 +269,41 @@ func (rs *runtimeSession) writeRaw(d string) bool {
 
 // resize sets the pane size. A desktop view's size wins over phones while
 // it is connected, unless the phone forces it.
-func (rs *runtimeSession) resize(cols, rows int, viewport string, claim any, force bool) (int, int) {
+func (rs *runtimeSession) resize(ctx context.Context, cols, rows int, viewport string, claim any, force bool) (int, int, error) {
+	// Serialize geometry changes from multiple viewers and coordinate with PTY
+	// attach/detach so a size cannot land on a superseded client.
+	rs.attachMu.Lock()
+	defer rs.attachMu.Unlock()
 	rs.mu.Lock()
 	now := time.Now()
 	if viewport == "desktop" && claim != nil {
 		rs.desktop[claim] = now
 	}
-	hasDesktop := false
 	for k, at := range rs.desktop {
 		if now.Sub(at) > 10*time.Minute {
 			delete(rs.desktop, k)
-			continue
 		}
-		hasDesktop = true
 	}
-	if viewport != "desktop" && viewport != "" && hasDesktop && !force {
-		c, r := rs.cols, rs.rows
+	c, r := rs.cols, rs.rows
+	f, name, t := rs.ptyFile, rs.s.MuxName, rs.tmux()
+	blocked := viewport != "desktop" && viewport != "" && len(rs.desktop) > 0 && !force
+	if blocked || (cols == c && rows == r) || name == "" {
 		rs.mu.Unlock()
-		return c, r
+		return c, r, nil
 	}
-	rs.cols, rs.rows = cols, rows
-	f := rs.ptyFile
-	name := rs.s.MuxName
+	rs.invalidateTerminalStreams()
 	rs.mu.Unlock()
+	cols, rows, err := t.resize(ctx, name, cols, rows)
+	if err != nil {
+		return c, r, err
+	}
 	if f != nil {
-		_ = pty.Setsize(f, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
-	} else if name != "" {
-		_ = rs.tmux().resize(name, cols, rows)
+		err = pty.Setsize(f, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	}
-	if name != "" {
-		time.Sleep(30 * time.Millisecond)
-		if p, err := rs.tmux().pane(name); err == nil && p.Cols > 0 {
-			return p.Cols, p.Rows
-		}
-	}
-	return cols, rows
+	rs.mu.Lock()
+	rs.cols, rs.rows = cols, rows
+	rs.mu.Unlock()
+	return cols, rows, err
 }
 
 func (rs *runtimeSession) releaseDesktop(claim any) {

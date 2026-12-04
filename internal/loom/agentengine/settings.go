@@ -183,7 +183,7 @@ func (e *Engine) CLIs() []CLIInfo {
 		}
 		out[i] = CLIInfo{ID: p.ID, Label: p.Label, ShortBadge: p.ShortBadge, Kind: p.Kind, Installed: installed,
 			Enabled: !s.DisabledCLIs[p.ID], Path: path, InstallCommand: p.Install, Transcript: p.Transcript,
-			Conversation: p.Transcript == "claude-jsonl" || p.Transcript == "codex-rollout" || p.Transcript == "antigravity-db",
+			Conversation: p.Transcript == "claude-jsonl" || p.Transcript == "codex-rollout" || p.Transcript == "antigravity-db" || p.Transcript == "opencode-db" || p.Transcript == "pi-jsonl",
 			Resume:       p.Resume, Efforts: p.Efforts, Hooks: p.Hooks}
 		if installed && p.Binary != "" {
 			wg.Add(1)

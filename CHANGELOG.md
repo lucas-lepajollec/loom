@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+- **Conversations** scroll more reliably. The composer floats over the end
+  of the thread so the scrollbar reaches the bottom, the view follows blocks
+  that keep growing, and resizing the side panel or terminal keeps the same
+  message in place. A finished turn is read again so its last message shows
+  in full. Sent messages appear at once instead of waiting for the CLI.
+- The message rail is centred on the thread, magnifies around the pointer and
+  shows a cleaner preview. The composer reads **+**, commands, terminal and
+  approval mode on the left, and one model menu holding model and reasoning
+  on the right; menus end with a small arrow. Discussions use the same bar.
+- Antigravity workers receive their first task reliably: Loom waits until
+  its input is drawn before typing.
+- **Agent terminals** keep their scroll position while panels resize and
+  restore the tmux screen and scrollback after a connection drop or Loom
+  restart. Large output bursts are rendered in smaller batches.
+- **Agent conversations** list running background tasks above the composer,
+  including Claude Code shells, agents and monitors, and Codex exec sessions.
+- **OpenCode and Pi conversations.** OpenCode (SQLite `opencode.db` with WAL)
+  and Pi (session JSONL) sessions now open in the Conversation view with
+  prompts, answers, reasoning, tool calls, active tools, file edits and diffs,
+  compaction, errors, interruptions and the reported model.
 - **Engines** is split into three tabs. **My engines** shows the engine
   serving conversations with its memory use, then every engine ready to take
   over, grouped by machine, with **Use** to switch. **Library** lists the

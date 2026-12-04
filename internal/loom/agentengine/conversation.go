@@ -183,6 +183,10 @@ func (e *Engine) trackConversation(rs *runtimeSession) {
 		}
 	case "antigravity":
 		e.trackAntigravity(rs)
+	case "opencode":
+		e.trackOpenCode(rs)
+	case "pi":
+		e.trackPi(rs)
 	}
 }
 
@@ -257,14 +261,7 @@ func (e *Engine) Conversation(id string) ([]Block, error) {
 	rs.mu.Unlock()
 	switch s.Mode {
 	case "claude":
-		path := s.TranscriptPath
-		if path == "" {
-			sid := s.ClaudeSessionID
-			if sid == "" {
-				sid = s.ID
-			}
-			path = claudeTranscript(s.WorkingDir, sid)
-		}
+		path := claudeConversationPath(s)
 		if path == "" {
 			return []Block{}, nil
 		}
@@ -289,8 +286,21 @@ func (e *Engine) Conversation(id string) ([]Block, error) {
 	case "antigravity":
 		blocks, err := e.antigravityConversation(rs)
 		return rs.mergeCommands(blocks), err
+	case "opencode":
+		blocks, err := e.openCodeConversation(rs)
+		return rs.mergeCommands(blocks), err
+	case "pi":
+		blocks, err := e.piConversation(rs)
+		return rs.mergeCommands(blocks), err
 	}
 	return []Block{}, nil
+}
+
+func claudeConversationPath(s Session) string {
+	if s.TranscriptPath != "" {
+		return s.TranscriptPath
+	}
+	return claudeTranscript(s.WorkingDir, firstNonEmpty(s.ClaudeSessionID, s.ID))
 }
 
 // ActiveTools lists the tool calls of the current turn that have no result.

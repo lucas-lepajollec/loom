@@ -73,7 +73,10 @@ function EmptyCell({ i, focused, hidden, shown }) {
 // Séparateur déplaçable : ajuste la part des deux colonnes (ou rangées)
 // voisines, en gardant chaque volet lisible.
 function Divider({ axis, index, style, box, onLive }) {
+  const cancel = useRef(null);
+  useEffect(() => () => cancel.current?.(), []);
   const down = e => {
+    if (cancel.current) return;
     e.preventDefault();
     const l = layout.get();
     const fr = [...(axis === 'col' ? l.colFr : l.rowFr)];
@@ -83,22 +86,33 @@ function Divider({ axis, index, style, box, onLive }) {
     const start = axis === 'col' ? e.clientX : e.clientY;
     const min = sum * Math.min(0.45, MIN_PX / span);
     let next = fr;
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const move = ev => {
+      if (ev.pointerId !== e.pointerId) return;
       const d = ((axis === 'col' ? ev.clientX : ev.clientY) - start) * sum / span;
       const pair = fr[index] + fr[index + 1];
       const a = Math.max(min, Math.min(pair - min, fr[index] + d));
       next = [...fr]; next[index] = a; next[index + 1] = pair - a;
       onLive(axis, next);
     };
-    const up = () => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    cancel.current = () => {
+      listeners.abort();
+      cancel.current = null;
       document.body.classList.remove('cm-dragging');
+    };
+    const up = ev => {
+      if (ev.type !== 'blur' && ev.pointerId !== e.pointerId) return;
+      cancel.current();
       const cur = layout.get();
       setFractions(axis === 'col' ? next : cur.colFr, axis === 'row' ? next : cur.rowFr);
       onLive(axis, null);
     };
     document.body.classList.add('cm-dragging');
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
+    addEventListener('pointermove', move, { signal });
+    addEventListener('pointerup', up, { signal });
+    addEventListener('pointercancel', up, { signal });
+    addEventListener('blur', up, { signal });
   };
   const reset = () => { const l = layout.get(); setFractions(axis === 'col' ? l.colFr.map(() => 1) : l.colFr, axis === 'row' ? l.rowFr.map(() => 1) : l.rowFr); };
   return html`<div class=${cls('cm-div', axis)} style=${style} role="separator" aria-orientation=${axis === 'col' ? 'vertical' : 'horizontal'}
