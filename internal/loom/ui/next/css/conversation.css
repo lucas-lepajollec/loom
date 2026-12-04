@@ -93,7 +93,7 @@
 /* Composeur : la demande de l'agent se pose au-dessus du champ */
 .cv-comp .cv-stack{width:100%;max-width:780px;display:flex;flex-direction:column;gap:8px}
 .cv-comp .cv-stack>.composer{max-width:none}
-.cv-background{min-width:0;padding:0 8px;color:var(--text-2);font-size:12px}
+.cv-background{min-width:0;margin:0 6px 6px;padding:2px 12px;border-radius:12px;background:color-mix(in srgb,var(--surface) 88%,transparent);color:var(--text-2);font-size:12px}
 .cv-background>summary{width:fit-content;padding:5px 0;cursor:pointer}
 .cv-background>summary>.spinner{display:inline-block;width:10px;height:10px;margin:0 6px;vertical-align:-1px}
 .cv-background-list{display:grid;gap:4px;max-height:30dvh;overflow:auto;overscroll-behavior:contain;margin:0;padding:3px 0 4px;list-style:none}

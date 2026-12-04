@@ -9,6 +9,7 @@ import { extractMentionedFiles } from './panel-helpers.js';
 import { t } from '../../core/i18n.js';
 import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useStore, createStore, cls } from '../../core/lib.js';
 import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
+import { BackgroundTasks } from '../conversation/background.js';
 import { Icon } from '../../ui/icons.js';
 import { toast } from '../../ui/dialog.js';
 import { md } from '../chat/md.js';
@@ -190,6 +191,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
   return html`<div class=${cls('composer-wrap cm-composer cv-comp', compact && 'compact', phone && 'phone-composer')} ...${dnd}>
     <div class="cv-stack">
       <${SessionApprovals} session=${session} onTerminal=${onTerminal} />
+      <${BackgroundTasks} sessionId=${session.id} live=${state === 'working' || state === 'waiting'} />
       ${slash.view}
       <div class=${cls('composer', over && 'drop-on')}>
         ${files.length > 0 && html`<div class="cm-attach">${files.map(f => html`<span key=${f.key} class=${cls('cm-att', !f.path && 'busy')} title=${f.path || f.name}>
