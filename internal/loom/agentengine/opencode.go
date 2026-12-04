@@ -616,12 +616,12 @@ type openCodePart struct {
 		Content  json.RawMessage `json:"content"`
 		Error    json.RawMessage `json:"error"`
 		Metadata *struct {
-			Output    string `json:"output"`
-			Exit      *int   `json:"exit"`
-			Diff      string `json:"diff"`
-			FilePath  string `json:"filepath"`
-			Exists    *bool  `json:"exists"`
-			FileDiff  *struct {
+			Output   string `json:"output"`
+			Exit     *int   `json:"exit"`
+			Diff     string `json:"diff"`
+			FilePath string `json:"filepath"`
+			Exists   *bool  `json:"exists"`
+			FileDiff *struct {
 				File      string `json:"file"`
 				Patch     string `json:"patch"`
 				Additions int    `json:"additions"`
@@ -794,12 +794,12 @@ func openCodeToolSummary(rawName, normName string, input json.RawMessage, title 
 	Content  json.RawMessage `json:"content"`
 	Error    json.RawMessage `json:"error"`
 	Metadata *struct {
-		Output    string `json:"output"`
-		Exit      *int   `json:"exit"`
-		Diff      string `json:"diff"`
-		FilePath  string `json:"filepath"`
-		Exists    *bool  `json:"exists"`
-		FileDiff  *struct {
+		Output   string `json:"output"`
+		Exit     *int   `json:"exit"`
+		Diff     string `json:"diff"`
+		FilePath string `json:"filepath"`
+		Exists   *bool  `json:"exists"`
+		FileDiff *struct {
 			File      string `json:"file"`
 			Patch     string `json:"patch"`
 			Additions int    `json:"additions"`
@@ -857,12 +857,12 @@ func openCodeFilePath(input json.RawMessage, st *struct {
 	Content  json.RawMessage `json:"content"`
 	Error    json.RawMessage `json:"error"`
 	Metadata *struct {
-		Output    string `json:"output"`
-		Exit      *int   `json:"exit"`
-		Diff      string `json:"diff"`
-		FilePath  string `json:"filepath"`
-		Exists    *bool  `json:"exists"`
-		FileDiff  *struct {
+		Output   string `json:"output"`
+		Exit     *int   `json:"exit"`
+		Diff     string `json:"diff"`
+		FilePath string `json:"filepath"`
+		Exists   *bool  `json:"exists"`
+		FileDiff *struct {
 			File      string `json:"file"`
 			Patch     string `json:"patch"`
 			Additions int    `json:"additions"`
@@ -907,12 +907,12 @@ func openCodeEditEntry(id, rawName, normName string, ts int64, input json.RawMes
 	Content  json.RawMessage `json:"content"`
 	Error    json.RawMessage `json:"error"`
 	Metadata *struct {
-		Output    string `json:"output"`
-		Exit      *int   `json:"exit"`
-		Diff      string `json:"diff"`
-		FilePath  string `json:"filepath"`
-		Exists    *bool  `json:"exists"`
-		FileDiff  *struct {
+		Output   string `json:"output"`
+		Exit     *int   `json:"exit"`
+		Diff     string `json:"diff"`
+		FilePath string `json:"filepath"`
+		Exists   *bool  `json:"exists"`
+		FileDiff *struct {
 			File      string `json:"file"`
 			Patch     string `json:"patch"`
 			Additions int    `json:"additions"`
