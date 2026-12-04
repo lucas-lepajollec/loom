@@ -107,7 +107,9 @@ var profiles = []*Profile{
 		Install:      "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 		Transcript:   "antigravity-db",
 		Hooks:        false,
-		WorkingLine:  regexp.MustCompile(`(?m)^[⠀-⣿]  [A-Z][A-Za-z ]{2,30}(?:\.\.\.|…)`),
+		// The spinner line also carries step counts and long status text;
+		// the footer reads "esc to cancel" for the whole turn.
+		WorkingLine:  regexp.MustCompile(`(?m)^[⠀-⣿]  [A-Z][A-Za-z ]{2,30}(?:\.\.\.|…)|esc to cancel`),
 		PromptMarker: regexp.MustCompile(`(?m)^\s*[>❯›]\s`),
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "antigravityConfig",
 		Efforts: []string{"low", "medium", "high", "xhigh", "max"},
