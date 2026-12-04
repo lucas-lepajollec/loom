@@ -601,7 +601,7 @@ function InfoTab({ session }) {
     <${Row} k=${t('agents.info.created')}>${when(session.createdAt)}</${Row}>
     <${Row} k=${t('agents.info.activity')}>${when(session.lastActivityAt)}</${Row}>
     ${session.tokens?.total > 0 && html`<${Row} k=${t('agents.info.tokens')}>${fmtTok(session.tokens.input)} ↓ · ${fmtTok(session.tokens.output)} ↑</${Row}>`}
-    ${session.totalCost > 0 && html`<${Row} k=${t('agents.info.cost')}>$${session.totalCost.toFixed(2)}</${Row}>`}
+    ${session.totalCost > 0 && html`<${Row} k=${t(session.subscription ? 'agents.info.cost_api' : 'agents.info.cost')}><span title=${session.subscription ? t('agents.info.cost_api_hint') : ''}>$${session.totalCost.toFixed(2)}</span></${Row}>`}
     ${pc && html`<${Row} k=${t('agents.info.cache')}>${pc.warm ? t('agents.info.cache_warm', { ttl: pc.ttl || '' }) : t('agents.info.cache_cold')}${typeof pc.hitRatio === 'number' ? ' · ' + Math.round(pc.hitRatio * 100) + '%' : ''}</${Row}>`}
     <${Row} k=${t('agents.info.id')}><button type="button" class="btn sm mono" onClick=${() => copyText(session.id).then(() => toast(t('agents.copied')))}>${session.id.slice(0, 8)}…</button></${Row}>
     ${session.mode === 'claude' && html`<div class="cm-switches">
@@ -868,7 +868,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
               </div>
               ${(s.tokens?.total > 0 || s.totalCost > 0) && html`<div class="cm-hero-stat">
                 ${s.tokens?.total > 0 && html`<span>${fmtTok(s.tokens.total)} ${t('agents.panel.tokens')}</span>`}
-                ${s.totalCost > 0 && html`<b>$${s.totalCost.toFixed(2)}</b>`}
+                ${s.totalCost > 0 && (s.subscription ? html`<span title=${t('agents.info.cost_api_hint')}>${t('agents.info.cost_api_short', { cost: '$' + s.totalCost.toFixed(2) })}</span>` : html`<b>$${s.totalCost.toFixed(2)}</b>`)}
               </div>`}
             </div>
             ${s.workingDir && html`<button type="button" class="cm-hero-dir" title=${s.workingDir} onClick=${() => copyText(s.workingDir).then(() => toast(t('agents.copied')))}>

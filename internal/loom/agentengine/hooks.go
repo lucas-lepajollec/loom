@@ -240,6 +240,10 @@ func (e *Engine) statusline(rs *runtimeSession, in claudeHookInput) string {
 		rs.s.CLIVersion = in.Version
 		changed = true
 	}
+	if (in.RateLimits.FiveHour != nil || in.RateLimits.SevenDay != nil) && !rs.s.Subscription {
+		rs.s.Subscription = true
+		changed = true
+	}
 	if in.Cost.TotalCostUSD > 0 && in.Cost.TotalCostUSD != rs.s.TotalCost {
 		rs.s.TotalCost = in.Cost.TotalCostUSD
 		changed = true

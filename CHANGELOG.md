@@ -21,6 +21,8 @@
   on the machine or is an official binary, which presets use it and whether
   it is the default. A llama.cpp variant installed by Loom, such as PrismML,
   is listed once.
+- **Claude Code cost.** On a subscription, the session's dollar amount is
+  shown as the API-rate equivalent computed by Claude Code, not as a charge.
 - **Sidebar.** In Discussions, the engine card with GPU and system memory is
   back above the account.
 - **Agents run on Loom's own engine.** Claude Code, Codex, Antigravity and the
