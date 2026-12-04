@@ -2,11 +2,11 @@
 // officiels Codeman ; aucune ne contourne ses garde-fous ni ne choisit de
 // mode de permission à la place de l'utilisateur.
 import { api, sendKeys } from './client.js';
-import { agents, upsertSession, dropSession, refreshUnified, resolveApproval } from './store.js';
+import { agents, cliOf, upsertSession, dropSession, refreshUnified, resolveApproval } from './store.js';
 
 // Configuration propre à chaque CLI, d'après les schémas de création Codeman.
 const CONFIG_KEY = { opencode: 'openCodeConfig', codex: 'codexConfig', gemini: 'geminiConfig', antigravity: 'antigravityConfig', pi: 'piConfig', grok: 'grokConfig', copilot: 'copilotConfig', deepseek: 'deepSeekConfig', omp: 'ompConfig' };
-export const supportsModel = mode => mode === 'claude' || ['opencode', 'codex', 'gemini', 'antigravity', 'pi', 'grok', 'copilot', 'omp'].includes(mode);
+export const supportsModel = mode => cliOf(mode).modelAtLaunch ?? ['claude', 'opencode', 'codex', 'gemini', 'antigravity', 'pi', 'grok', 'copilot', 'omp'].includes(mode);
 
 function nextName(dir) {
   const base = String(dir || '').replace(/\/+$/, '').split('/').pop() || 'session';
@@ -49,22 +49,22 @@ export async function createSession({ mode, workingDir, name, model, effort }) {
   return session.id;
 }
 
-// Reprendre une conversation passée, comme l'interface officielle : Claude
-// par l'identifiant de conversation, Codex par son fil, OpenCode/Pi/Grok/OMP
-// par « continuer la plus récente » dans le même dossier. Gemini et
-// Antigravity n'exposent pas de reprise : une nouvelle session est ouverte.
+// The native history stores the ID of the conversation selected by the user.
 export function resumeSupport(row) {
   const mode = row.mode || 'claude';
   if (mode === 'claude') return 'exact';
-  if (mode === 'codex') return row.resumeId ? 'exact' : 'none';
-  if (['opencode', 'pi', 'grok', 'copilot', 'omp', 'deepseek'].includes(mode)) return 'latest';
+  const support = cliOf(mode).resume;
+  if (support === 'exact' || (!support && (mode === 'codex' || (row.resumeId && ['antigravity', 'opencode', 'pi'].includes(mode))))) return row.resumeId ? 'exact' : 'none';
+  if (support) return support;
+  if (mode === 'opencode' || mode === 'pi') return 'latest';
+  if (['grok', 'copilot', 'omp', 'deepseek'].includes(mode)) return 'latest';
   return 'none';
 }
 export async function resumeSession(row) {
   const mode = row.mode || 'claude';
   const body = { workingDir: row.workingDir, mode, name: row.name || nextName(row.workingDir) };
   if (mode === 'claude') body.resumeSessionId = row.claudeSessionId || row.sessionId;
-  else if (mode === 'codex' && row.resumeId) body.codexConfig = { resumeSessionId: row.resumeId };
+  else if (CONFIG_KEY[mode] && resumeSupport(row) === 'exact') body[CONFIG_KEY[mode]] = { resumeSessionId: row.resumeId };
   else if (mode === 'deepseek') body.deepSeekConfig = { resumeSession: true };
   else if (CONFIG_KEY[mode] && resumeSupport(row) === 'latest') body[CONFIG_KEY[mode]] = { continueSession: true };
   const created = await api.create(body);

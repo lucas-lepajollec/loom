@@ -667,8 +667,8 @@ function ModelRow({ s }) {
     <${DropdownButton} class="sm fit" open=${menu?.kind === kind ? menu.anchor : null} disabled=${!!busy} onClick=${e => ctl.open(kind, e.currentTarget)}>
       <span class="trunc">${busy === kind ? '…' : value}</span></${DropdownButton}></div>`;
   return html`${row('model', t('agents.info.model'), ctl.model || t('agents.new.model_ph'))}
-    ${c.efforts?.length > 0 && row('effort', t('agents.cfg.effort'), c.effort ? effortName(c.effort) : t('agents.cfg.cli_default'))}
-    ${c.modes?.length > 0 && row('mode', t('agents.ctl.mode_label'), c.mode ? modeName(c.mode) : '—')}
+    ${(c.efforts?.length > 0 || c.pickers?.includes('effort')) && row('effort', t('agents.cfg.effort'), c.effort ? effortName(c.effort) : t('agents.cfg.cli_default'))}
+    ${(c.modes?.length > 0 || c.pickers?.includes('mode')) && row('mode', ctl.modeTitle, c.mode ? modeName(c.mode) : '—')}
     ${ctl.view}`;
 }
 

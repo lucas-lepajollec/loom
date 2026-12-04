@@ -58,8 +58,54 @@ func (e *Engine) BackgroundTasks(id string) ([]BackgroundTask, error) {
 		return readTranscriptSnapshot(s.TranscriptPath, "blocks", newCodexParser, func(p transcriptParser) []BackgroundTask {
 			return p.(*codexParser).background.tasks(started)
 		})
+	case "opencode":
+		if s.TranscriptPath == "" || s.ResumeSessionID == "" {
+			e.trackOpenCode(rs)
+			s = rs.snapshot()
+		}
+		if s.TranscriptPath != "" && s.ResumeSessionID != "" {
+			return openCodeBackgroundTasks(s.TranscriptPath, s.ResumeSessionID)
+		}
 	}
 	return empty, nil
+}
+
+// OpenCode 2.x records detached shells and subagent runs in its job table.
+// The row is retired when the job's completion is delivered to the session.
+func openCodeBackgroundTasks(path, sessionID string) ([]BackgroundTask, error) {
+	out := []BackgroundTask{}
+	db, closeDB, err := openSQLite(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer closeDB()
+	root, cols, err := db.tableInfo("job")
+	sid, ok := cols["session_id"]
+	if err != nil || !ok {
+		return out, nil
+	}
+	err = db.walkColEq(root, sid, sessionID, func(r sqliteRow) bool {
+		id := colStr(r, cols, "id")
+		if id == "" || colStr(r, cols, "status") != "running" {
+			return true
+		}
+		task := BackgroundTask{ID: id, StartedAt: colInt(r, cols, "time_created"), Description: colStr(r, cols, "title")}
+		switch colStr(r, cols, "kind") {
+		case "shell":
+			task.Kind = "shell"
+		case "subagent", "agent":
+			task.Kind = "agent"
+		default:
+			task.Kind = "other"
+		}
+		out = append(out, task)
+		return true
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt < out[j].StartedAt })
+	return out, err
 }
 
 type backgroundState struct {

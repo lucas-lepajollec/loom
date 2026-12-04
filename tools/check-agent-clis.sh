@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks the installed Claude Code, Codex and Antigravity CLIs against the
-# versions and formats Loom's agent engine was verified with
+# Checks the installed agent CLIs against the versions and formats Loom's
+# agent engine was verified with
 # (internal/loom/agentengine/compatibility.json). Reads only: no prompt is
 # sent and no account is used. Exit status 1 when something needs attention.
 set -u
@@ -25,6 +25,8 @@ check() {
 check claude claude --settings --session-id --resume --model --effort --dangerously-skip-permissions --permission-mode
 check codex codex --model --config --dangerously-bypass-approvals-and-sandbox
 check antigravity agy --conversation --model --effort --dangerously-skip-permissions
+check opencode opencode --session --continue
+check pi pi --session --continue --model --thinking
 
 # Transcript formats on disk, from the newest conversation of each CLI.
 python3 -I - <<'PY' || status=1

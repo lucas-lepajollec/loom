@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ type Controls struct {
 	Mode    string   `json:"mode,omitempty"`
 	Modes   []string `json:"modes,omitempty"`
 	Efforts []string `json:"efforts,omitempty"`
+	Pickers []string `json:"pickers,omitempty"`
 }
 
 var (
@@ -59,6 +61,10 @@ func readControls(p *Profile, text string) Controls {
 			c.Model, c.Effort = strings.TrimSpace(m[2]), m[3]
 			c.Mode = map[string]string{"auto": "auto", "plan": "plan", "accept-edits": "acceptEdits", "": "default"}[m[1]]
 		}
+	case "opencode":
+		c = readOpenCodeControls(text)
+	case "pi":
+		c = readPiControls(text)
 	}
 	return c
 }
@@ -90,11 +96,11 @@ func modesOf(p *Profile, launch LaunchOptions) []string {
 // noteControls refreshes Session.Controls from a frame, at most every two
 // seconds, and publishes a change.
 func (rs *runtimeSession) noteControls(p *Profile, text string) {
-	if p.ID != "claude" && p.ID != "codex" && p.ID != "antigravity" {
+	if !p.hasControls() {
 		return
 	}
 	rs.mu.Lock()
-	if time.Since(rs.controlsAt) < 2*time.Second {
+	if time.Since(rs.controlsAt) < 2*time.Second || (len(p.NativePickers) > 0 && rs.dialog != "") {
 		rs.mu.Unlock()
 		return
 	}
@@ -115,10 +121,24 @@ func (rs *runtimeSession) noteControls(p *Profile, text string) {
 	}
 	if got.Model != "" {
 		next.Model = got.Model
+		if len(p.NativePickers) > 0 {
+			next.Effort = got.Effort // A new model can have no thinking control.
+		}
 	}
 	next.Modes = modesOf(p, launch)
 	next.Efforts = p.Efforts
-	if next.Mode == cur.Mode && next.Effort == cur.Effort && next.Model == cur.Model && len(next.Modes) == len(cur.Modes) {
+	if len(p.NativePickers) > 0 && next.Model != "" {
+		next.Pickers = []string{"model"}
+		if _, ok := p.NativePickers["effort"]; ok && next.Effort != "" {
+			next.Pickers = append(next.Pickers, "effort")
+		}
+		if _, ok := p.NativePickers["mode"]; ok {
+			next.Pickers = append(next.Pickers, "mode")
+		}
+	} else if len(p.NativePickers) > 0 {
+		next.Pickers = []string{"model"}
+	}
+	if next.Mode == cur.Mode && next.Effort == cur.Effort && next.Model == cur.Model && slices.Equal(next.Modes, cur.Modes) && slices.Equal(next.Pickers, cur.Pickers) {
 		return
 	}
 	rs.mu.Lock()
@@ -130,11 +150,16 @@ func (rs *runtimeSession) noteControls(p *Profile, text string) {
 	rs.e.publishUpdate(rs)
 }
 
+func (p *Profile) hasControls() bool {
+	return len(p.NativePickers) > 0 || p.ID == "claude" || p.ID == "codex" || p.ID == "antigravity"
+}
+
 // ControlsRequest changes one or more settings of a running CLI.
 type ControlsRequest struct {
 	Mode   string `json:"mode"`
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
+	Picker string `json:"picker"`
 }
 
 // SetControls applies a change by driving the CLI, then reads the footer
@@ -146,7 +171,7 @@ func (e *Engine) SetControls(id string, req ControlsRequest) (*Controls, error) 
 	}
 	s := rs.snapshot()
 	p := profileFor(s.Mode)
-	if p == nil || s.PID == nil || (p.ID != "claude" && p.ID != "codex" && p.ID != "antigravity") {
+	if p == nil || s.PID == nil || !p.hasControls() {
 		return nil, &apiError{400, "INVALID_INPUT", "this session's settings are changed in its terminal"}
 	}
 	if !rs.driveMu.TryLock() {
@@ -160,12 +185,48 @@ func (e *Engine) SetControls(id string, req ControlsRequest) (*Controls, error) 
 	if busy {
 		return nil, &apiError{409, "CONFLICT", "Answer the request on screen first"}
 	}
-	if (req.Model != "" || req.Effort != "") && working {
+	if (req.Model != "" || req.Effort != "" || req.Picker != "" || (len(p.NativePickers) > 0 && req.Mode != "")) && working {
 		return nil, &apiError{409, "CONFLICT", "Wait for the end of the turn to change the model"}
 	}
+	if req.Picker != "" {
+		if req.Model != "" || req.Effort != "" || req.Mode != "" {
+			return nil, &apiError{400, "INVALID_INPUT", "Open a picker or select a value"}
+		}
+		if _, err := rs.nativePicker(p, req.Picker); err != nil {
+			return nil, err
+		}
+		return s.Controls, nil
+	}
+	if len(p.NativePickers) > 0 {
+		for _, change := range []struct{ field, value string }{{"mode", req.Mode}, {"model", req.Model}, {"effort", req.Effort}} {
+			if change.value != "" {
+				if err := rs.applyNativeControl(p, change.field, change.value); err != nil {
+					rs.keys("Escape")
+					return nil, err
+				}
+			}
+		}
+	} else if err := rs.setClassicControls(p, req); err != nil {
+		return nil, err
+	}
+	time.Sleep(300 * time.Millisecond)
+	rs.mu.Lock()
+	rs.controlsAt = time.Time{}
+	rs.mu.Unlock()
+	frame := rs.frame()
+	if p.ID == "opencode" {
+		if styled, err := rs.tmux().captureStyled(s.MuxName); err == nil {
+			frame = styled
+		}
+	}
+	rs.noteControls(p, frame)
+	return rs.snapshot().Controls, nil
+}
+
+func (rs *runtimeSession) setClassicControls(p *Profile, req ControlsRequest) error {
 	if req.Mode != "" {
 		if err := rs.cycleMode(p, req.Mode); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if req.Model != "" || req.Effort != "" {
@@ -180,16 +241,10 @@ func (e *Engine) SetControls(id string, req ControlsRequest) (*Controls, error) 
 		}
 		if err != nil {
 			rs.keys("Escape")
-			return nil, err
+			return err
 		}
 	}
-	time.Sleep(300 * time.Millisecond)
-	rs.mu.Lock()
-	rs.controlsAt = time.Time{}
-	rs.mu.Unlock()
-	rs.noteControls(p, rs.frame())
-	out := rs.snapshot().Controls
-	return out, nil
+	return nil
 }
 
 // cycleMode presses Shift+Tab until the footer shows the wanted mode.
@@ -491,10 +546,10 @@ func (e *Engine) ModelOptions(id string) ([]ApprovalOption, error) {
 	}
 	s := rs.snapshot()
 	p := profileFor(s.Mode)
-	if p == nil || (p.ID != "claude" && p.ID != "codex" && p.ID != "antigravity") {
+	if p == nil || !p.hasControls() {
 		return nil, nil
 	}
-	if v, ok := modelLists.Load(p.ID); ok && time.Since(v.(modelList).at) < 6*time.Hour {
+	if v, ok := modelLists.Load(p.ID); ok && len(p.NativePickers) == 0 && time.Since(v.(modelList).at) < 6*time.Hour {
 		return v.(modelList).list, nil
 	}
 	if s.PID == nil {
@@ -509,6 +564,14 @@ func (e *Engine) ModelOptions(id string) ([]ApprovalOption, error) {
 	rs.mu.Unlock()
 	if busy {
 		return nil, &apiError{409, "CONFLICT", "The session is busy"}
+	}
+	if len(p.NativePickers) > 0 {
+		f, err := rs.nativePicker(p, "model")
+		if err != nil {
+			return nil, err
+		}
+		rs.keys("Escape")
+		return p.parseScreenList(f).Options, nil
 	}
 	title := map[string]string{"claude": "Select model", "codex": "Select Model", "antigravity": "Switch Model"}[p.ID]
 	if _, err := rs.openPicker("/model", func(f string) bool { return strings.Contains(f, title) && len(parseList(bottom(f, 40)).Options) > 0 }); err != nil {

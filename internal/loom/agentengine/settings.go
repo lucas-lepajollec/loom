@@ -164,8 +164,14 @@ type CLIInfo struct {
 	Transcript     string   `json:"transcript"`
 	Conversation   bool     `json:"conversation"`
 	Resume         string   `json:"resume"`
+	ModelAtLaunch  bool     `json:"modelAtLaunch"`
 	Efforts        []string `json:"efforts,omitempty"`
 	Hooks          bool     `json:"hooks"`
+	Controls       bool     `json:"controls"`
+	ActiveTools    bool     `json:"activeTools"`
+	Edits          bool     `json:"edits"`
+	Interrupt      bool     `json:"interrupt"`
+	ScreenAnswers  bool     `json:"screenAnswers"`
 }
 
 // CLIs reports every known CLI and whether it is installed, probing installed
@@ -184,7 +190,9 @@ func (e *Engine) CLIs() []CLIInfo {
 		out[i] = CLIInfo{ID: p.ID, Label: p.Label, ShortBadge: p.ShortBadge, Kind: p.Kind, Installed: installed,
 			Enabled: !s.DisabledCLIs[p.ID], Path: path, InstallCommand: p.Install, Transcript: p.Transcript,
 			Conversation: p.Transcript == "claude-jsonl" || p.Transcript == "codex-rollout" || p.Transcript == "antigravity-db" || p.Transcript == "opencode-db" || p.Transcript == "pi-jsonl",
-			Resume:       p.Resume, Efforts: p.Efforts, Hooks: p.Hooks}
+			Resume:       p.Resume, ModelAtLaunch: p.ModelFlag, Efforts: p.Efforts, Hooks: p.Hooks,
+			Controls: p.hasControls(), ActiveTools: p.ActiveTools, Edits: p.Edits, Interrupt: p.Interrupt,
+			ScreenAnswers: p.ScreenAnswers || p.DigitAnswers}
 		if installed && p.Binary != "" {
 			wg.Add(1)
 			go func(idx int, prof *Profile) {

@@ -61,11 +61,15 @@ export const CAPS = {
   claude: { approvals: 'answer', stop: true, transcript: 'jsonl' },
   codex: { approvals: 'answer', stop: false, transcript: 'rollout' },
   antigravity: { approvals: 'answer', stop: false, transcript: 'db' },
-  opencode: { approvals: 'terminal', stop: false, transcript: 'db' },
-  pi: { approvals: 'terminal', stop: false, transcript: 'jsonl' },
+  opencode: { approvals: 'answer', stop: true, transcript: 'db' },
+  pi: { approvals: 'answer', stop: true, transcript: 'jsonl' },
   deepseek: { approvals: 'terminal', stop: true, transcript: 'jsonl' },
 };
-export const capsOf = mode => CAPS[mode] || (mode === 'shell' ? { approvals: 'none', stop: false, transcript: 'none' } : { approvals: 'terminal', stop: false, transcript: 'screen' });
+export const capsOf = mode => {
+  const c = cliOf(mode);
+  const fallback = CAPS[mode] || (mode === 'shell' ? { approvals: 'none', stop: false, transcript: 'none' } : { approvals: 'terminal', stop: false, transcript: 'screen' });
+  return { ...fallback, approvals: c.screenAnswers ? 'answer' : fallback.approvals, stop: c.interrupt || fallback.stop };
+};
 
 // Vue conversation : pour les CLI dont le moteur lit une vraie transcription
 // (Claude, Codex, Antigravity, OpenCode, Pi). Le registre servi par le moteur

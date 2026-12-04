@@ -318,8 +318,8 @@ func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 		return it, nil
 	}
 	// The dialog must still be on screen before a key is aimed at it.
-	frame := bottom(rs.frame(), 40)
-	l := parseList(frame)
+	frame := bottom(rs.pickerFrame(p), 40)
+	l := p.parseScreenList(frame)
 	if len(it.Options) > 0 && len(l.Options) == 0 {
 		a.resolve(it.SessionID, "gone")
 		return nil, &apiError{409, "CONFLICT", "The dialog is no longer on screen"}
@@ -333,13 +333,23 @@ func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 			err = errNotAccepting
 		}
 	case "deny":
-		if !rs.writeRaw("\x1b") {
+		if p.ID == "opencode" && openCodePermission.MatchString(anyEscRe.ReplaceAllString(frame, "")) {
+			err = rs.pick(p, 3, "", "")
+		} else if !rs.writeRaw("\x1b") {
 			err = errNotAccepting
 		}
 	case "option":
 		ok := false
 		for _, o := range it.Options {
-			ok = ok || o.N == req.Option
+			if o.N != req.Option {
+				continue
+			}
+			ok = !p.ScreenAnswers
+			for _, current := range l.Options {
+				if current.N == o.N && current.Label == o.Label {
+					ok = true
+				}
+			}
 		}
 		if !ok {
 			return nil, &apiError{400, "INVALID_INPUT", "option is not among the dialog options"}
@@ -355,6 +365,17 @@ func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if p.ID == "pi" && piProjectTrust.MatchString(frame) {
+		trusted := req.Action == "approve"
+		for _, opt := range l.Options {
+			if req.Action == "option" && opt.N == req.Option {
+				trusted = strings.HasPrefix(opt.Label, "Trust")
+			}
+		}
+		rs.mu.Lock()
+		rs.piProjectTrusted = &trusted
+		rs.mu.Unlock()
 	}
 	if it.Kind == "menu" && req.Action != "deny" {
 		// The next level of the menu, or nothing: the screen tells.
