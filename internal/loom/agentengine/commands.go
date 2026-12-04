@@ -61,6 +61,39 @@ var builtins = map[string][]builtin{
 		{"/btw", "Ask a side question", "<question>"}, {"/usage", "Show quota usage", ""}, {"/changelog", "Show release notes", ""},
 		{"/exit", "Quit Antigravity", ""},
 	},
+	"opencode": {
+		{"/agents", "Choose an agent", ""}, {"/auth", "Connect an integration", ""}, {"/automation", "Manage project automations", "[action]"},
+		{"/btw", "Ask a side question", "<question>"}, {"/cd", "Change working directory", "[path]"}, {"/clear", "Start a new session", ""},
+		{"/compact", "Compact the conversation", ""}, {"/connect", "Connect an integration", ""}, {"/continue", "Switch sessions", ""},
+		{"/copy", "Copy the last assistant message", ""}, {"/debug", "Show debug information", ""}, {"/diff", "Open the diff viewer", ""},
+		{"/editor", "Open the editor", ""}, {"/effort", "Choose a model variant", ""}, {"/exit", "Quit OpenCode", ""},
+		{"/export", "Export the session", ""}, {"/fork", "Fork the session", ""}, {"/goal", "Set or manage an objective", "<objective|pause|resume|clear>"},
+		{"/help", "Show help", ""}, {"/highlights", "Show release highlights", ""}, {"/init", "Set up AGENTS.md", ""},
+		{"/login", "Connect an integration", ""}, {"/mcps", "Manage MCP servers", ""}, {"/models", "Choose a model", ""},
+		{"/new", "Start a new session", ""}, {"/open", "Open a session or project", ""}, {"/pair", "Pair a device", ""},
+		{"/plugins", "Manage plugins", ""}, {"/project", "Open a session or project", ""}, {"/projects", "Open a session or project", ""},
+		{"/q", "Quit OpenCode", ""}, {"/quit", "Quit OpenCode", ""}, {"/reload", "Reload configuration", ""},
+		{"/redo", "Restore an undone message", ""}, {"/rename", "Rename the session", ""}, {"/resume", "Switch sessions", ""}, {"/review", "Review changes", "[commit|branch|pr]"},
+		{"/sessions", "Switch sessions", ""}, {"/settings", "Open settings", ""}, {"/skills", "Show skills", ""},
+		{"/stats", "Show usage statistics", ""}, {"/status", "Show status", ""}, {"/terminal", "Open a terminal", ""},
+		{"/themes", "Choose a theme", ""}, {"/thinking", "Choose a model variant", ""}, {"/timeline", "Jump to a message", ""},
+		{"/undo", "Undo the previous message", ""}, {"/update", "Update OpenCode", ""}, {"/usage", "Show usage", ""},
+		{"/variants", "Choose a model variant", ""}, {"/web", "Pair a device", ""}, {"/worktrees", "Manage worktrees", ""},
+	},
+	"pi": {
+		{"/settings", "Open settings", ""}, {"/model", "Choose a model", "[provider/model]"}, {"/tree", "Navigate the session tree", ""},
+		{"/thinking", "Choose a thinking level", "[level]"}, {"/scoped-models", "Configure model cycling", ""},
+		{"/export", "Export the session", "[path]"}, {"/import", "Import a saved session", "<path>"},
+		{"/share", "Share the session", ""}, {"/bug", "Prepare a bug report", "[description]"},
+		{"/copy", "Copy the last assistant message", ""}, {"/name", "Show or set the session name", "[name]"},
+		{"/session", "Show session information and usage", ""}, {"/changelog", "Show release notes", ""},
+		{"/hotkeys", "Show keyboard shortcuts", ""}, {"/fork", "Fork from a previous message", ""},
+		{"/clone", "Duplicate the session", ""}, {"/trust", "Set project trust", ""},
+		{"/login", "Set up provider authentication", "[provider]"}, {"/logout", "Remove provider authentication", ""},
+		{"/new", "Start a new session", ""}, {"/compact", "Compact the conversation", "[instructions]"},
+		{"/resume", "Switch sessions", ""}, {"/reload", "Reload configuration and resources", ""}, {"/quit", "Quit Pi", ""},
+		{"/mcp", "Manage MCP servers", ""}, {"/llama", "Manage the llama.cpp router", ""},
+	},
 }
 
 // SlashCommands lists the commands of a session's CLI: built-ins, the
@@ -99,6 +132,17 @@ func (e *Engine) SlashCommands(id string) (map[string]any, error) {
 		out = append(out, markdownCommands(filepath.Join(home, ".gemini", "config", "workflows"), "user")...)
 		out = append(out, skillCommands(filepath.Join(s.WorkingDir, ".agents", "skills"), "project")...)
 		out = append(out, skillCommands(filepath.Join(home, ".gemini", "config", "skills"), "user")...)
+	case "opencode":
+		out = append(openCodeCommands(s.WorkingDir, home), out...)
+	case "pi":
+		rs := e.get(id)
+		var trust *bool
+		if rs != nil {
+			rs.mu.Lock()
+			trust = rs.piProjectTrusted
+			rs.mu.Unlock()
+		}
+		out = append(out, piCommands(s.WorkingDir, home, trust)...)
 	}
 	seen := map[string]bool{}
 	uniq := out[:0]
@@ -115,15 +159,33 @@ func (e *Engine) SlashCommands(id string) (map[string]any, error) {
 }
 
 func markdownCommands(dir, source string) []SlashCommand {
+	return markdownCommandsIn(dir, source, ":", true)
+}
+
+func markdownCommandsIn(dir, source, separator string, nested bool) []SlashCommand {
 	var out []SlashCommand
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".md") {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != dir && !nested {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".md") {
 			return nil
 		}
 		rel, _ := filepath.Rel(dir, p)
 		name := strings.TrimSuffix(filepath.ToSlash(rel), ".md")
-		name = strings.ReplaceAll(name, "/", ":")
+		name = strings.ReplaceAll(name, "/", separator)
 		desc, args := frontMatter(p)
+		if separator == "/" && args == "" {
+			if raw, err := readHead(p, 8<<10); err == nil && openCodeArgument.Match(raw) {
+				args = "[arguments]"
+			}
+		}
 		mode := "send"
 		if args != "" {
 			mode = "insert"
@@ -152,24 +214,28 @@ func skillCommands(dir, source string) []SlashCommand {
 
 // frontMatter reads description and argument-hint from a Markdown header.
 func frontMatter(p string) (string, string) {
+	desc, args, _ := commandMetadata(p)
+	return desc, args
+}
+
+func commandMetadata(p string) (desc, args, name string) {
 	b, err := readHead(p, 8<<10)
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
 	s := string(b)
 	if !strings.HasPrefix(s, "---") {
 		for _, l := range strings.Split(s, "\n") {
 			if l = strings.TrimSpace(strings.TrimLeft(l, "# ")); l != "" {
-				return clip(l, 140), ""
+				return clip(l, 140), "", ""
 			}
 		}
-		return "", ""
+		return "", "", ""
 	}
 	end := strings.Index(s[3:], "\n---")
 	if end < 0 {
-		return "", ""
+		return "", "", ""
 	}
-	var desc, args string
 	for _, l := range strings.Split(s[3:3+end], "\n") {
 		k, v, ok := strings.Cut(l, ":")
 		if !ok {
@@ -181,9 +247,11 @@ func frontMatter(p string) (string, string) {
 			desc = v
 		case "argument-hint":
 			args = v
+		case "name":
+			name = v
 		}
 	}
-	return clip(desc, 160), args
+	return clip(desc, 160), args, name
 }
 
 //go:embed compatibility.json
@@ -200,8 +268,11 @@ func (e *Engine) Compatibility() map[string]any {
 	}
 	_ = json.Unmarshal(compatibilityJSON, &base)
 	var out []map[string]any
-	for _, id := range []string{"claude", "codex", "antigravity"} {
-		p := profileFor(id)
+	for _, p := range profiles {
+		id := p.ID
+		if _, ok := base.Verified[id]; !ok {
+			continue
+		}
 		installed := versionOf(p)
 		v := base.Verified[id]
 		state := "verified"

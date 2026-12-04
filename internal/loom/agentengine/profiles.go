@@ -37,6 +37,16 @@ type Profile struct {
 	Efforts     []string
 	ConfigKey   string // body key of the CLI's own options (codexConfig…)
 	ContinueArg []string
+	ResumeFlag  string
+	EffortArg   string
+	// NativePickers names the CLI commands behind Conversation controls.
+	NativePickers map[string]nativePicker
+	ActiveTools   bool
+	Edits         bool
+	Interrupt     bool
+	InterruptEcho *regexp.Regexp
+	ScreenAnswers bool
+	CaptureSlash  bool
 	// Dialogs read off the screen while the CLI waits for an answer.
 	Dialogs []*regexp.Regexp
 	// DigitAnswers: typing an option's number picks it in the CLI's dialogs.
@@ -72,7 +82,8 @@ var profiles = []*Profile{
 		WorkingLine:  regexp.MustCompile(`…\s*\((?:\d+h\s+)?(?:\d+m\s+)?\d+s\b|esc to interrupt`),
 		PromptMarker: regexp.MustCompile(`(?m)^\s*❯`),
 		Resume:       "exact", ModelFlag: true, EffortFlag: true,
-		Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		Efforts:     []string{"low", "medium", "high", "xhigh", "max"},
+		ActiveTools: true, Edits: true, Interrupt: true,
 		Dialogs: []*regexp.Regexp{
 			regexp.MustCompile(`Do you want to (?:proceed|make this edit|create|allow)[^\n]*\?`),
 			regexp.MustCompile(`(?i)trust (?:the files in )?this folder`),
@@ -90,7 +101,8 @@ var profiles = []*Profile{
 		WorkingLine:  regexp.MustCompile(`[Ee]sc to interrupt`),
 		PromptMarker: regexp.MustCompile(`(?m)^\s*›`),
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "codexConfig",
-		Efforts: []string{"low", "medium", "high", "xhigh"},
+		Efforts:     []string{"low", "medium", "high", "xhigh"},
+		ActiveTools: true, Edits: true, CaptureSlash: true,
 		Dialogs: []*regexp.Regexp{
 			// Pickers and questions: the cursor can sit on any option.
 			regexp.MustCompile(`(?m)^\s*(?:› )?1\. \S.*\n(?:.*\n){0,14}?.*(?:enter (?:to )?(?:select|confirm|continue|submit|default)|esc (?:to )?(?:cancel|back|skip))`),
@@ -112,7 +124,8 @@ var profiles = []*Profile{
 		WorkingLine:  regexp.MustCompile(`(?m)^[⠀-⣿]  [A-Z][A-Za-z ]{2,30}(?:\.\.\.|…)|esc to cancel`),
 		PromptMarker: regexp.MustCompile(`(?m)^\s*[>❯›]\s`),
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "antigravityConfig",
-		Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		Efforts:     []string{"low", "medium", "high", "xhigh", "max"},
+		ActiveTools: true, CaptureSlash: true,
 		Dialogs: []*regexp.Regexp{
 			regexp.MustCompile(`(?i)Run this command\?|Allow access to this URL\?|Allow calling this tool\?|Allow (?:editing|writing)`),
 			// Questions and menus: numbered or a plain list with a cursor.
@@ -126,10 +139,13 @@ var profiles = []*Profile{
 		ID: "opencode", Label: "OpenCode", ShortBadge: "OC", Kind: "agent", Binary: "opencode",
 		Install:      "npm install -g opencode-ai",
 		Transcript:   "opencode-db",
-		WorkingLine:  regexp.MustCompile(`(?i)esc (?:to )?interrupt|working…|⬝⬝`),
+		WorkingLine:  regexp.MustCompile(`(?i)esc (?:again to |to )?interrupt|working…|⬝⬝`),
 		PromptMarker: regexp.MustCompile(`(?m)^\s*[┃>]`),
-		Resume:       "latest", ModelFlag: true, ConfigKey: "openCodeConfig",
-		ContinueArg: []string{"--continue"},
+		Resume:       "exact", ConfigKey: "openCodeConfig",
+		ContinueArg: []string{"--continue"}, ResumeFlag: "--session",
+		NativePickers: openCodePickers, ScreenAnswers: true, CaptureSlash: true,
+		ActiveTools: true, Edits: true, Interrupt: true,
+		InterruptEcho: regexp.MustCompile(`esc again to interrupt`),
 	},
 	{
 		ID: "gemini", Label: "Gemini CLI", ShortBadge: "GE", Kind: "agent", Binary: "gemini",
@@ -143,9 +159,12 @@ var profiles = []*Profile{
 		ID: "pi", Label: "Pi", ShortBadge: "PI", Kind: "agent", Binary: "pi",
 		Install:     "npm install -g @mariozechner/pi-coding-agent",
 		Transcript:  "pi-jsonl",
-		WorkingLine: regexp.MustCompile(`(?i)working\.\.\.|esc to (?:interrupt|abort)`),
-		Resume:      "latest", ModelFlag: true, ConfigKey: "piConfig",
-		ContinueArg: []string{"--continue"},
+		WorkingLine: regexp.MustCompile(`(?im)^─+ [⠀-⣿] (?:Working|Retrying)\b|working(?:\.\.\.|…)|esc(?:ape)? to (?:interrupt|abort|cancel)`),
+		Resume:      "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "piConfig",
+		ContinueArg: []string{"--continue"}, ResumeFlag: "--session", EffortArg: "--thinking",
+		NativePickers: piPickers, ScreenAnswers: true,
+		ActiveTools: true, Edits: true, Interrupt: true, CaptureSlash: true,
+		PromptMarker: piFooterRe,
 	},
 	{
 		ID: "grok", Label: "Grok", ShortBadge: "GK", Kind: "agent", Binary: "grok",
@@ -252,7 +271,12 @@ func (p *Profile) Argv(bin string, o LaunchOptions) []string {
 		if o.Model != "" && p.ModelFlag {
 			argv = append(argv, "--model", o.Model)
 		}
-		if o.Continue && len(p.ContinueArg) > 0 {
+		if o.Effort != "" && p.EffortArg != "" {
+			argv = append(argv, p.EffortArg, o.Effort)
+		}
+		if o.ResumeID != "" && p.ResumeFlag != "" {
+			argv = append(argv, p.ResumeFlag, o.ResumeID)
+		} else if o.Continue && len(p.ContinueArg) > 0 {
 			argv = append(argv, p.ContinueArg...)
 		}
 	}
@@ -353,3 +377,4 @@ func versionOf(p *Profile) string {
 }
 
 var versionRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.]+)?`)
+var nativeSessionID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)

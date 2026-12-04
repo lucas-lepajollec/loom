@@ -10,12 +10,12 @@ import { html, useState, useEffect, useRef, cls } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
 import { toast } from '../../ui/dialog.js';
 import { api } from './client.js';
-import { CONTROL_MODES, loadModels, isCurrentModel, effortName, modeName, modeNote, friendly } from './controls.js';
+import { supportsControls, loadModels, isCurrentModel, effortName, modeName, modeNote, friendly } from './controls.js';
 
 const cache = new Map();
 export function loadCommands(sessionId) {
   if (!cache.has(sessionId)) {
-    cache.set(sessionId, api.commands(sessionId).then(r => r?.commands || []).catch(() => { cache.delete(sessionId); return []; }));
+    cache.set(sessionId, api.commands(sessionId).then(r => r?.commands || []).catch(() => []).finally(() => cache.delete(sessionId)));
   }
   return cache.get(sessionId);
 }
@@ -36,8 +36,9 @@ const GROUP = { builtin: 'agents.slash.builtin', custom: 'agents.slash.custom', 
 // Le choix qu'une commande ouvre dans le menu, quand Loom sait le faire sans
 // passer par l'écran du CLI.
 function pickerOf(c, session) {
-  if (!CONTROL_MODES.has(session.mode) || !session.pid || c.group !== 'builtin') return null;
+  if (!supportsControls(session) || !session.pid || c.group !== 'builtin') return null;
   const c0 = session.controls || {};
+  if (c0.pickers?.length) return null;
   if (c.name === '/model') return 'model';
   if (c.name === '/effort' && c0.efforts?.length) return 'effort';
   if (c.name === '/mode' && c0.modes?.length) return 'mode';
@@ -63,9 +64,13 @@ export function useSlash({ session, text, setText, onSend, working, menuOpen }) 
     const timer = setTimeout(() => setOpening(''), 3500);
     return () => clearTimeout(timer);
   }, [opening]);
+  const commandQuery = /^\/\S*$/.test(text || '');
   useEffect(() => {
-    if (list === null && /^\/\S*$/.test(text || '')) loadCommands(sessionId).then(setList);
-  }, [text, sessionId, list]);
+    if (!commandQuery) { setList(null); return undefined; }
+    let active = true;
+    loadCommands(sessionId).then(rows => { if (active) setList(rows); });
+    return () => { active = false; };
+  }, [commandQuery, sessionId]);
   // Taper autre chose referme le choix.
   useEffect(() => { if (panel && text !== panel.text) setPanel(null); }, [text]);
   const items = closed === text ? null : matchCommands(list, text);

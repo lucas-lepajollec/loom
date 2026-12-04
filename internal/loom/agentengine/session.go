@@ -54,11 +54,12 @@ type runtimeSession struct {
 	// in its transcript, with what they printed.
 	commands []Block
 	startAt  time.Time
-	// screenHead: the first lines of the last screen read, where some CLIs
-	// (OpenCode) show the titles of the conversations they have open.
-	screenHead string
-	trustOK    bool
-	reattach   time.Time
+	// screenHead identifies a conversation opened from the CLI: the active
+	// OpenCode tab title, or Pi's visible transcript after a resume.
+	screenHead       string
+	trustOK          bool
+	piProjectTrusted *bool // A trust choice accepted by Pi for this run.
+	reattach         time.Time
 	// The last prompt Loom typed into the pane: it identifies the CLI's
 	// conversation file when several panes share a folder.
 	lastPrompt   string
@@ -345,11 +346,22 @@ var plainPromptRe = regexp.MustCompile(`^[^\x00-\x08\x0b-\x1f\x7f]+\r$`)
 func (rs *runtimeSession) input(text string, useMux bool) (bool, error) {
 	rs.mu.Lock()
 	name, pid := rs.s.MuxName, rs.s.PID
+	profile := profileFor(rs.s.Mode)
+	working := rs.working && rs.dialog == ""
 	rs.mu.Unlock()
 	if name == "" || pid == nil {
 		return false, nil
 	}
 	t := rs.tmux()
+	if useMux && text == "\x1b" && working && profile != nil && profile.InterruptEcho != nil {
+		if err := t.sendKeys(name, "Escape"); err != nil {
+			return false, err
+		}
+		if _, ok := rs.waitFrame(500*time.Millisecond, func(f string) bool { return profile.InterruptEcho.MatchString(bottom(f, 6)) }); ok {
+			return t.sendKeys(name, "Escape") == nil, nil
+		}
+		return true, nil
+	}
 	isPrompt := strings.HasSuffix(text, "\r") && strings.Count(text, "\r") == 1 && len(text) > 1
 	multi := strings.Contains(text, "\n")
 	if isPrompt && (plainPromptRe.MatchString(text) || (useMux && multi)) {
@@ -500,6 +512,7 @@ func (rs *runtimeSession) start(asShell bool) error {
 		}
 	}
 	opts := s.Launch
+	rs.piProjectTrusted = nil
 	opts.SessionID = s.ID
 	if s.Mode == "claude" && !asShell {
 		// Restarting a used Claude session resumes its conversation; a

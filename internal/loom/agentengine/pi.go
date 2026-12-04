@@ -24,16 +24,25 @@ import (
 //	message                role: user | assistant | toolResult | bashExecution | system
 
 var piSlugRe = regexp.MustCompile(`[/\\:]`)
+var piResumedScreen = regexp.MustCompile(`(?m)^\s*Resumed session(?: in [^\n]+)?[ \t]*$`)
 
 func piSessionsDir() string {
-	if d := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); d != "" {
-		return d
-	}
-	if d := os.Getenv("PI_CODING_AGENT_DIR"); d != "" {
-		return filepath.Join(d, "sessions")
-	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".pi", "agent", "sessions")
+	agentDir := piAgentDir(home)
+	dir := os.Getenv("PI_CODING_AGENT_SESSION_DIR")
+	if dir == "" {
+		var settings struct {
+			SessionDir string `json:"sessionDir"`
+		}
+		if b, err := readHead(filepath.Join(agentDir, "settings.json"), 256<<10); err == nil {
+			_ = json.Unmarshal(b, &settings)
+		}
+		dir = settings.SessionDir
+	}
+	if strings.HasPrefix(dir, "~/") {
+		dir = filepath.Join(home, dir[2:])
+	}
+	return firstNonEmpty(dir, filepath.Join(agentDir, "sessions"))
 }
 
 // piSlug encodes a working directory the same way Pi's session manager does:
@@ -80,6 +89,8 @@ func piSessionByID(workingDir, id string) string {
 		filepath.Join(root, piSlug(workingDir), id+".jsonl"),
 		filepath.Join(root, "*", "*_"+id+".jsonl"),
 		filepath.Join(root, "*", id+".jsonl"),
+		filepath.Join(root, "*_"+id+".jsonl"),
+		filepath.Join(root, id+".jsonl"),
 	} {
 		if matches, _ := filepath.Glob(pat); len(matches) > 0 {
 			return matches[0]
@@ -92,7 +103,7 @@ func piSessionByID(workingDir, id string) string {
 // paneCwd) modified at or after since, newest first.
 func recentPiSessions(workingDir, paneCwd string, since time.Time) []string {
 	root := piSessionsDir()
-	dirs := []string{filepath.Join(root, piSlug(workingDir))}
+	dirs := []string{filepath.Join(root, piSlug(workingDir)), root}
 	if paneCwd != "" && paneCwd != workingDir {
 		dirs = append(dirs, filepath.Join(root, piSlug(paneCwd)))
 	}
@@ -409,7 +420,17 @@ func (e *Engine) trackPi(rs *runtimeSession) {
 	s := *rs.s
 	start := rs.startAt
 	lp, lpAt := rs.lastPrompt, rs.lastPromptAt
+	resumed := rs.screenHead
 	rs.mu.Unlock()
+	if strings.HasPrefix(lp, "/") || strings.HasPrefix(lp, "!") {
+		lp = ""
+	}
+	if resumed != "" {
+		if path := e.piOnScreen(s, resumed); path != "" && path != s.TranscriptPath {
+			e.setPiConversation(rs, path)
+			return
+		}
+	}
 
 	if s.TranscriptPath != "" {
 		stale := false
@@ -456,16 +477,56 @@ func (e *Engine) trackPi(rs *runtimeSession) {
 	}
 	read := func(p string) []Block { b, _ := readTranscript(p, newPiParser); return b }
 	if best := pickConversation(cands, read, lp, s.Adopted == "", start); best != "" {
-		h, _ := piHeaderOf(best)
-		rs.mu.Lock()
-		rs.s.TranscriptPath = best
-		if h.ID != "" {
-			rs.s.ResumeSessionID = h.ID
-		}
-		rs.mu.Unlock()
-		e.markDirty()
-		e.piDetails(rs, best)
+		e.setPiConversation(rs, best)
 	}
+}
+
+// Pi displays the resumed transcript without naming its file. Match a
+// visible user turn only when it identifies a single saved transcript.
+func (e *Engine) piOnScreen(s Session, frame string) string {
+	screen := " " + strings.Join(strings.Fields(frame), " ") + " "
+	claimed := e.claimedTranscripts(s.ID)
+	best := ""
+	for i, path := range recentPiSessions(s.WorkingDir, s.PaneCwd, time.Time{}) {
+		if i >= 64 {
+			break
+		}
+		if claimed[path] {
+			continue
+		}
+		blocks, _ := readTranscript(path, newPiParser)
+		for i := len(blocks) - 1; i >= 0; i-- {
+			if blocks[i].Kind != "prompt" {
+				continue
+			}
+			prompt := strings.Join(strings.Fields(blocks[i].Text), " ")
+			if len(prompt) >= 12 && strings.Contains(screen, " "+prompt+" ") {
+				if best != "" {
+					return ""
+				}
+				best = path
+			}
+			break
+		}
+	}
+	return best
+}
+
+func (e *Engine) setPiConversation(rs *runtimeSession, path string) {
+	h, _ := piHeaderOf(path)
+	rs.mu.Lock()
+	if rs.s.TranscriptPath != path {
+		rs.s.TranscriptPath = path
+		rs.s.InputTokens, rs.s.OutputTokens, rs.s.TotalCost = 0, 0, 0
+		rs.commands = nil
+	}
+	if h.ID != "" {
+		rs.s.ResumeSessionID = h.ID
+		rs.s.Launch.ResumeID = h.ID
+	}
+	rs.mu.Unlock()
+	e.piDetails(rs, path)
+	e.publishUpdate(rs)
 }
 
 func (e *Engine) piDetails(rs *runtimeSession, path string) {
@@ -490,7 +551,8 @@ func (e *Engine) piDetails(rs *runtimeSession, path string) {
 	}
 	rs.mu.Lock()
 	changed := false
-	if model != "" && (rs.s.DisplayModel == nil || rs.s.DisplayModel.Model != model) {
+	liveModel := rs.s.PID != nil && rs.s.Controls != nil && rs.s.Controls.Model != ""
+	if !liveModel && model != "" && (rs.s.DisplayModel == nil || rs.s.DisplayModel.Model != model) {
 		rs.s.DisplayModel = &DisplayModel{Model: model, Source: "transcript"}
 		changed = true
 	}

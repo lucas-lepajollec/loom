@@ -40,21 +40,26 @@ func (e *Engine) monitorLoop() {
 }
 
 type paneState struct {
-	text string
-	info paneInfo
-	ok   bool
+	text   string
+	styled string
+	info   paneInfo
+	ok     bool
 }
 
 func (rs *runtimeSession) readPane() paneState {
 	rs.mu.Lock()
-	name := rs.s.MuxName
+	name, mode := rs.s.MuxName, rs.s.Mode
 	rs.mu.Unlock()
 	if name == "" {
 		return paneState{}
 	}
 	t := rs.tmux()
+	capture := "-p"
+	if mode == "opencode" {
+		capture = "-pe"
+	}
 	out, err := t.runChain(context.Background(),
-		[]string{"capture-pane", "-p", "-t", "=" + name + ":"},
+		[]string{"capture-pane", capture, "-t", "=" + name + ":"},
 		[]string{"display-message", "-p", "-t", "=" + name + ":", "@@LOOM@@#{pane_pid}\t#{pane_dead}\t#{pane_width}\t#{pane_height}\t#{pane_current_path}\t#{pane_current_command}\t#{pane_dead_status}\t#{history_size}\t#{alternate_on}"})
 	if err != nil {
 		return paneState{}
@@ -77,7 +82,11 @@ func (rs *runtimeSession) readPane() paneState {
 	p.ExitCode, _ = strconv.Atoi(f[6])
 	p.HistSize, _ = strconv.Atoi(f[7])
 	p.Alternate = f[8] == "1"
-	return paneState{text: text, info: p, ok: true}
+	var styled string
+	if mode == "opencode" {
+		styled, text = text, anyEscRe.ReplaceAllString(text, "")
+	}
+	return paneState{text: text, styled: styled, info: p, ok: true}
 }
 
 func (rs *runtimeSession) observe(n int) {
@@ -110,8 +119,15 @@ func (rs *runtimeSession) observe(n int) {
 		rs.s.PID = &pid
 	}
 	rs.s.PaneCwd = ps.info.Cwd
-	if mode == "opencode" {
-		rs.screenHead = head(ps.text, 3)
+	switch mode {
+	case "opencode":
+		rs.screenHead = openCodeActiveTab(ps.styled)
+	case "pi":
+		if piResumedScreen.MatchString(bottom(ps.text, 12)) {
+			rs.screenHead = ps.text
+		} else {
+			rs.screenHead = ""
+		}
 	}
 	rs.mu.Unlock()
 	if needAttach {
@@ -125,8 +141,8 @@ func (rs *runtimeSession) observe(n int) {
 		return
 	}
 	rs.detectWork(p, ps.text)
-	rs.detectDialog(p, ps.text)
-	rs.noteControls(p, ps.text)
+	rs.detectDialog(p, firstNonEmpty(ps.styled, ps.text))
+	rs.noteControls(p, firstNonEmpty(ps.styled, ps.text))
 	if n%3 == 0 {
 		rs.e.trackConversation(rs)
 	}
@@ -234,6 +250,8 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 		return // Loom is typing into the CLI right now
 	}
 	rs.driveMu.Unlock()
+	styled := bottom(text, 40)
+	text = anyEscRe.ReplaceAllString(text, "")
 	tail := bottom(text, 40)
 	found := ""
 	for _, re := range p.Dialogs {
@@ -241,6 +259,28 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 			found = tail
 			break
 		}
+	}
+	nativeTitle, nativeSearch := "", (*string)(nil)
+	nativeKind := ""
+	switch p.ID {
+	case "opencode":
+		if title, search, _ := openCodeScreenMenu(styled); title != "" {
+			nativeTitle, nativeSearch, nativeKind = title, search, "menu"
+		}
+		if openCodePermission.MatchString(tail) {
+			nativeKind = "permission"
+		}
+	case "pi":
+		switch {
+		case piProjectTrust.MatchString(tail):
+			nativeTitle, nativeKind = "Trust project folder?", "permission"
+		case piSelectKeys.MatchString(tail) || piStructuredMenu.MatchString(tail):
+			nativeKind = "menu"
+			nativeSearch, nativeTitle = piMenuSearch(tail), piMenuTitle(tail)
+		}
+	}
+	if nativeKind != "" {
+		found = tail
 	}
 	rs.mu.Lock()
 	prev := rs.dialog
@@ -253,7 +293,9 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 	rs.dialog = found
 	id := rs.s.ID
 	working := rs.working
-	if found != "" && prev == "" {
+	if nativeKind != "" {
+		rs.dialogKind = nativeKind
+	} else if found != "" && prev == "" {
 		// A picker the user opened with a / command is a menu: shown in the
 		// conversation, never counted as a request blocking the agent.
 		rs.dialogKind = "permission"
@@ -269,12 +311,12 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 	kind := rs.dialogKind
 	rs.mu.Unlock()
 	if found != "" {
-		list := parseList(found)
+		list := p.parseScreenList(styled)
 		// Claude, Codex and Antigravity pick an option with its digit or
 		// with the arrow keys (checked on each CLI's real dialogs); the
 		// others are answered in their terminal.
-		answerable := p.DigitAnswers && (len(list.Options) > 0 || kind == "menu")
-		title := dialogTitle(found)
+		answerable := (p.DigitAnswers || p.ScreenAnswers) && (len(list.Options) > 0 || kind == "menu")
+		title := firstNonEmpty(nativeTitle, dialogTitle(found))
 		if title == "" {
 			title = optionsHeading(found)
 		}
@@ -289,7 +331,10 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 				it.Cursor = &c
 			}
 			it.Slider = parseSlider(found, p.Efforts)
-			it.Search = searchField(found)
+			it.Search = nativeSearch
+			if it.Search == nil {
+				it.Search = searchField(found)
+			}
 			it.More = moreOptions(found)
 			if tabLegend.MatchString(found) {
 				if styled, err := rs.tmux().captureStyled(rs.snapshot().MuxName); err == nil {
@@ -471,5 +516,5 @@ func (rs *runtimeSession) refreshDialog() {
 		return
 	}
 	time.Sleep(160 * time.Millisecond)
-	rs.detectDialog(p, rs.frame())
+	rs.detectDialog(p, rs.pickerFrame(p))
 }

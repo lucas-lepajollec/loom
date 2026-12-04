@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- OpenCode and Pi have native slash commands, composer controls, approvals
+  and exact resume in Conversation. OpenCode follows the selected terminal
+  tab so earlier turns stay visible, and shows detached jobs and reported cost.
 - A new agent session opens on its most recent conversations from the same
   CLI and folder, to pick one up in a click, instead of the raw terminal. The
   terminal stays one click away.
