@@ -600,7 +600,14 @@ p.models-row-meta {
   min-width: 0;
 }
 
-.engine-catalog h3 {
+.engine-details-body {
+  display: grid;
+  gap: 20px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.engine-connection-host h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 600;

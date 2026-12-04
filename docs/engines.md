@@ -126,6 +126,10 @@ identified by their API responses. The catalog highlights the Basalt Blackwell
 build on hosts that report compute capability 12.0 or 12.1.
 
 **Saved engines** remembers each direct server address and guided machine/model selection.
+The Engines page shows the current engine and the machine running inference.
+Saved connections are shown under their Loom server or paired node. Open
+**Install or link an engine** for setup and discovery, or **Settings and API**
+for runtime settings.
 Activating a saved link switches inference. Unlinking returns to the machine's
 native engine and keeps the saved profile. Removing the active profile unlinks
 it. Active direct links survive a restart. Loom-owned headless and Python servers run on temporary loopback ports for

@@ -46,8 +46,7 @@ function LocationRow({ node }) {
   return html`<div class="models-row">
     <div class="models-row-main">
       <span>${label} <${Tip} text=${t('settings.page.sur_cette_machine_sur_une_machine_ou_loom_est_installe_reglages_m')} /></span>
-      ${node && html`<small>${[node.direct && engineKind(node.kind), node.url, node.reachable === false && t('common.unreachable')].filter(Boolean).join(' · ')}</small>`}
-      ${node?.direct && node.model && html`<small>${t('local.page.modele_utilise') + node.model}</small>`}
+      ${node && !node.direct && html`<small>Loom Node</small>`}
     </div>
     <div class="models-choice"><${ListPick} label=${label} value=${current} options=${options} onChange=${choose} disabled=${busy} /></div>
     ${direct && html`<${Drawer} title=${t('settings.page.lier_un_moteur_par_son_adresse')} onClose=${() => setDirect(false)}>
@@ -80,11 +79,13 @@ function EnginePanels({ node }) {
 
 export function EnginePage({ route }) {
   const node = useStore(app, s => s.engineNode);
+  const install = route.sub === 'install';
   return html`<div class="view page models-page"><div class="page-in models-layout models-engine-layout">
     <div class="page-head"><div><h1>${t('engines.title')}</h1></div></div>
-    <${EngineDeployment} key=${route.sub + "/" + route.id} initialMachine=${route.sub === 'install' && route.id || 'local'}>
-      ${({ busy, target, selectEngine, activate }) => html`<${EnginePanels} key=${node?.url || 'local'} node=${node} />
-        <${EngineCatalog} source=${node?.url || 'local'} remote=${!!node && !node.direct} deployBusy=${busy} activateManaged=${activate} deployTarget=${target} selectEngine=${selectEngine} />`}
+    <${EnginePanels} key=${node?.url || 'local'} node=${node} />
+    <${EngineDeployment} key=${route.sub + "/" + route.id} initialMachine=${install && route.id || 'local'}>
+      ${({ setup, busy, target, selectEngine, activate }) => html`<${EngineCatalog} node=${node}
+        setup=${setup} setupOpen=${install} deployBusy=${busy} activateManaged=${activate} deployTarget=${target} selectEngine=${selectEngine} />`}
     </${EngineDeployment}>
   </div></div>`;
 }

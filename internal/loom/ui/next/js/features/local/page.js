@@ -382,7 +382,8 @@ export function EngineRuntime({ node, location, managed, management, access, mai
   const [acting, setActing] = useState(false);
   const direct = node?.direct && !managed;
   const x = managed?.x;
-  const kind = engineKind(node?.kind || status?.engine_kind || server?.engine_kind);
+  const kindID = node?.kind || status?.engine_kind || server?.engine_kind;
+  const kind = kindID ? engineKind(kindID) : t('local.page.moteur');
   const running = x?.running ?? status?.active;
   const starting = x ? x.job === 'start' : running && !status?.health;
   const error = x ? x.error || x.auto_update?.last_error : status?.load_error;
@@ -396,9 +397,11 @@ export function EngineRuntime({ node, location, managed, management, access, mai
     : unavailable || starting ? 'amber' : error ? 'red' : running ? 'green' : st.tone;
   const machine = node?.hostname || status?.hostname;
   const port = !node?.direct && (status?.port || server?.port);
-  const description = [machine, port && t('models.engine.port', { port }), running && t('local.page.utilise_par_loom')].filter(Boolean);
-  const model = x?.model || status?.preset_name || status?.model_name || baseName(server?.model_name);
-  const activity = direct || !running || unavailable ? [] : [model?.replace(/\.gguf$/i, ''), ...(!x ? serverActivity(server) : [])].filter(Boolean);
+  const ctx = node?.ctx || status?.ctx;
+  const description = [label, ctx > 0 && t('engines.context', { n: new Intl.NumberFormat(getLang()).format(ctx) }),
+    port && t('models.engine.port', { port })].filter(Boolean);
+  const model = x?.model || status?.preset_name || status?.model_name || node?.model || baseName(server?.model_name);
+  const activity = unavailable ? [] : [modelName(model), ...(!direct && running && !x ? serverActivity(server) : [])].filter(Boolean);
   const act = async action => {
     setActing(true);
     try {
@@ -415,15 +418,14 @@ export function EngineRuntime({ node, location, managed, management, access, mai
     catch (e) { toast(e.message, 'err'); }
   };
   const engine = html`<section class="models-group">
-    <div class="models-section-head"><h2>${t('local.page.moteur')}</h2></div>
+    <div class="models-section-head"><h2>${t('engines.current')}</h2></div>
     <div class="models-card">
       <div class="models-row">
         <i class=${cls('dot', tone)} aria-hidden="true"></i>
         <div class="models-row-main">
-          <span>${t('models.engine.state', { engine: kind, state: label })}</span>
-          ${description.length > 0 && html`<small>${description.join(' · ')}</small>`}
+          <b>${machine ? t('models.engine.on_host', { engine: kind, host: machine }) : kind}</b>
           ${activity.length > 0 && html`<small>${activity.join(' · ')}</small>`}
-          ${server?.node_managed && html`<small>${server.url}</small>`}
+          <small>${description.join(' · ')}</small>
         </div>
         ${!direct && html`<div class="models-actions">
           ${running || x?.job === 'start' ? html`
@@ -442,11 +444,15 @@ export function EngineRuntime({ node, location, managed, management, access, mai
     ${error && html`<div class="alert red"><${Icon} n="alert" /><span>${error}</span></div>`}
     ${log !== null && html`<${Drawer} title=${t('local.page.journal_du_moteur')} onClose=${() => setLog(null)}><pre class="log mono">${log || t('local.page.journal_vide')}</pre></${Drawer}>`}
   </section>`;
-  return html`<div class="models-engine-grid">
-    <div class="models-engine-column">${engine}${management?.(server)}</div>
-    ${access && html`<div class="models-engine-column">${access(server)}</div>`}
-    ${maintenance}
-  </div>`;
+  return html`${engine}
+    ${(management || access || maintenance) && html`<details class="models-extra models-card">
+      <summary>${t('engines.settings')}</summary>
+      <div class="models-engine-grid engine-details-body">
+        ${management && html`<div class="models-engine-column">${management(server)}</div>`}
+        ${access && html`<div class="models-engine-column">${access(server)}</div>`}
+        ${maintenance}
+      </div>
+    </details>`}`;
 }
 
 function DirectLibrary({ node, hub, defaultModel, enginePicker }) {

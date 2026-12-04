@@ -143,7 +143,7 @@ export function EngineDeployment({ initialMachine, children }) {
   const busy = pending || job?.running;
   const memory = target?.host?.vram_mib || target?.host?.ram_mib;
   const scan = () => retry(value => value + 1);
-  return html`<section class="models-group" aria-labelledby="engine-deploy-title">
+  const setup = html`<section class="models-group" aria-labelledby="engine-deploy-title">
     <div class="models-card engine-deploy">
       <form class="models-row engine-deploy-form" onSubmit=${start}>
         <div class="models-row-main">
@@ -188,6 +188,6 @@ export function EngineDeployment({ initialMachine, children }) {
         ${job.phase === 'ready' && html`<div class="models-actions"><a class="btn" href="#/local">${t('local.page.bibliotheque')}</a><button class="btn primary" disabled=${pending} onClick=${chat}>${copy('chat')}</button></div>`}
       </div>`}
     </div>
-  </section>
-  ${typeof children === 'function' ? children({ busy, target, selectEngine, activate: id => run({ action: 'start', connection_id: id }) }) : children}`;
+  </section>`;
+  return children({ setup, busy, target, selectEngine, activate: id => run({ action: 'start', connection_id: id }) });
 }

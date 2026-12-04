@@ -380,6 +380,9 @@ try {
         await page.locator('.engine-deploy').getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
       }
       if (scenario === 'phone-layout' && r === 'engines') {
+        const discover = page.locator('.engine-setup');
+        if (await discover.getAttribute('open') !== null) throw new Error('Engine setup is open by default');
+        await discover.getByText(dictionary['engines.setup'], { exact: true }).click();
         const setup = page.locator('.engine-deploy');
         await setup.getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-1.5b-instruct-q4_k_m.gguf')).waitFor();
         await setup.getByRole('button', { name: dictionary['engines.deploy.machine'], exact: true }).click();
@@ -414,6 +417,7 @@ try {
         if (await address.inputValue() !== 'http://127.0.0.1:52415') throw new Error('Detected exo address was not prefilled');
         await page.getByRole('button', { name: dictionary['settings.page.annuler'], exact: true }).click();
 
+        await page.locator('summary').getByText(dictionary['engines.settings'], { exact: true }).click();
         const wiring = page.locator('.engine-harness');
         await wiring.locator('summary').click();
         await wiring.getByRole('button', { name: 'Codex', exact: true }).click();

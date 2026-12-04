@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Engines** shows the machine running inference and groups saved connections
+  by their Loom server or paired node. Installation and API settings open on
+  demand.
 - **Agents run on Loom's own engine.** Claude Code, Codex, Antigravity and the
   other CLIs start in tmux on Loom's machine, without a Codeman server. The
   Agents interface is unchanged. Sessions keep running when Loom restarts.
