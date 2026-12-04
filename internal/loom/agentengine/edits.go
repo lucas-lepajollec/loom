@@ -30,12 +30,21 @@ func newEditHistory(e *Engine) *editHistory { return &editHistory{e: e} }
 
 func (h *editHistory) syncLater(string) {}
 
-type editsParser struct {
-	entries []EditEntry
-	pending map[string]string // tool_use id -> tool name
+type piPendingEdit struct {
+	tool    string
+	path    string
+	content string
 }
 
-func newEditsParser() transcriptParser { return &editsParser{pending: map[string]string{}} }
+type editsParser struct {
+	entries   []EditEntry
+	pending   map[string]string // tool_use id -> tool name
+	piPending map[string]piPendingEdit
+}
+
+func newEditsParser() transcriptParser {
+	return &editsParser{pending: map[string]string{}, piPending: map[string]piPendingEdit{}}
+}
 
 func (p *editsParser) blocks() []Block { return nil }
 
@@ -45,7 +54,12 @@ func (p *editsParser) line(l []byte) {
 		Timestamp   string `json:"timestamp"`
 		IsSidechain bool   `json:"isSidechain"`
 		Message     struct {
-			Content json.RawMessage `json:"content"`
+			Role       string          `json:"role"`
+			Content    json.RawMessage `json:"content"`
+			ToolCallID string          `json:"toolCallId"`
+			IsError    bool            `json:"isError"`
+			Timestamp  int64           `json:"timestamp"`
+			Details    json.RawMessage `json:"details"`
 		} `json:"message"`
 		ToolUseResult json.RawMessage `json:"toolUseResult"`
 		// Codex
@@ -155,6 +169,62 @@ func (p *editsParser) line(l []byte) {
 			}
 			p.entries = append(p.entries, ent)
 		}
+	case "message":
+		// Pi JSONL
+		switch e.Message.Role {
+		case "assistant":
+			var list []piContentItem
+			if len(e.Message.Content) > 0 && e.Message.Content[0] == '[' && json.Unmarshal(e.Message.Content, &list) == nil {
+				for _, c := range list {
+					if c.Type != "toolCall" {
+						continue
+					}
+					tool := piToolName(c.Name)
+					if tool != "Edit" && tool != "Write" {
+						continue
+					}
+					var in struct {
+						Path     string `json:"path"`
+						FilePath string `json:"file_path"`
+						Content  string `json:"content"`
+					}
+					_ = json.Unmarshal(c.Arguments, &in)
+					p.piPending[c.ID] = piPendingEdit{tool: tool, path: firstNonEmpty(in.Path, in.FilePath), content: in.Content}
+				}
+			}
+		case "toolResult":
+			pe, ok := p.piPending[e.Message.ToolCallID]
+			if !ok {
+				return
+			}
+			delete(p.piPending, e.Message.ToolCallID)
+			if e.Message.IsError || pe.path == "" {
+				return
+			}
+			ts := parseTime(e.Timestamp)
+			if ts == 0 {
+				ts = e.Message.Timestamp
+			}
+			switch pe.tool {
+			case "Edit":
+				var det struct {
+					Patch string `json:"patch"`
+					Diff  string `json:"diff"`
+				}
+				if json.Unmarshal(e.Message.Details, &det) != nil {
+					return
+				}
+				patch := firstNonEmpty(det.Patch, det.Diff)
+				if patch == "" {
+					return
+				}
+				added, removed := countUnifiedDiff(patch)
+				p.entries = append(p.entries, EditEntry{ID: e.Message.ToolCallID, TS: ts, Path: pe.path, Tool: "Edit", Added: added, Removed: removed, diff: patch})
+			case "Write":
+				diff, added := createdFileDiff(pe.content)
+				p.entries = append(p.entries, EditEntry{ID: e.Message.ToolCallID, TS: ts, Path: pe.path, Tool: "Write", Added: added, Created: true, diff: diff})
+			}
+		}
 	}
 }
 
@@ -168,9 +238,20 @@ func (e *Engine) Edits(id string) ([]EditEntry, error) {
 		return nil, err
 	}
 	rs.mu.Lock()
-	path, dir, mode := rs.s.TranscriptPath, rs.s.WorkingDir, rs.s.Mode
+	path, sid, dir, mode := rs.s.TranscriptPath, rs.s.ResumeSessionID, rs.s.WorkingDir, rs.s.Mode
 	rs.mu.Unlock()
-	if path == "" || (mode != "claude" && mode != "codex") {
+	if mode == "opencode" {
+		if path == "" || sid == "" {
+			return []EditEntry{}, nil
+		}
+		_, _, out, err := readOpenCode(path, sid)
+		if err != nil {
+			return []EditEntry{}, nil
+		}
+		normalizeEditPaths(out, dir)
+		return out, nil
+	}
+	if path == "" || (mode != "claude" && mode != "codex" && mode != "pi") {
 		return []EditEntry{}, nil
 	}
 	if _, err := readTranscriptKind(path, "edits", newEditsParser); err != nil {
@@ -185,14 +266,21 @@ func (e *Engine) Edits(id string) ([]EditEntry, error) {
 	out := make([]EditEntry, len(p.entries))
 	copy(out, p.entries)
 	c.mu.Unlock()
+	normalizeEditPaths(out, dir)
+	return out, nil
+}
+
+func normalizeEditPaths(out []EditEntry, dir string) {
 	for i := range out {
+		if dir != "" && out[i].Path != "" && !filepath.IsAbs(out[i].Path) {
+			out[i].Path = filepath.Join(dir, out[i].Path)
+		}
 		if rel, err := filepath.Rel(dir, out[i].Path); err == nil && !strings.HasPrefix(rel, "..") {
 			out[i].RelPath = rel
 		} else {
 			out[i].RelPath = out[i].Path
 		}
 	}
-	return out, nil
 }
 
 // EditDiff returns one change as a unified diff.
@@ -203,8 +291,25 @@ func (e *Engine) EditDiff(id, entryID string) (string, bool, error) {
 	}
 	rs := e.get(id)
 	rs.mu.Lock()
-	path := rs.s.TranscriptPath
+	path, sid, mode := rs.s.TranscriptPath, rs.s.ResumeSessionID, rs.s.Mode
 	rs.mu.Unlock()
+	if mode == "opencode" {
+		_, _, edits, err := readOpenCode(path, sid)
+		if err != nil {
+			return "", false, errNotFound
+		}
+		for _, x := range edits {
+			if x.ID == entryID {
+				d := x.diff
+				trunc := false
+				if len(d) > 512<<10 {
+					d, trunc = d[:512<<10], true
+				}
+				return d, trunc, nil
+			}
+		}
+		return "", false, errNotFound
+	}
 	c := cachedParser(path, "edits")
 	if c == nil {
 		return "", false, errNotFound

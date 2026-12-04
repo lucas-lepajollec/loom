@@ -302,10 +302,10 @@ func toolSummary(tool string, raw json.RawMessage) string {
 	}
 	var s string
 	switch tool {
-	case "Bash", "shell", "run_command", "exec_command":
+	case "Bash", "Shell", "shell", "run_command", "exec_command":
 		s = pick("command", "cmd", "CommandLine")
-	case "Edit", "Write", "MultiEdit", "Read", "NotebookEdit":
-		s = pick("file_path", "notebook_path", "path", "AbsolutePath", "TargetFile")
+	case "Edit", "Write", "MultiEdit", "Read", "NotebookEdit", "List":
+		s = pick("file_path", "filePath", "notebook_path", "path", "AbsolutePath", "TargetFile")
 	case "WebFetch":
 		s = pick("url")
 	case "WebSearch":
@@ -315,7 +315,7 @@ func toolSummary(tool string, raw json.RawMessage) string {
 	case "Task", "Agent":
 		s = pick("description", "prompt")
 	default:
-		s = pick("command", "file_path", "path", "url", "query", "pattern", "description", "prompt")
+		s = pick("command", "file_path", "filePath", "path", "url", "query", "pattern", "description", "prompt")
 		if s == "" {
 			b, _ := json.Marshal(in)
 			s = string(b)

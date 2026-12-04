@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **OpenCode and Pi conversations.** OpenCode (SQLite `opencode.db` with WAL)
+  and Pi (session JSONL) sessions now open in the Conversation view with
+  prompts, answers, reasoning, tool calls, active tools, file edits and diffs,
+  compaction, errors, interruptions and the reported model.
+
 - **Engines** is split into three tabs. **My engines** shows the engine
   serving conversations with its memory use, then every engine ready to take
   over, grouped by machine, with **Use** to switch. **Library** lists the

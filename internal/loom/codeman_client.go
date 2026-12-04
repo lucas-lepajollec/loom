@@ -412,7 +412,7 @@ func codemanWaitOutput(ctx context.Context, id, match, from string, timeoutMs in
 
 func hasStructuredTranscript(mode string) bool {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "claude", "codex", "antigravity", "deepseek":
+	case "claude", "codex", "antigravity", "opencode", "pi", "deepseek":
 		return true
 	}
 	return false
