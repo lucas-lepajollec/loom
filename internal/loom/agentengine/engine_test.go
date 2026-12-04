@@ -310,3 +310,31 @@ func TestStatuslinePlanUsage(t *testing.T) {
 		t.Fatalf("plan = %v", p)
 	}
 }
+
+func pbField(num int, v []byte) []byte {
+	out := []byte{byte(num<<3 | 2)}
+	if num >= 16 {
+		out = []byte{byte(num<<3|2) | 0x80, byte(num >> 4)}
+	}
+	return append(append(out, byte(len(v))), v...)
+}
+
+// Antigravity's subagents: the call step names the child conversation, the
+// child's message back closes it.
+func TestAntigravitySubagentSteps(t *testing.T) {
+	id := "84c159d9-6ccf-4e43-9d4d-6af3df92f7a3"
+	created := pbField(140, pbField(2, pbField(1, []byte("Created the following subagent:\n{\n  \"conversationId\": \""+id+"\"\n}"))))
+	fs, ok := pbParse(created)
+	if !ok || agySubagentID(fs) != id {
+		t.Fatalf("child id %q", agySubagentID(fs))
+	}
+	msg := pbField(114, append(pbField(3, []byte("agent_message")), pbField(4, pbField(3, []byte(id)))...))
+	fs, ok = pbParse(msg)
+	if !ok || agyMessageSender(fs) != id {
+		t.Fatalf("sender %q", agyMessageSender(fs))
+	}
+	other := pbField(114, pbField(3, []byte("user_message")))
+	if fs, _ := pbParse(other); agyMessageSender(fs) != "" {
+		t.Fatal("only agent messages close a subagent")
+	}
+}
