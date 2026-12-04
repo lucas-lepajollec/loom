@@ -19,12 +19,26 @@ import { EngineDeployment } from '../local/deploy.js';
 import { EngineMemory, EngineSlots, EngineRecent } from '../local/service.js';
 import { LocationRow } from '../machines/panes.js';
 import { HardwareMeters } from './meters.js';
-import { kindLabel, linkedEngineActive, removeLink, renameLink, useBuild, useEngineInventory, useLink } from './inventory.js';
+import { kindLabel, linkedEngineActive, linkedFacts, removeLink, renameLink, useBuild, useEngineDetails, useEngineInventory, useLink } from './inventory.js';
 
 const modelName = name => String(name || '').split('/').pop().replace(/\.gguf$/i, '');
 
+// Les informations d'un moteur en lignes « libellé · valeur ».
+const Facts = ({ facts }) => facts.length > 0 && html`<dl class="engine-facts">
+  ${facts.map(([label, value]) => html`<div key=${label}><dt>${label}</dt><dd>${value}</dd></div>`)}
+</dl>`;
+
+// Ce qu'est une build et à quoi elle sert.
+function buildLines(b) {
+  const what = b.family === 'prismml-llama.cpp' ? t('engines.family.prism') : b.family === 'ik_llama.cpp' ? t('engines.family.ik')
+    : t(b.origin === 'compiled' ? 'engines.origin.compiled' : 'engines.origin.prebuilt');
+  const role = b.isDefault ? t('engines.role.default') : b.presets.length ? '' : t('engines.role.unused');
+  const used = b.presets.length ? t('engines.role.presets', { names: b.presets.join(', ') }) : '';
+  return [[what, role, used].filter(Boolean).join(' · '), b.short];
+}
+
 // Le moteur qui sert les discussions : état, modèle, mémoire et commandes.
-function CurrentEngine({ node }) {
+function CurrentEngine({ node, builds }) {
   const status = useStore(app, s => s.status);
   const unavailable = useStore(app, s => s.unavailable?.status);
   const server = useEngineServer();
@@ -46,10 +60,17 @@ function CurrentEngine({ node }) {
   const state = unavailable ? t('models.engine.unavailable') : error ? t('core.state.erreur_de_chargement')
     : starting ? t('models.engine.starting') : running ? (linked ? t('common.reachable') : t('local.page.pret')) : t('local.page.arrete');
   const host = direct?.hostname || node?.hostname || status?.hostname;
+  const details = useEngineDetails(linked);
   const model = modelName(x?.model || status?.preset_name || status?.model_name || direct?.model);
   const ctx = status?.ctx || node?.ctx;
-  const detail = [state, model, ctx > 0 && t('engines.context', { n: new Intl.NumberFormat(getLang()).format(ctx) }),
-    ...(!linked && running && !x ? serverActivity(server) : [])].filter(Boolean);
+  const build = !linked && !x && (builds || []).find(b => b.isDefault);
+  const detail = [state, model].filter(Boolean);
+  const facts = linked ? linkedFacts(details) : [
+    [t('engines.fact.build'), build && [build.name, buildLines(build)[1]].join(' · ')],
+    [t('engines.fact.context'), ctx > 0 && t('engines.context', { n: new Intl.NumberFormat(getLang()).format(ctx) })],
+    [t('engines.fact.activity'), running && !x && serverActivity(server).join(' · ')],
+  ].filter(([, value]) => value);
+  const title = linked && details?.name ? details.name : kind;
   const act = async action => {
     setActing(true);
     try {
@@ -75,8 +96,8 @@ function CurrentEngine({ node }) {
       <div class="models-row engine-current">
         <i class=${cls('dot', tone)} aria-hidden="true"></i>
         <div class="models-row-main">
-          <b>${host ? t('models.engine.on_host', { engine: kind, host }) : kind}</b>
-          <small>${detail.join(' · ')}</small>
+          <b>${host ? t('models.engine.on_host', { engine: title, host }) : title}</b>
+          <small>${[linked && title !== kind && kind, ...detail].filter(Boolean).join(' · ')}</small>
         </div>
         <${HardwareMeters} />
         <div class="models-actions">
@@ -86,6 +107,7 @@ function CurrentEngine({ node }) {
           <${OverflowMenu} label=${t('models.row.actions', { name: kind })} items=${menu} />
         </div>
       </div>
+      ${facts.length > 0 && html`<div class="models-row engine-facts-row"><${Facts} facts=${facts} /></div>`}
       <${LocationRow} node=${node} />
     </div>
     ${error && html`<div class="alert red"><${Icon} n="alert" /><span>${error}</span></div>`}
@@ -112,8 +134,12 @@ function InstalledEngines({ inventory, onAdd }) {
   const linked = linkedEngineActive(status) || node?.direct && !node.managed;
   const llamaRunning = !linked && !!status?.active && !status?.engine_managed;
   const host = node && !node.direct ? node.hostname : app.get().serverInfo?.hostname || t('app.shell.cette_machine');
+  // Un fork de llama.cpp installé par Loom est déjà listé avec ses builds :
+  // il n'a pas de seconde ligne, sa gestion passe par le menu de la build.
+  const forkOf = e => builds.find(b => b.path === e.binary || b.family === e.id);
   const others = (catalog?.engines || []).filter(e => e.id !== 'llama.cpp' && (e.installed || e.job)
-    && !links.some(p => p.kind === e.id));
+    && !links.some(p => p.kind === e.id) && !forkOf(e));
+  const forks = (catalog?.engines || []).filter(e => e.installed && forkOf(e));
   const rows = [
     ...builds.map(b => ({ ...b, host, active: llamaRunning && b.isDefault })),
     ...others.map(e => ({ type: 'catalog', id: 'catalog:' + e.id, name: kindLabel(e.id), kind: e.id, item: e, host })),
@@ -121,20 +147,22 @@ function InstalledEngines({ inventory, onAdd }) {
   ];
   const hosts = [...new Set(rows.map(r => r.host))];
   const row = r => {
-    const meta = r.type === 'llama' ? ['llama.cpp', r.isDefault && t('engines.default_build'), r.short, r.presets.length && t('engines.used_by_presets', { n: r.presets.length })]
-      : r.type === 'catalog' ? [r.item.version, r.item.binary, r.item.job && t('settings.page.installation_en_cours')]
-        : [kindLabel(r.kind), modelName(r.served_model || r.model), !r.machine && r.url?.replace(/^https?:\/\//, '')];
+    const lines = r.type === 'llama' ? buildLines(r)
+      : r.type === 'catalog' ? [[r.item.version, r.item.job && t('settings.page.installation_en_cours')].filter(Boolean).join(' · '), r.item.binary]
+        : [[kindLabel(r.kind), modelName(r.served_model || r.model)].filter(Boolean).join(' · '), !r.machine && r.url?.replace(/^https?:\/\//, '')];
+    const fork = r.type === 'llama' && forks.find(e => e.binary === r.path || e.id === r.family);
     const items = r.type === 'link' ? [
       { label: t('engines.rename'), run: () => run(r.id, () => renameLink(r)) },
       '-', { label: t('settings.page.retirer'), icon: 'trash', danger: true, run: () => run(r.id, () => removeLink(r)) },
-    ] : r.type === 'llama' && r.isDefault ? [{ label: t('engines.manage'), run: () => setManage({ type: 'llama' }) }] : [];
+    ] : r.type === 'llama' && r.isDefault && r.family === 'llama.cpp' ? [{ label: t('engines.manage'), run: () => setManage({ type: 'llama' }) }]
+      : fork ? [{ label: t('engines.manage'), run: () => setManage({ type: 'catalog', item: fork }) }] : [];
     const binary = r.type === 'catalog' && r.item.binary && !builds.some(b => b.path === r.item.binary);
     const use = r.type === 'llama' ? () => run(r.id, () => useBuild(r)) : r.type === 'link' ? () => run(r.id, () => useLink(r))
       : binary ? () => run(r.id, () => useBuild({ name: r.name, path: r.item.binary, isDefault: false })) : null;
     return html`<div class="models-row engine-instance" key=${r.id}>
       <div class="models-row-main">
         <b>${r.name}</b>
-        <small title=${r.path || r.url || ''}>${meta.filter(Boolean).join(' · ')}</small>
+        ${lines.filter(Boolean).map((line, i) => html`<small key=${i} class=${cls(i > 0 && 'engine-path')} title=${i > 0 ? r.path || r.url || '' : ''}>${line}</small>`)}
       </div>
       <div class="models-actions">
         ${r.active ? html`<span class="engine-state">${t('engines.serving')}</span>` : use && html`<button class="btn sm" disabled=${!!busy} onClick=${use}>${busy === r.id ? html`<span class="spinner"></span>` : t('local.page.utiliser')}</button>`}
@@ -173,7 +201,7 @@ function InstalledTab({ node }) {
   const inventory = useEngineInventory();
   const [adding, setAdding] = useState('');
   return html`
-    <${CurrentEngine} key=${node?.url || 'local'} node=${node} />
+    <${CurrentEngine} key=${node?.url || 'local'} node=${node} builds=${inventory.builds} />
     <${InstalledEngines} inventory=${inventory} onAdd=${setAdding} />
     ${adding === 'link' && html`<${Drawer} title=${t('engines.add_link')} onClose=${() => setAdding('')}>
       <${DirectEngineForm} registry names=${inventory.links.map(p => p.name)} onDone=${saved => { setAdding(''); if (saved) inventory.reload(); }} />

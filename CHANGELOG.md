@@ -13,6 +13,14 @@
   engines such as Strata or Basalt. GGUF files stay listed while a linked
   engine serves. The conversation model picker is grouped by engine, and
   choosing a model of another engine switches to it.
+- **Engine details.** The serving card lists what a linked engine reports:
+  whether its model is loaded or asleep, accepted inputs, context, parallel
+  requests, default sampling, version and address. The discussion's
+  Parameters panel shows the same for a linked engine. Each llama.cpp build
+  is named by its release (`llama.cpp b12977`) and says whether it was built
+  on the machine or is an official binary, which presets use it and whether
+  it is the default. A llama.cpp variant installed by Loom, such as PrismML,
+  is listed once.
 - **Sidebar.** In Discussions, the engine card with GPU and system memory is
   back above the account.
 - **Agents run on Loom's own engine.** Claude Code, Codex, Antigravity and the

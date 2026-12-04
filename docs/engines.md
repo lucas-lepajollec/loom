@@ -138,6 +138,13 @@ The Engines page has three tabs:
   panel that asks for a name and a folder.
 - **API** holds the OpenAI-compatible address, keys and coding-client setup.
 
+For a linked engine, the serving card and the discussion's Parameters panel
+show what its server reports: model loaded or asleep, inputs, context,
+parallel requests, default sampling values, version and address
+(`GET /api/engine/details`). Each llama.cpp build is named after its release,
+read from `llama-server --version` (`versions` in `GET /api/llamacpp`), and
+shows its origin, the presets that run it and whether it is the default.
+
 An engine can be installed or linked several times. Each saved engine needs
 its own name and address, and Loom refuses a name or an address already in
 use. A second guided installation of the same engine on this machine needs

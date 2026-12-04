@@ -15,7 +15,7 @@ function ManagedModelSettings({ kind, model }) {
     ${open && html`<${PythonParams} kind=${kind} model=${model} onClose=${() => setOpen(false)} onStart=${engine.start} basicOnly />`}`;
 }
 
-export function ModelSettings({ session, model, context, kind, managed, busy, catalog }) {
+export function ModelSettings({ session, model, context, kind, managed, busy, catalog, summary = true }) {
   const [settings, setSettings] = useState(null);
   const [values, setValues] = useState({});
   const [saved, setSaved] = useState({});
@@ -58,8 +58,8 @@ export function ModelSettings({ session, model, context, kind, managed, busy, ca
   };
   const featuresShown = [['reasoning', features.reasoning], ['tools', features.tools], ['vision', !session && features.vision]];
   return html`<div class="prows discussion-model-settings">
-    ${window > 0 && html`<div class="kv"><span>${copy('context')}</span><span>${window.toLocaleString(locale())} ${copy('tokens')}</span></div>`}
-    ${featuresShown.filter(([, shown]) => shown).map(([key]) => html`<div class="kv" key=${key}><span>${copy(key)}</span><span>${copy('reported')}</span></div>`)}
+    ${summary && window > 0 && html`<div class="kv"><span>${copy('context')}</span><span>${window.toLocaleString(locale())} ${copy('tokens')}</span></div>`}
+    ${summary && featuresShown.filter(([, shown]) => shown).map(([key]) => html`<div class="kv" key=${key}><span>${copy(key)}</span><span>${copy('reported')}</span></div>`)}
     ${specs.length && session ? html`<form class="prows" onSubmit=${save}>
       ${specs.map(p => {
         const label = copy(p.key);

@@ -452,6 +452,11 @@ test('engine inventory names every llama.cpp build and resolves registries', asy
   assert.equal(builds[0].isDefault, true);
   assert.equal(builds[0].short, '~/IA/llama.cpp/build/bin/llama-server');
   assert.deepEqual([...builds[2].presets], ['Qwen']);
+  const named = h.env.view({ config_bin: '/a/llama.cpp-b12977/llama-server', probes: ['/a/llama.cpp/build/bin/llama-server', '/a/prismml-llama.cpp/guided/llama-server'],
+    versions: { '/a/llama.cpp-b12977/llama-server': 'b12977', '/a/llama.cpp/build/bin/llama-server': 'b12845', '/a/prismml-llama.cpp/guided/llama-server': 'b12128' } },
+    [{ name: 'Qwen' }, { name: 'Bonsai', bin: '/a/prismml-llama.cpp/guided/llama-server' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(named.map(b => [b.name, b.origin, b.presets]))), [
+    ['llama.cpp b12977', 'prebuilt', ['Qwen']], ['llama.cpp b12845', 'compiled', []], ['prismml-llama.cpp b12128', 'prebuilt', ['Bonsai']]]);
   const links = harness(inventory, 'loadLinks', { engineLabel: k => k, get: async url => {
     gets.push(url);
     return url.endsWith('scope=main') ? { ok: true, connections: [{ id: 'main-one', name: 'Ollama' }] } : { ok: true, connections: [{ id: 'node-one', name: 'Strata' }] };

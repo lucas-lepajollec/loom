@@ -520,7 +520,7 @@ var engineRoutes = map[string]bool{
 	"/api/llamacpp/job/dismiss": true, "/api/llamacpp/prebuilt": true, "/api/llamacpp/prebuilt/check": true, "/api/llamacpp/use": true,
 	"/api/presets": true, "/api/presets/order": true, "/api/preset": true, "/api/preset/save": true, "/api/preset/delete": true,
 	"/api/switch": true, "/api/load-model": true, "/api/unload": true, "/api/apply": true,
-	"/api/naked/remember": true, "/api/naked/defaults": true, "/api/llama-flags": true, "/api/engine/params": true,
+	"/api/naked/remember": true, "/api/naked/defaults": true, "/api/llama-flags": true, "/api/engine/params": true, "/api/engine/details": true,
 	"/api/model-caps": true, "/api/estimate": true, "/api/start": true, "/api/stop": true, "/api/restart": true,
 	"/api/apikey": true, "/api/network": true, "/api/engine/auto-update": true,
 	"/api/engines/harness-snippets": true, "/api/engines/catalog": true, "/api/engines/connections": true,
