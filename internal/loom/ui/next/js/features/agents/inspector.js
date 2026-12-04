@@ -917,7 +917,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
   if (narrowView) return inner;
   return html`<div class=${cls('cm-insp-shell', isOpen && 'open')} style=${isOpen ? `width:${wPx}px` : undefined} aria-hidden=${String(!isOpen)}>
     ${isOpen && html`<div class="cm-insp-resize" role="separator" aria-orientation="vertical" aria-label=${t('agents.insp.resize')} title=${t('agents.insp.resize')} tabIndex="0"
-      onPointerDown=${onResizeDown} onPointerMove=${onResizeMove} onPointerUp=${onResizeUp} onPointerCancel=${onResizeUp}
+      onPointerDown=${onResizeDown} onPointerMove=${onResizeMove} onPointerUp=${onResizeUp} onPointerCancel=${onResizeUp} onLostPointerCapture=${onResizeUp}
       onDblClick=${() => savePanelWidth(DEFAULT_PANEL_WIDTH)} onKeyDown=${onResizeKey}><i></i></div>`}
     ${inner}
   </div>`;

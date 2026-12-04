@@ -208,7 +208,7 @@ type capture struct {
 	Alternate bool
 }
 
-func (t *tmux) capture(name string, full bool, lines int) (capture, error) {
+func (t *tmux) capture(ctx context.Context, name string, full bool, lines int) (capture, error) {
 	target := "=" + name + ":"
 	geo := []string{"display-message", "-p", "-t", target, "#{cursor_x} #{cursor_y} #{pane_width} #{pane_height} #{history_size} #{alternate_on}"}
 	var cap []string
@@ -220,7 +220,7 @@ func (t *tmux) capture(name string, full bool, lines int) (capture, error) {
 	} else {
 		cap = []string{"capture-pane", "-p", "-e", "-t", target}
 	}
-	out, err := t.runChain(context.Background(), cap, geo)
+	out, err := t.runChain(ctx, cap, geo)
 	if err != nil {
 		return capture{}, err
 	}
@@ -237,20 +237,13 @@ func (t *tmux) capture(name string, full bool, lines int) (capture, error) {
 	}
 	c := capture{Cols: cols, Rows: rows, HistLines: hist, Alternate: alt == 1}
 	if full {
-		trimmed := strings.TrimSuffix(frame, "\n")
-		if strings.TrimSpace(stripANSI(trimmed)) == "" {
-			return c, nil
+		// The frame includes trailing blank rows. Retain them so replay puts
+		// the visible pane at the bottom of scrollback, then place the cursor
+		// using pane coordinates.
+		if strings.TrimSpace(stripANSI(frame)) != "" {
+			c.Data = crlf(frame)
 		}
-		up := rows - 1 - cy
-		move := ""
-		if up > 0 {
-			move = fmt.Sprintf("\x1b[%dA", up)
-		}
-		move += "\r"
-		if cx > 0 {
-			move += fmt.Sprintf("\x1b[%dC", cx)
-		}
-		c.Data = crlf(trimmed) + "\x1b[0m" + move
+		c.Data += fmt.Sprintf("\x1b[0m\x1b[%d;%dH", cy+1, min(cx+1, cols))
 		return c, nil
 	}
 	rowsText := strings.Split(strings.TrimRight(frame, "\n"), "\n")
@@ -307,8 +300,34 @@ func (t *tmux) sendLiteral(name, text string) error {
 	return err
 }
 
-func (t *tmux) resize(name string, cols, rows int) error {
-	_, err := t.run(context.Background(), "resize-window", "-t", "="+name+":", "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows))
+func (t *tmux) resize(ctx context.Context, name string, cols, rows int) (int, int, error) {
+	target := "=" + name + ":"
+	out, err := t.runChain(ctx,
+		[]string{"resize-window", "-t", target, "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)},
+		[]string{"display-message", "-p", "-t", target, "#{pane_width} #{pane_height}"},
+	)
+	if err != nil {
+		return 0, 0, err
+	}
+	if n, _ := fmt.Sscanf(out, "%d %d", &cols, &rows); n != 2 || cols <= 0 || rows <= 0 {
+		return 0, 0, errors.New("tmux: unexpected pane dimensions")
+	}
+	return cols, rows, nil
+}
+
+// Refresh the attach client after capturing a pane. Any changes during the
+// capture are reflected by a full tmux redraw on the live stream.
+func (t *tmux) refreshClient(ctx context.Context, name string, pid int) error {
+	format := fmt.Sprintf("#{?#{==:#{client_pid},%d},#{client_name},}", pid)
+	out, err := t.run(ctx, "list-clients", "-t", "="+name, "-F", format)
+	if err != nil {
+		return err
+	}
+	client := strings.TrimSpace(out)
+	if client == "" {
+		return errors.New("tmux: attach client unavailable")
+	}
+	_, err = t.run(ctx, "refresh-client", "-t", client)
 	return err
 }
 

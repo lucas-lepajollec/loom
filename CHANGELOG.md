@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Agent terminals** keep their scroll position while panels resize and
+  restore the tmux screen and scrollback after a connection drop or Loom
+  restart. Large output bursts are rendered in smaller batches.
 - **Engines** is split into three tabs. **My engines** shows the engine
   serving conversations with its memory use, then every engine ready to take
   over, grouped by machine, with **Use** to switch. **Library** lists the

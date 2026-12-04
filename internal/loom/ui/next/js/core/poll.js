@@ -56,7 +56,7 @@ export function visibleConnection(connect, delay = 1000, env = globalThis) {
     const retry = () => {
       if (!alive()) return;
       close();
-      if (available()) timer = env.setTimeout(run, delay);
+      if (available()) timer = env.setTimeout(run, typeof delay === 'function' ? delay() : delay);
     };
     try {
       Promise.resolve(connect({ signal: current.controller.signal, alive, retry })).then(cleanup => {

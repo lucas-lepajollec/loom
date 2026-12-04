@@ -73,7 +73,7 @@ export const api = {
   rename: (id, name) => cm.put('/sessions/' + enc(id) + '/name', { name }),
   input: (id, body, opts) => cm.post('/sessions/' + enc(id) + '/input', body, opts),
   transcript: (id, opts) => cm.get('/sessions/' + enc(id) + '/last-response?context=full', opts),
-  terminal: (id, query = 'tail=400000') => cm.get('/sessions/' + enc(id) + '/terminal?' + query, { timeout: 45000 }),
+  terminal: (id, query = 'tail=400000', opts) => cm.get('/sessions/' + enc(id) + '/terminal?' + query, { timeout: 45000, ...opts }),
   activeTools: (id, opts) => cm.get('/sessions/' + enc(id) + '/active-tools', opts),
   runSummary: id => cm.get('/sessions/' + enc(id) + '/run-summary'),
   gitStatus: (id, fresh) => cm.get('/sessions/' + enc(id) + '/git-status' + (fresh ? '?fresh=1' : ''), { timeout: 45000 }),
