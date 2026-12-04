@@ -54,8 +54,11 @@ type runtimeSession struct {
 	// in its transcript, with what they printed.
 	commands []Block
 	startAt  time.Time
-	trustOK  bool
-	reattach time.Time
+	// screenHead: the first lines of the last screen read, where some CLIs
+	// (OpenCode) show the titles of the conversations they have open.
+	screenHead string
+	trustOK    bool
+	reattach   time.Time
 	// The last prompt Loom typed into the pane: it identifies the CLI's
 	// conversation file when several panes share a folder.
 	lastPrompt   string

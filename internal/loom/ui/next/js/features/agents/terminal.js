@@ -106,7 +106,7 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
     const { signal } = listeners;
     const listen = (target, type, fn, options) => target?.addEventListener?.(type, fn, { ...options, signal });
     const native = agents.get().conn.backend === 'loom';
-    let term, ws, sizing, writer, stopConn, stopScroll, alive = true, scanTimer, rendererFrame, viewportFrame, hollow = false;
+    let term, ws, sizing, writer, stopConn, stopScroll, alive = true, scanTimer, rendererFrame, viewportFrame, hollow = false, painted = false;
     let desired, requested, synced = false, isForeign = false;
     const setForeign = v => { if (v !== isForeign) { isForeign = v; setForeignState(v); } };
     const updateForeign = () => setForeign(viewport() === 'desktop' && !!desired && term.cols > desired.cols);
@@ -211,6 +211,11 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
       };
       const fitAddon = new w.FitAddon.FitAddon();
       term.loadAddon(fitAddon);
+      // Caché jusqu'au premier dessin : l'historique s'écrit hors de la vue,
+      // qui apparaît déjà en bas au lieu de défiler depuis le haut. Filet :
+      // un flux qui ne répond pas ne laisse pas l'écran vide.
+      el.classList.add('cm-term-painting');
+      setTimeout(() => el.classList.remove('cm-term-painting'), 4000);
       term.open(el);
       let webgl;
       if (w.WebglAddon && !glOff()) {
@@ -284,6 +289,8 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
         const rows = Number.isInteger(screen.rows) && screen.rows > 0 ? screen.rows : term.rows;
         paneKnown = true;
         let offset;
+        const first = !painted;
+
         writer.replace(screen.data || '', () => {
           cancelAnimationFrame(viewportFrame);
           offset = viewportOffset(term);
@@ -299,8 +306,12 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
           viewportFrame = requestAnimationFrame(() => restoreViewport(term, offset));
           hollow = screen.history === 0;
           setFullscreen(hollow && !shell);
+          if (first) {
+            painted = true;
+            requestAnimationFrame(() => el.classList.remove('cm-term-painting'));
+          }
           done?.();
-        }, keepLive);
+        }, keepLive, first);
       };
 
       if (term.textarea) for (const [k, v] of [['autocorrect', 'off'], ['autocapitalize', 'off'], ['autocomplete', 'off'], ['spellcheck', 'false']]) term.textarea.setAttribute(k, v);

@@ -93,7 +93,7 @@ export function restoreViewport(term, offset) {
 // If the consumer falls behind, the caller replaces the stream with a fresh
 // screen, since dropping arbitrary bytes can split an escape sequence.
 export function terminalWriter(term, onWrite, overflow, env = globalThis) {
-  const chunkSize = 16 * 1024, limit = 2 * 1024 * 1024;
+  const chunkSize = 16 * 1024, bulkSize = 512 * 1024, limit = 2 * 1024 * 1024;
   let live = '', snapshot = null, paused = false, writing = false, frame = 0, disposed = false;
   const schedule = () => {
     if (!disposed && !paused && !writing && !frame && (snapshot || live)) frame = env.requestAnimationFrame(flush);
@@ -105,7 +105,8 @@ export function terminalWriter(term, onWrite, overflow, env = globalThis) {
       snapshot.start = null;
     }
     const source = snapshot ? snapshot.text : live;
-    let end = Math.min(chunkSize, source.length);
+    // A hidden first paint can go in large writes: nobody watches it scroll.
+    let end = Math.min(snapshot?.bulk ? bulkSize : chunkSize, source.length);
     // Keep a UTF-16 surrogate pair together at the write boundary.
     if (end < source.length && source.charCodeAt(end - 1) >= 0xd800 && source.charCodeAt(end - 1) <= 0xdbff) end--;
     if (snapshot) snapshot.text = source.slice(end);
@@ -143,9 +144,9 @@ export function terminalWriter(term, onWrite, overflow, env = globalThis) {
       env.cancelAnimationFrame(frame);
       frame = 0;
     },
-    replace(text, start, finish, keepLive = false) {
+    replace(text, start, finish, keepLive = false, bulk = false) {
       if (!keepLive) live = '';
-      snapshot = { text, start, finish };
+      snapshot = { text, start, finish, bulk };
       paused = false;
       schedule();
     },

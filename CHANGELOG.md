@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- A new agent session opens on its most recent conversations from the same
+  CLI and folder, to pick one up in a click, instead of the raw terminal. The
+  terminal stays one click away.
+- An OpenCode conversation reopened with `--continue` or `/sessions` shows in
+  the Conversation view: Loom recognises its title on screen. A session whose
+  conversation appears after launch, such as a resume, fills in without
+  reloading the page.
+- Switching back to an agent terminal shows it at once at the bottom instead
+  of replaying its history from the top.
+
 - **Conversations** scroll more reliably. The composer floats over the end
   of the thread so the scrollbar reaches the bottom, the view follows blocks
   that keep growing, and resizing the side panel or terminal keeps the same

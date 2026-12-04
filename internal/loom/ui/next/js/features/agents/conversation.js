@@ -10,6 +10,7 @@ import { t } from '../../core/i18n.js';
 import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useStore, createStore, cls } from '../../core/lib.js';
 import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
 import { BackgroundTasks } from '../conversation/background.js';
+import { ResumeStart } from './resume-start.js';
 import { Icon } from '../../ui/icons.js';
 import { toast } from '../../ui/dialog.js';
 import { md } from '../chat/md.js';
@@ -366,6 +367,16 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
     return undefined;
   }, [live, load]);
 
+  // Session ouverte sans conversation lue (démarrage, reprise, conversation
+  // rouverte dans le CLI) : le moteur la retrouve un peu après, la vue suit
+  // sans rechargement de la page.
+  const empty = Array.isArray(blocks) && blocks.length === 0;
+  useEffect(() => {
+    if (live || !empty || state === 'stopped') return undefined;
+    const timer = setInterval(() => { if (!document.hidden) load(false); }, 3000);
+    return () => clearInterval(timer);
+  }, [id, live, empty, state, load]);
+
   // Pendant un tour, la transcription grandit sans événement dédié pour la
   // plupart des CLI : relecture régulière tant que la session travaille.
   useEffect(() => {
@@ -442,11 +453,12 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
         <div class="thread-in up-inline-preview" onClick=${onThreadClick}>
           ${blocks === null && !failed && html`<div class="skeleton" style="height:64px"></div><div class="skeleton" style="height:120px;width:80%"></div>`}
           ${failed && html`<div class="msg-err"><${Icon} n="alert" /><span>${t('agents.conv.unavailable')} — ${failed}</span></div>`}
-          ${blocks && !hasPrompt && !showSent && !terminalVisible && session.mode !== 'shell' && html`<div class=${cls('cm-boot anim-rise', submitted && 'live')}>
+          ${blocks && !hasPrompt && !showSent && !submitted && session.mode !== 'shell' && html`<${ResumeStart} session=${session} starting=${state === 'starting'} onTerminal=${terminalVisible ? null : onTerminal} />`}
+          ${blocks && !hasPrompt && !showSent && submitted && !terminalVisible && session.mode !== 'shell' && html`<div class=${cls('cm-boot anim-rise', submitted && 'live')}>
             <div class="cm-boot-h"><b>${state === 'starting' ? t('agents.conv.empty_starting', { cli: cli.label }) : submitted ? t('agents.conv.live_title', { cli: cli.label }) : t('agents.conv.boot_title', { cli: cli.label })}</b>
               <span class="muted">${submitted ? t('agents.conv.live_text') : t('agents.conv.boot_text')}</span></div>
             <div class="cm-boot-term"><${AgentTerminal} sessionId=${id} mode=${session.mode} workingDir=${session.workingDir} scrollback=${2000} /></div></div>`}
-          ${blocks && !hasPrompt && !showSent && (terminalVisible || session.mode === 'shell') && html`<div class="cm-conv-empty">
+          ${blocks && !hasPrompt && !showSent && session.mode === 'shell' && html`<div class="cm-conv-empty">
             <p>${t('agents.conv.empty', { cli: cli.label })}</p></div>`}
           ${hasPrompt && capsOf(session.mode).transcript === 'screen' && html`<p class="cm-screen-note muted"><${Icon} n="info" />${t('agents.conv.screen_note')}</p>`}
           ${turns.length > count && html`<button type="button" class="cv-more" onClick=${() => { stick.current = false; setCount(count + 30); }}>${t('conv.earlier', { n: turns.length - count })}</button>`}

@@ -110,6 +110,9 @@ func (rs *runtimeSession) observe(n int) {
 		rs.s.PID = &pid
 	}
 	rs.s.PaneCwd = ps.info.Cwd
+	if mode == "opencode" {
+		rs.screenHead = head(ps.text, 3)
+	}
 	rs.mu.Unlock()
 	if needAttach {
 		go rs.attach()
@@ -152,6 +155,14 @@ func (rs *runtimeSession) markExited(ps paneState) {
 }
 
 // bottom returns the last n non-empty rows of a frame.
+func head(text string, n int) string {
+	lines := strings.SplitN(strings.TrimLeft(text, "\n "), "\n", n+1)
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	return strings.Join(lines, "\n")
+}
+
 func bottom(text string, n int) string {
 	lines := strings.Split(strings.TrimRight(text, "\n "), "\n")
 	if len(lines) > n {

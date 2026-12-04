@@ -369,6 +369,15 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
 
 /* premier écran d'un CLI, avant tout prompt */
 .cm-boot{display:flex;flex-direction:column;gap:10px}
+.cm-start{display:flex;flex-direction:column;gap:14px;max-width:560px;margin:8vh auto 0;width:100%}
+.cm-start-list{display:flex;flex-direction:column;gap:1px}
+.cm-start-row{display:flex;align-items:center;gap:12px;min-width:0;height:38px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--text);font-size:13.5px;text-align:left;cursor:pointer;transition:background-color var(--fast)}
+.cm-start-row:hover,.cm-start-row:focus-visible{background:var(--hover);outline:0}
+.cm-start-row .trunc{flex:1;min-width:0}
+.cm-start-row time{flex:none;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.cm-start-row:disabled{cursor:default}
+.cm-start-term{align-self:flex-start;padding:4px 12px;border:0;background:none;font-size:12.5px;color:var(--text-3);cursor:pointer}
+.cm-start-term:hover{color:var(--text)}
 .cm-boot-h{display:flex;flex-direction:column;gap:2px}
 .cm-boot-h b{font-size:15px;font-weight:600;letter-spacing:-.01em}
 .cm-boot-h span{font-size:13px}
@@ -809,3 +818,6 @@ html.touch .cm-term-box{-webkit-text-size-adjust:100%}
 .cm-engine-cli{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}
 .cm-engine-acts{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:640px){.cm-slash-i{flex-direction:column;gap:2px}.cm-slash-d{white-space:normal}}
+
+/* Premier dessin d'un terminal remonté : caché le temps d'écrire l'historique. */
+.cm-term-painting .xterm{visibility:hidden}

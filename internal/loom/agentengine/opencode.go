@@ -1042,6 +1042,7 @@ func (e *Engine) trackOpenCode(rs *runtimeSession) {
 	s := *rs.s
 	start := rs.startAt
 	lp, lpAt := rs.lastPrompt, rs.lastPromptAt
+	screen := rs.screenHead
 	rs.mu.Unlock()
 
 	if s.ResumeSessionID != "" {
@@ -1089,7 +1090,13 @@ func (e *Engine) trackOpenCode(rs *runtimeSession) {
 		cands = append(cands, oc.ID)
 	}
 	read := func(sid string) []Block { b, _, _, _ := readOpenCode(dbPath, sid); return b }
-	if best := pickConversation(cands, read, lp, s.Adopted == "", start); best != "" {
+	best := pickConversation(cands, read, lp, s.Adopted == "", start)
+	if best == "" {
+		// Nothing written since launch: a conversation reopened with
+		// --continue or /sessions shows its title in the tab row on screen.
+		best = openCodeOnScreen(sessions, claimed, wd, paneCwd, screen)
+	}
+	if best != "" {
 		rs.mu.Lock()
 		rs.s.TranscriptPath = dbPath
 		rs.s.ResumeSessionID = best
@@ -1099,6 +1106,33 @@ func (e *Engine) trackOpenCode(rs *runtimeSession) {
 			e.applyOpenCodeMeta(rs, meta)
 		}
 	}
+}
+
+// openCodeOnScreen picks the most recently updated top-level conversation of
+// the folder whose title is visible in the tab row.
+func openCodeOnScreen(sessions []openCodeMeta, claimed map[string]bool, wd, paneCwd, screen string) string {
+	if strings.TrimSpace(screen) == "" {
+		return ""
+	}
+	flat := strings.Join(strings.Fields(screen), " ")
+	best, bestAt := "", int64(0)
+	for _, oc := range sessions {
+		if oc.ParentID != "" || claimed[oc.ID] || (oc.Directory != wd && (paneCwd == "" || oc.Directory != paneCwd)) {
+			continue
+		}
+		title := strings.Join(strings.Fields(oc.Title), " ")
+		if len([]rune(title)) < 6 {
+			continue
+		}
+		// Tabs cut long titles: the first words are enough.
+		if r := []rune(title); len(r) > 24 {
+			title = strings.TrimSpace(string(r[:24]))
+		}
+		if strings.Contains(flat, title) && oc.TimeUpdated > bestAt {
+			best, bestAt = oc.ID, oc.TimeUpdated
+		}
+	}
+	return best
 }
 
 func (e *Engine) applyOpenCodeMeta(rs *runtimeSession, meta openCodeMeta) {

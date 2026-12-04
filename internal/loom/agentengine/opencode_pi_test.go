@@ -329,3 +329,22 @@ func TestPiEngineTracking(t *testing.T) {
 		t.Fatalf("diff = %q trunc=%v err=%v", diff, trunc, err)
 	}
 }
+
+func TestOpenCodeOnScreen(t *testing.T) {
+	sessions := []openCodeMeta{
+		{ID: "a", Directory: "/w", Title: "Streaming sources for the reader", TimeUpdated: 10},
+		{ID: "b", Directory: "/w", Title: "Catalog extensions in two languages", TimeUpdated: 20},
+		{ID: "c", Directory: "/w", Title: "Catalog extensions in two languages", ParentID: "b", TimeUpdated: 30},
+		{ID: "d", Directory: "/other", Title: "Catalog extensions in two languages", TimeUpdated: 40},
+	}
+	screen := "   Streaming sources for th   Catalog extensions in two  +\n  body"
+	if got := openCodeOnScreen(sessions, nil, "/w", "", screen); got != "b" {
+		t.Fatalf("got %q, want b", got)
+	}
+	if got := openCodeOnScreen(sessions, map[string]bool{"b": true}, "/w", "", screen); got != "a" {
+		t.Fatalf("claimed: got %q, want a", got)
+	}
+	if got := openCodeOnScreen(sessions, nil, "/w", "", "  Ask anything"); got != "" {
+		t.Fatalf("no title: got %q", got)
+	}
+}
