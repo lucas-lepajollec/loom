@@ -13,7 +13,10 @@ import { Config } from '../next/js/features/inspector/config.js';
 const settings = fs.readFileSync(new URL('../next/js/features/settings/kit.js', import.meta.url), 'utf8')
   + fs.readFileSync(new URL('../next/js/features/settings/page.js', import.meta.url), 'utf8');
 const local = fs.readFileSync(new URL('../next/js/features/local/page.js', import.meta.url), 'utf8');
-const engines = fs.readFileSync(new URL('../next/js/features/local/engines.js', import.meta.url), 'utf8');
+const enginePage = fs.readFileSync(new URL('../next/js/features/engines/page.js', import.meta.url), 'utf8');
+const inventory = fs.readFileSync(new URL('../next/js/features/engines/inventory.js', import.meta.url), 'utf8');
+const api = fs.readFileSync(new URL('../next/js/features/settings/kit.js', import.meta.url), 'utf8')
+  + fs.readFileSync(new URL('../next/js/features/settings/api.js', import.meta.url), 'utf8');
 const vnode = (type, props, ...children) => ({ type, props: { ...props, children } });
 const html = htm.bind(vnode);
 const flatten = tree => Array.isArray(tree) ? tree.flatMap(flatten) : tree && typeof tree === 'object'
@@ -34,7 +37,7 @@ function harness(source, view, overrides = {}) {
     '/api/mem/snapshots': { ok: true, snapshots: [] },
   };
   const env = {
-    t: french, tSource: s => s, locale: () => 'fr-FR', getLang: () => 'fr',
+    t: french, tSource: s => s, locale: () => 'fr-FR', getLang: () => 'fr', KIND_LABEL: {},
     html, Config, cls: (...s) => s.filter(Boolean).join(' '), fmtBytes: b => b + ' octets',
     Switch: 'Switch', Tip: 'Tip', Modal: 'Modal', Seg: 'Seg', Icon: 'Icon', Menu: 'Menu', ListPick: 'ListPick', shortVersion: v => String(v || ''),
     Logo: 'Logo', Drawer: 'Drawer', ParamsEditor: 'ParamsEditor', Tabs: 'Tabs', Empty: 'Empty', Hub: 'Hub', StartupSettings: 'StartupSettings', HttpsSettings: 'HttpsSettings', NotificationSettings: 'NotificationSettings', PolicySettings: 'PolicySettings', AgentAccess: 'AgentAccess', DoctorSettings: 'DoctorSettings', HarnessHistory: 'HarnessHistory', Lifecycle: 'Lifecycle',
@@ -245,7 +248,7 @@ test('unknown/single GPU stays read-only; last device and cancelled choice never
 test('preset moves preserve the complete filtered catalog, boundaries and failed saves', async () => {
   const actions = (tree, label) => flatten(tree).filter(n => n.type?.name === 'RowMenu')
     .flatMap(n => n.props.items).filter(item => item.label === label);
-  const h = harness(local, 'Library');
+  const h = harness(local, 'Library', { linkedEngineActive: () => false, loadLinks: async () => ({ links: [] }), buildName: () => 'llama.cpp' });
   h.env.state.presets = ['a', 'b', 'c'].map(id => ({ id, name: id }));
   let t = await h.ready();
   assert.equal(actions(t, 'Monter')[0].disabled, true);
@@ -406,37 +409,58 @@ test('node updates target only the node and warn about stopping engines', async 
   assert.match(h.confirmations[0][1], /arrêtera ses moteurs/);
 });
 
-test('node server view uses its protected endpoint without an ineffective network toggle', async () => {
-  const h = harness(local, 'EngineRuntime', { KIND_LABEL: {}, setInterval: () => 1, clearInterval: () => {}, engineState: () => ({ tone: 'muted' }) });
-  h.data['/api/server'] = { node_managed: true, key_required: true, url: 'http://fixture:2511/v1', slots: { items: [] }, stats: {} };
-  const tree = await h.ready({ access: server => server?.url });
+test('node API view uses its protected endpoint without an ineffective network toggle', async () => {
+  const h = harness(api, 'ApiSettings', { KIND_LABEL: {}, onChanged: () => () => {}, AbortController, engineState: () => ({ tone: 'muted' }), EngineKeys: 'EngineKeys', Copyable: 'Copyable', HarnessWiring: 'HarnessWiring' });
+  h.data['/api/engine/openai'] = { worker: true, key_required: true, url_local: 'http://fixture:2511/v1', models: [] };
+  const tree = await h.ready({ server: { node_managed: true, key_required: true, url: 'http://fixture:2511/v1' } });
   assert.equal(nodes(tree, 'Switch').length, 0);
   assert.match(textOf(tree), /2511\/v1/);
 });
 
-test('engine selection names the inference host and activates saved profiles in their own registry', async () => {
-  const active = { kind: 'strata', name: 'Strata 98K', id: 'strata-one', active: true };
-  const linked = { kind: 'basalt', name: 'Basalt 98K', id: 'basalt-one', url: 'http://127.0.0.1:18080' };
-  const main = { kind: 'ollama', name: 'Ollama on the server', id: 'ollama-one', url: 'http://127.0.0.1:11434' };
-  const h = harness(engines, 'EngineCatalog', {
-    KIND_LABEL: {}, OverflowMenu: 'OverflowMenu', refreshEngineNode: async () => {}, refreshWorkspace: async () => {},
+test('installed engines are grouped by machine and switch in their own registry', async () => {
+  const used = [];
+  const strata = { type: 'link', kind: 'strata', name: 'Strata', id: 'strata-one', scope: 'node', host: 'GPU tower', active: true, model: 'qwen4-35b-heretic-strata', url: 'http://127.0.0.1:8080' };
+  const basalt = { type: 'link', kind: 'basalt', name: 'Basalt', id: 'basalt-one', scope: 'node', host: 'GPU tower', model: 'qwen4-basalt', url: 'http://127.0.0.1:18080' };
+  const ollama = { type: 'link', kind: 'ollama', name: 'Ollama', id: 'ollama-one', scope: 'main', host: 'Serveur Loom', url: 'http://127.0.0.1:11434' };
+  const build = { type: 'llama', id: 'bin:/b12977/llama-server', name: 'llama.cpp-b12977', path: '/b12977/llama-server', short: '~/b12977', isDefault: true, presets: [] };
+  const h = harness(enginePage, 'InstalledEngines', {
+    KIND_LABEL: {}, OverflowMenu: 'OverflowMenu', AddEngine: 'AddEngine', CatalogManager: 'CatalogManager', Engine: 'Engine',
+    kindLabel: kind => kind, linkedEngineActive: status => !!status?.engine_direct,
+    useLink: async link => { used.push(['link', link.id]); return true; }, useBuild: async b => { used.push(['build', b.path]); return true; },
+    renameLink: async () => false, removeLink: async () => false,
   });
-  h.data['/api/engines/catalog'] = { connections: [active, linked], engines: [], active_engine: { kind: 'strata' } };
-  h.data['/api/engines/connections?scope=main'] = { connections: [main] };
-  const tree = await h.ready({ node: { hostname: 'GPU tower', url: 'http://tower:2510' } });
-  const groups = nodes(tree, 'section');
-  const paired = groups.find(g => g.props['aria-label'] === 'GPU tower');
-  const localGroup = groups.find(g => g.props['aria-label'] === 'Serveur Loom');
-  assert.match(textOf(paired), /Strata 98K.*Utilisé par Loom/s);
-  assert.doesNotMatch(textOf(paired), /127\.0\.0\.1/);
-  await button(paired, 'Utiliser').props.onClick();
-  await button(localGroup, 'Utiliser').props.onClick();
-  assert.deepEqual(h.posts.map(([path, body]) => [path, body.action, body.id]), [
-    ['/api/engines/connections', 'activate', 'basalt-one'],
-    ['/api/engines/connections?scope=main', 'activate', 'ollama-one'],
-  ]);
+  h.env.app = { get: () => ({ serverInfo: { hostname: 'GPU tower' } }) };
+  const inventory = { builds: [build], links: [strata, basalt, ollama], catalog: { engines: [] }, status: { engine_direct: true, active: true },
+    node: { hostname: 'GPU tower', url: 'http://tower:2511' }, loaded: true, reload: async () => {} };
+  const tree = await h.ready({ inventory, onAdd: () => {} });
+  const hosts = flatten(tree).filter(n => n.props?.class === 'models-card engine-host');
+  assert.deepEqual(hosts.map(n => textOf(nodes(n, 'h3'))), ['GPU tower', 'Serveur Loom']);
+  const tower = textOf(hosts[0]);
+  assert.match(tower, /llama\.cpp-b12977.*Strata.*En service.*Basalt/s);
+  const rows = flatten(tree).filter(n => n.props?.class === 'models-row engine-instance');
+  for (const row of rows) await button(row, 'Utiliser')?.props.onClick();
+  assert.deepEqual(used, [['build', '/b12977/llama-server'], ['link', 'basalt-one'], ['link', 'ollama-one']]);
 });
 
+test('engine inventory names every llama.cpp build and resolves registries', async () => {
+  const gets = [];
+  const h = harness(inventory, 'llamaBuilds', { engineLabel: k => k, refreshEngineNode: async () => {}, refreshWorkspace: async () => {} });
+  const builds = h.env.view({ config_bin: '/home/x/IA/llama.cpp/build/bin/llama-server',
+    probes: ['/home/x/IA/llama.cpp/build/bin/llama-server', '/opt/other/llama.cpp/build/bin/llama-server'] },
+    [{ name: 'Qwen', bin: '/home/x/IA/llama.cpp-b12977/llama-b12977/llama-server' }]);
+  assert.deepEqual([...builds.map(b => b.name)], ['llama.cpp · IA', 'llama.cpp · other', 'llama.cpp-b12977']);
+  assert.equal(builds[0].isDefault, true);
+  assert.equal(builds[0].short, '~/IA/llama.cpp/build/bin/llama-server');
+  assert.deepEqual([...builds[2].presets], ['Qwen']);
+  const links = harness(inventory, 'loadLinks', { engineLabel: k => k, get: async url => {
+    gets.push(url);
+    return url.endsWith('scope=main') ? { ok: true, connections: [{ id: 'main-one', name: 'Ollama' }] } : { ok: true, connections: [{ id: 'node-one', name: 'Strata' }] };
+  } });
+  links.env.app = { get: () => ({ serverInfo: { hostname: 'dev-vm' } }) };
+  const result = await links.env.view({ hostname: 'GPU tower', url: 'http://tower:2511' });
+  assert.deepEqual([...gets], ['/api/engines/connections', '/api/engines/connections?scope=main']);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.links.map(p => [p.id, p.scope, p.host]))), [['node-one', 'node', 'GPU tower'], ['main-one', 'main', 'dev-vm']]);
+});
 
 test('each saved machine node updates through its own endpoint, independent of the active engine', async () => {
   for (const id of ['gpu-a', 'gpu-b']) {

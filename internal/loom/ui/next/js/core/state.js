@@ -155,7 +155,7 @@ export const refreshStatus = singleFlight(() => Promise.allSettled([
   read('status', '/api/status', {}), read('serverInfo', '/api/ping', {}),
 ]));
 export const refreshHardware = singleFlight(async () => {
-  if (!document.hidden) await read('gpus', '/api/vram', []);
+  if (!document.hidden) await Promise.allSettled([read('gpus', '/api/vram', []), read('ram', '/api/ram', {})]);
 });
 export const refreshWorkspace = singleFlight(() => read('workspace', '/api/workspace', {}));
 export const refreshLibrary = singleFlight(() => Promise.allSettled([

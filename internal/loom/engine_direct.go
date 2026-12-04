@@ -453,8 +453,14 @@ func serveDirectEngineRoute(w http.ResponseWriter, r *http.Request, n *engineNod
 			for _, m := range e.Models {
 				info := e.Details[m]
 				list = append(list, map[string]any{"name": path.Base(m), "value": m, "path": m, "dir": n.Hostname, "size": info.Size,
-					"quantization": info.Quantization, "loaded": info.Loaded, "architecture": info.Architecture, "max_context_length": info.MaxContext, "remote": true})
+					"quantization": info.Quantization, "loaded": info.Loaded, "architecture": info.Architecture, "max_context_length": info.MaxContext,
+					"remote": true, "engine": n.Kind})
 			}
+		}
+		// The model folders stay listed while another engine serves: the
+		// library shows every model of the machine with the engine that runs it.
+		if r.URL.Query().Get("served") != "1" {
+			list = append(list, localModelEntries()...)
 		}
 		sendJSON(w, 200, list)
 	case "/api/stop", "/api/unload":

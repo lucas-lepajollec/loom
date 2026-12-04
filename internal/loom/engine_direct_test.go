@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 
@@ -227,5 +229,33 @@ func TestDirectOllamaManagementUsesLinkedOriginAndPolicy(t *testing.T) {
 	call(handleOllamaPull, `{"model":"qwen3:8b"}`, 403)
 	if calls.Load() != 2 {
 		t.Fatalf("called native engine %d times", calls.Load())
+	}
+}
+
+func TestDirectEngineModelsKeepTheGGUFLibrary(t *testing.T) {
+	testHome(t)
+	if err := os.MkdirAll(modelsDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modelsDir(), "local-Q4_K_M.gguf"), []byte("GGUF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := fakeInference(t, "vllm")
+	n := &engineNode{Direct: true, Kind: "vllm", V1: srv.URL, Hostname: "tower"}
+	list := func(query string) []map[string]any {
+		rec := httptest.NewRecorder()
+		serveDirectEngineRoute(rec, httptest.NewRequest("GET", "/api/models"+query, nil), n, handleModels)
+		var out []map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	all := list("")
+	if len(all) != 2 || all[0]["remote"] != true || all[0]["engine"] != "vllm" || all[1]["name"] != "local-Q4_K_M.gguf" || all[1]["remote"] != nil {
+		t.Fatalf("library under a linked engine = %+v", all)
+	}
+	if served := list("?served=1"); len(served) != 1 || served[0]["remote"] != true {
+		t.Fatalf("served models = %+v", served)
 	}
 }

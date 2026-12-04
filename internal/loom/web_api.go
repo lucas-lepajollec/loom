@@ -434,6 +434,12 @@ func handleLlamacppUninstallCustom(w http.ResponseWriter, r *http.Request) {
 // fichier pour LOOM_HOME (compatibilité avec l'existant), le chemin complet
 // pour un dossier externe.
 func handleModels(w http.ResponseWriter, r *http.Request) {
+	sendJSON(w, 200, localModelEntries())
+}
+
+// localModelEntries lists the GGUF files of the model folders, whichever
+// engine is serving at the moment.
+func localModelEntries() []map[string]any {
 	out := []map[string]any{}
 	seen := map[string]bool{}
 	home := LoomHome()
@@ -466,7 +472,7 @@ func handleModels(w http.ResponseWriter, r *http.Request) {
 			out = append(out, m)
 		}
 	}
-	sendJSON(w, 200, out)
+	return out
 }
 
 func handlePresets(w http.ResponseWriter, r *http.Request) {
@@ -480,8 +486,13 @@ func handlePresets(w http.ResponseWriter, r *http.Request) {
 	for _, p := range list {
 		item := map[string]any{"id": p.ID, "name": p.Name, "active": p.Active}
 		if content, err := ReadPreset(p.ID); err == nil {
-			if m := strings.TrimSpace(parseEnv(content)["MODEL"]); m != "" {
+			env := parseEnv(content)
+			if m := strings.TrimSpace(env["MODEL"]); m != "" {
 				item["model"] = m
+			}
+			// A preset can run its own llama.cpp build (BIN); the library names it.
+			if bin := strings.TrimSpace(env["BIN"]); bin != "" {
+				item["bin"] = bin
 			}
 			if q := detectQuant(content); q != "" {
 				item["quant"] = q
