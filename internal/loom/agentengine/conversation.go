@@ -257,14 +257,7 @@ func (e *Engine) Conversation(id string) ([]Block, error) {
 	rs.mu.Unlock()
 	switch s.Mode {
 	case "claude":
-		path := s.TranscriptPath
-		if path == "" {
-			sid := s.ClaudeSessionID
-			if sid == "" {
-				sid = s.ID
-			}
-			path = claudeTranscript(s.WorkingDir, sid)
-		}
+		path := claudeConversationPath(s)
 		if path == "" {
 			return []Block{}, nil
 		}
@@ -291,6 +284,13 @@ func (e *Engine) Conversation(id string) ([]Block, error) {
 		return rs.mergeCommands(blocks), err
 	}
 	return []Block{}, nil
+}
+
+func claudeConversationPath(s Session) string {
+	if s.TranscriptPath != "" {
+		return s.TranscriptPath
+	}
+	return claudeTranscript(s.WorkingDir, firstNonEmpty(s.ClaudeSessionID, s.ID))
 }
 
 // ActiveTools lists the tool calls of the current turn that have no result.

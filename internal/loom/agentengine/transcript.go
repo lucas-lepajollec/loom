@@ -75,11 +75,16 @@ func cachedParser(path, kind string) *cachedTranscript {
 }
 
 func readTranscriptKind(path, kind string, mk func() transcriptParser) ([]Block, error) {
+	return readTranscriptSnapshot(path, kind, mk, transcriptParser.blocks)
+}
+
+func readTranscriptSnapshot[T any](path, kind string, mk func() transcriptParser, snapshot func(transcriptParser) T) (T, error) {
+	var zero T
 	key := kind + "\x00" + path
 	transcriptCache.Lock()
 	c := transcriptCache.m[key]
 	if c == nil {
-		c = &cachedTranscript{path: path}
+		c = &cachedTranscript{path: path, used: time.Now()}
 		transcriptCache.m[key] = c
 		if len(transcriptCache.m) > 64 {
 			var oldest string
@@ -92,18 +97,18 @@ func readTranscriptKind(path, kind string, mk func() transcriptParser) ([]Block,
 			delete(transcriptCache.m, oldest)
 		}
 	}
+	c.used = time.Now()
 	transcriptCache.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.used = time.Now()
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	ino := fileID(st)
 	if c.parser == nil || ino != c.ino || st.Size() < c.offset {
@@ -111,7 +116,7 @@ func readTranscriptKind(path, kind string, mk func() transcriptParser) ([]Block,
 	}
 	if st.Size() > c.offset {
 		if _, err := f.Seek(c.offset, io.SeekStart); err != nil {
-			return nil, err
+			return zero, err
 		}
 		r := bufio.NewReaderSize(io.LimitReader(f, st.Size()-c.offset), 1<<20)
 		for {
@@ -127,17 +132,18 @@ func readTranscriptKind(path, kind string, mk func() transcriptParser) ([]Block,
 			}
 		}
 	}
-	return c.parser.blocks(), nil
+	return snapshot(c.parser), nil
 }
 
 // ---------- Claude Code JSONL ----------
 
 type claudeParser struct {
-	out       []Block
-	turn      int
-	userSeen  map[string]bool
-	asstSeen  map[string]bool
-	toolIndex map[string]int
+	out        []Block
+	turn       int
+	userSeen   map[string]bool
+	asstSeen   map[string]bool
+	toolIndex  map[string]int
+	background claudeBackground
 }
 
 func newClaudeParser() transcriptParser {
@@ -147,6 +153,7 @@ func newClaudeParser() transcriptParser {
 type claudeEntry struct {
 	Type             string          `json:"type"`
 	Subtype          string          `json:"subtype"`
+	Operation        string          `json:"operation"`
 	Content          json.RawMessage `json:"content"`
 	Timestamp        string          `json:"timestamp"`
 	IsMeta           bool            `json:"isMeta"`
@@ -219,6 +226,11 @@ func (p *claudeParser) line(l []byte) {
 		return
 	}
 	switch e.Type {
+	case "queue-operation":
+		if e.Operation == "enqueue" {
+			text, _ := claudeContents(e.Content)
+			p.background.notification(text, e.Timestamp)
+		}
 	case "system":
 		switch e.Subtype {
 		case "compact_boundary":
@@ -231,6 +243,9 @@ func (p *claudeParser) line(l []byte) {
 		return
 	case "attachment":
 		a := e.Attachment
+		if a != nil && a.Type == "queued_command" && a.Origin != nil && a.Origin.Kind == "task-notification" {
+			p.background.notification(a.Prompt, e.Timestamp)
+		}
 		if a == nil || a.Type != "queued_command" || a.Origin == nil || a.Origin.Kind != "human" || a.CommandMode != "prompt" {
 			return
 		}
@@ -247,20 +262,32 @@ func (p *claudeParser) line(l []byte) {
 		str, list := claudeContents(e.Message.Content)
 		var texts []string
 		if str != "" {
+			p.background.notification(str, e.Timestamp)
 			texts = append(texts, str)
 		}
 		for _, c := range list {
 			switch c.Type {
 			case "text":
+				p.background.notification(c.Text, e.Timestamp)
 				texts = append(texts, c.Text)
 			case "tool_result":
-				if i, ok := p.toolIndex[c.ToolUseID]; ok && i < len(p.out) && p.out[i].Tool != nil {
-					t := p.out[i].Tool
+				i, visible := p.toolIndex[c.ToolUseID]
+				_, pending := p.background.pending[c.ToolUseID]
+				if !visible && !pending {
+					continue
+				}
+				output := toolResultText(c.Content)
+				if pending {
+					p.background.result(c, e.ToolUseResult, output, e.Timestamp)
+				}
+				if visible && i < len(p.out) && p.out[i].Tool != nil {
+					t := *p.out[i].Tool
 					t.Status = "done"
 					if c.IsError {
 						t.Status = "error"
 					}
-					t.Output = clip(toolResultText(c.Content), 4000)
+					t.Output = clip(output, 4000)
+					p.out[i].Tool = &t
 				}
 			}
 		}
@@ -287,6 +314,7 @@ func (p *claudeParser) line(l []byte) {
 					p.out = append(p.out, Block{Kind: "thinking", Label: "Thinking", Role: "assistant", Text: t, Timestamp: e.Timestamp, Turn: p.turn})
 				}
 			case "tool_use":
+				p.background.call(c, e.Timestamp)
 				if p.turn == 0 {
 					continue
 				}
@@ -333,9 +361,9 @@ var (
 // Claude Code, and the output Claude printed for it. It reports whether
 // text was one of them.
 func (p *claudeParser) localCommand(text, ts string) bool {
-	last := func() *ToolBlock {
+	last := func() *Block {
 		if n := len(p.out); n > 0 && p.out[n-1].Kind == "command" {
-			return p.out[n-1].Tool
+			return &p.out[n-1]
 		}
 		return nil
 	}
@@ -362,8 +390,10 @@ func (p *claudeParser) localCommand(text, ts string) bool {
 				parts = append(parts, t)
 			}
 		}
-		if t := last(); t != nil {
+		if b := last(); b != nil && b.Tool != nil {
+			t := *b.Tool
 			t.Output = clip(strings.TrimSpace(t.Output+"\n"+strings.Join(parts, "\n")), 8000)
+			b.Tool = &t
 		}
 		return true
 	}
@@ -402,15 +432,16 @@ func parseTime(ts string) int64 {
 // ---------- Codex rollout JSONL ----------
 
 type codexParser struct {
-	modern  []Block // item_completed records (Codex ≥ 0.16x)
-	legacy  []Block // event_msg user_message / agent_message
-	resp    []Block // response_item messages, last resort
-	mTurn   int
-	lTurn   int
-	rTurn   int
-	meta    codexMeta
-	lastTok *codexTokens
-	done    bool
+	modern     []Block // item_completed records (Codex ≥ 0.16x)
+	legacy     []Block // event_msg user_message / agent_message
+	resp       []Block // response_item messages, last resort
+	mTurn      int
+	lTurn      int
+	rTurn      int
+	meta       codexMeta
+	lastTok    *codexTokens
+	done       bool
+	background codexBackground
 }
 
 type codexMeta struct {
@@ -479,6 +510,10 @@ func (p *codexParser) line(l []byte) {
 		Message json.RawMessage `json:"message"`
 		Phase   string          `json:"phase"`
 		Item    json.RawMessage `json:"item"`
+		Name    string          `json:"name"`
+		CallID  string          `json:"call_id"`
+		Input   string          `json:"input"`
+		Output  json.RawMessage `json:"output"`
 		Info    *codexTokens    `json:"info"`
 		Model   string          `json:"model"`
 		Collab  *struct {
@@ -547,6 +582,14 @@ func (p *codexParser) line(l []byte) {
 			p.item(pl.Item, ts)
 		}
 	case "response_item":
+		switch pl.Type {
+		case "custom_tool_call":
+			if pl.Name == "exec" {
+				p.background.call(pl.CallID, pl.Input, ts)
+			}
+		case "custom_tool_call_output":
+			p.background.result(pl.CallID, pl.Output)
+		}
 		if pl.Type == "message" && (pl.Role == "user" || pl.Role == "assistant") {
 			t := strings.TrimSpace(codexText(pl.Content))
 			if t == "" || (pl.Role == "user" && codexInjected.MatchString(t)) {
@@ -564,21 +607,23 @@ func (p *codexParser) line(l []byte) {
 
 func (p *codexParser) item(raw json.RawMessage, ts string) {
 	var it struct {
-		Type    string                     `json:"type"`
-		ID      string                     `json:"id"`
-		Content json.RawMessage            `json:"content"`
-		Phase   string                     `json:"phase"`
-		Command json.RawMessage            `json:"command"`
-		Output  string                     `json:"aggregated_output"`
-		Exit    *int                       `json:"exit_code"`
-		Status  string                     `json:"status"`
-		Changes map[string]json.RawMessage `json:"changes"`
-		Path    string                     `json:"path"`
-		Server  string                     `json:"server"`
-		Tool    string                     `json:"tool"`
-		Query   string                     `json:"query"`
-		Summary []string                   `json:"summary_text"`
-		Text    string                     `json:"text"`
+		Type      string                     `json:"type"`
+		ID        string                     `json:"id"`
+		Content   json.RawMessage            `json:"content"`
+		Phase     string                     `json:"phase"`
+		Command   json.RawMessage            `json:"command"`
+		Output    string                     `json:"aggregated_output"`
+		Exit      *int                       `json:"exit_code"`
+		Status    string                     `json:"status"`
+		ProcessID string                     `json:"process_id"`
+		Source    string                     `json:"source"`
+		Changes   map[string]json.RawMessage `json:"changes"`
+		Path      string                     `json:"path"`
+		Server    string                     `json:"server"`
+		Tool      string                     `json:"tool"`
+		Query     string                     `json:"query"`
+		Summary   []string                   `json:"summary_text"`
+		Text      string                     `json:"text"`
 	}
 	if json.Unmarshal(raw, &it) != nil {
 		return
@@ -611,6 +656,9 @@ func (p *codexParser) item(raw json.RawMessage, ts string) {
 			p.modern = append(p.modern, Block{Kind: "thinking", Label: "Thinking", Role: "assistant", Text: t, Timestamp: ts, Turn: p.mTurn})
 		}
 	case "CommandExecution":
+		if it.Source == "unified_exec_startup" && it.Exit != nil {
+			p.background.finish(it.ProcessID, ts)
+		}
 		cmd := codexCommand(it.Command)
 		st := "done"
 		if it.Exit != nil && *it.Exit != 0 {
