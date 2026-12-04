@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,7 +122,7 @@ func (rs *runtimeSession) attach() {
 	default:
 	}
 	p, err := t.pane(name)
-	if err != nil || p.Dead || p.Cols <= 0 || p.Rows <= 0 {
+	if err != nil || p.Dead || p.Cols <= 0 || p.Rows <= 0 || p.Cols > math.MaxUint16 || p.Rows > math.MaxUint16 {
 		return
 	}
 	cmd := exec.Command(t.bin, t.base("attach-session", "-t", "="+name)...)
