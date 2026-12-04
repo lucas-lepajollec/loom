@@ -417,3 +417,11 @@ func TestNativeHistoryRowsCarryExactIDs(t *testing.T) {
 		t.Fatalf("missing history entries: %v", want)
 	}
 }
+
+func TestOpenCodeControlsOnHomeScreen(t *testing.T) {
+	frame := "\n  logo\n\n            ┃  Ask anything\n            ┃\n            ┃  Build · Some Model 1017 Provider · high      \n            ╹▀▀▀▀▀▀▀▀\n            ~/w      shift+tab agents\n" + strings.Repeat("\n", 11) + "  status line    2.4.2\n"
+	c := readOpenCodeControls(frame)
+	if c.Mode != "build" || c.Effort != "high" || c.Model == "" {
+		t.Fatalf("got %+v", c)
+	}
+}

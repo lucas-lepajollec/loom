@@ -2600,6 +2600,7 @@ export default {
   "agents.nav.control": "Control",
   "agents.nav.grid": "Mosaic",
   "agents.nav.cron": "Tasks",
+  "models.harnesses_tab": "Agents",
   "models.title": "Models",
   "tools.title": "Tools",
   "tools.lead": "What the AI can use during a discussion.",

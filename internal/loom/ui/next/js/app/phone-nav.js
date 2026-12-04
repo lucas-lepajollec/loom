@@ -76,7 +76,7 @@ export function PhoneDrawerMenu({ route, count }) {
     ['machines', 'server', t('settings.machines.machines'), sec === 'machines' || sec === 'terminals', 0],
   ];
   const discussions = [
-    ['cloud', 'chip', t('models.title'), ['cloud', 'local', 'voice', 'jarvis'].includes(sec)],
+    ['cloud', 'chip', t('models.title'), ['cloud', 'local', 'voice', 'jarvis', 'harnesses'].includes(sec)],
     ['engines', 'gauge', t('engines.title'), sec === 'engines'],
     ['tools', 'tool', t('tools.title'), sec === 'tools'],
     ['usage', 'chart', t('app.groups.activity'), ['quotas', 'usage', 'market'].includes(sec)],

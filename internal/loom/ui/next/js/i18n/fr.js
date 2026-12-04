@@ -2600,6 +2600,7 @@ export default {
   "agents.nav.control": "Contrôle",
   "agents.nav.grid": "Mosaïque",
   "agents.nav.cron": "Tâches",
+  "models.harnesses_tab": "Agents",
   "models.title": "Modèles",
   "tools.title": "Outils",
   "tools.lead": "Ce que l'IA peut utiliser pendant une discussion.",

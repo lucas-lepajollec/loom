@@ -15,11 +15,9 @@
 - OpenCode and Pi have native slash commands, composer controls, approvals
   and exact resume in Conversation. OpenCode follows the selected terminal
   tab so earlier turns stay visible, and shows detached jobs and reported cost.
-- **Agent harness model distribution.** Publish Loom's `/v1/models` directly to
-  locally installed OpenCode (`opencode.json` / `.jsonc`) and Pi (`models.json`)
-  with a single toggle, per-model selection, one-click refresh and optional
-  auto-sync, preserving existing config, JSONC comments, one-time backups and
-  non-duplicated API key references.
+- **Models > Agents** makes Loom's models available in OpenCode and Pi with
+  one switch: pick the models, refresh, or keep them in sync. Loom merges its
+  entry into their config, keeps the rest, and backs the file up once.
 - A new agent session opens on its most recent conversations from the same
   CLI and folder, to pick one up in a click, instead of the raw terminal. The
   terminal stays one click away.
@@ -29,7 +27,6 @@
   reloading the page.
 - Switching back to an agent terminal shows it at once at the bottom instead
   of replaying its history from the top.
-
 - **Conversations** scroll more reliably. The composer floats over the end
   of the thread so the scrollbar reaches the bottom, the view follows blocks
   that keep growing, and resizing the side panel or terminal keeps the same

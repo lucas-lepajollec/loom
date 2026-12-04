@@ -7,7 +7,7 @@ import { visibleRefresh, singleFlight } from './poll.js';
 import { validShape, validData } from './shape.js';
 import { isPhone } from './viewport.js';
 
-const CHAT_MODE_SECTIONS = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines', 'tools']);
+const CHAT_MODE_SECTIONS = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines', 'tools', 'harnesses']);
 const AGENT_MODE_SECTIONS = new Set(['agents', 'files', 'connections', 'terminals']);
 function modeForRoute(route, fallback) {
   const sec = route?.section || '';
@@ -103,7 +103,7 @@ export function phoneTab({ section, sub, id }) {
 export function phoneDrawerSection({ section, sub }) {
   if (section === 'settings' && sub) return false;
   if (section === 'agents' && ['s', 'grid', 'new'].includes(sub)) return false;
-  return ['local', 'cloud', 'voice', 'jarvis', 'engines', 'agents', 'connections', 'tools', 'settings'].includes(section);
+  return ['local', 'cloud', 'voice', 'jarvis', 'harnesses', 'engines', 'agents', 'connections', 'tools', 'settings'].includes(section);
 }
 
 export function phoneParent({ section, sub }) {

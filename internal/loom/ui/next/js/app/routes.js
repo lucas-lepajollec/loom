@@ -49,6 +49,7 @@ export const ROUTES = [
   { id: 'market', page: lazyPage(() => import('../features/market/page.js').then(m => m.MarketPage)) },
   { id: 'machines', page: lazyPage(() => import('../features/machines/page.js').then(m => m.MachinesPage)) },
   { id: 'files', page: lazyPage(() => import('../features/files/page.js').then(m => m.FilesPage)) },
+  { id: 'harnesses', page: lazyPage(() => import('../features/models/page.js').then(m => m.HarnessesPage)) },
   { id: 'tools', page: lazyPage(() => import('../features/tools/page.js').then(m => m.ToolsPage)) },
   { id: 'connections', page: lazyPage(() => import('../features/connections/page.js').then(m => m.ConnectionsPage)) },
   { id: 'engines', page: lazyPage(() => import('../features/engines/page.js').then(m => m.EnginesPage)) },

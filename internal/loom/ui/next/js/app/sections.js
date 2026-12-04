@@ -19,6 +19,7 @@ export const GROUPS = [
     ['local', () => t('local.page.bibliotheque')],
     ['local/hub', () => t('local.page.hub')],
     ['voice', () => t('voice.title')],
+    ['harnesses', () => t('models.harnesses_tab')],
     ['jarvis'],
   ] },
   { id: 'files', icon: 'folder', mode: 'agents', get label() { return t('files.title'); }, tabs: [['files', () => t('files.title')]] },

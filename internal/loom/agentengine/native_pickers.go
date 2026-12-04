@@ -51,7 +51,8 @@ func readPiControls(frame string) Controls {
 }
 
 func readOpenCodeControls(frame string) Controls {
-	lines := strings.Split(bottom(frame, 10), "\n")
+	// The home screen centres its input box, far above the bottom rows.
+	lines := strings.Split(bottom(frame, 60), "\n")
 	for i := len(lines) - 2; i >= 0; i-- {
 		if !strings.HasPrefix(strings.TrimSpace(anyEscRe.ReplaceAllString(lines[i+1], "")), "╹") {
 			continue

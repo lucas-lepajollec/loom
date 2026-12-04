@@ -16,7 +16,7 @@ import { openPalette } from './palette.js';
 import { Sessions } from './sessions.js';
 import { agents, blocking } from '../features/agents/store.js';
 
-const CHAT_ONLY = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines', 'tools']);
+const CHAT_ONLY = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines', 'tools', 'harnesses']);
 const AGENT_ONLY = new Set(['agents', 'files', 'connections', 'terminals']);
 
 // Carte du moteur en mode Discussion : ce qui sert les discussions, la
