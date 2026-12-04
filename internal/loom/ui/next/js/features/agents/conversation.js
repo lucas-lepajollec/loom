@@ -12,7 +12,7 @@ import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
 import { BackgroundTasks } from '../conversation/background.js';
 import { ResumeStart } from './resume-start.js';
 import { Icon } from '../../ui/icons.js';
-import { toast } from '../../ui/dialog.js';
+import { confirm, toast } from '../../ui/dialog.js';
 import { md } from '../chat/md.js';
 import { api, sendPrompt, promptText, keepsLines } from './client.js';
 import { useSlash } from './slash.js';
@@ -24,7 +24,7 @@ import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
 import { buildTurns, changedFiles, duration } from '../conversation/turns.js';
 import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom } from '../conversation/kit.js';
 import { WorkItems, CommandTurn } from '../conversation/work.js';
-import { ControlsBar, CONTROL_MODES } from './controls.js';
+import { ControlsBar, supportsControls } from './controls.js';
 import { Minimap } from '../conversation/minimap.js';
 import { previewFromClick } from '../previews/interaction.js';
 import { openPreview, openPreviewItem, openPanelTab, notePreviewMentions, collectTurnMentions, normalizeSessionPath } from './panel-state.js';
@@ -158,6 +158,10 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
     const prompt = typeof override === 'string' ? override : body();
     if (inflight.current || !ready || pending || !promptText(prompt)) return;
     inflight.current = true; setSending(true);
+    if (session.mode === 'pi' && prompt.trim() === '/share' &&
+        !await confirm(t('agents.slash.share_title'), t('agents.slash.share_text'), { ok: t('agents.slash.share_confirm') })) {
+      inflight.current = false; setSending(false); return;
+    }
     const draft = typeof override === 'string' ? '' : text;
     setSent(session.id, { text: prompt, at: Date.now() });
     setText('');
@@ -179,7 +183,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
     : t('agents.composer.placeholder', { cli: phone ? session.name || cli.label : cli.label });
   const model = session.displayModel?.model;
   const canSend = ready && !sending && !pending && !!promptText(body());
-  const controls = CONTROL_MODES.has(session.mode) && session.pid
+  const controls = supportsControls(session) && session.pid
     ? { session, phone, disabled: state === 'stopped', waiting: waiting || menuOpen, working: state === 'working' } : null;
   // Le menu / s'ouvre aussi à la souris : un « / » dans un champ vide, que
   // le même bouton retire pour refermer la liste.
@@ -296,7 +300,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
     const mine = ++seq.current;
     // L'historique d'édition peut être long à relire : il n'attend pas le fil,
     // et n'est pas lancé en double.
-    if (EDIT_MODES.has(session.mode) && (force || !editsInflight.current)) {
+    if ((cliOf(session.mode).edits ?? EDIT_MODES.has(session.mode)) && (force || !editsInflight.current)) {
       if (editsInflight.current) editsInflight.current.abort();
       const eac = new AbortController();
       editsInflight.current = eac;
@@ -352,6 +356,14 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
   }, [id, load]);
 
   useEffect(() => { if (turnSeq) load(true, { force: true }); }, [turnSeq, load]);
+  const nativeConversation = useRef(session.resumeSessionId);
+  useEffect(() => {
+    if (nativeConversation.current === session.resumeSessionId) return;
+    nativeConversation.current = session.resumeSessionId;
+    stick.current = true;
+    setCount(30);
+    load(true, { force: true });
+  }, [session.resumeSessionId, load]);
 
   // Fin d'un tour : le CLI finit souvent d'écrire juste après. Deux
   // relectures rattrapent le dernier message entier sans recharger la page.
@@ -383,7 +395,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
     if (!live) { setTools(prev => prev.length ? [] : prev); return; }
     let n = 0, alive = true, toolsBusy = false;
     const pollTools = () => {
-      if (!TOOL_MODES.has(session.mode) || toolsBusy) return;
+      if (!(cliOf(session.mode).activeTools ?? TOOL_MODES.has(session.mode)) || toolsBusy) return;
       toolsBusy = true;
       api.activeTools(id).then(r => {
         if (!alive) return;

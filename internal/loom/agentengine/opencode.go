@@ -44,6 +44,7 @@ type openCodeMeta struct {
 	TimeUpdated  int64
 	InputTokens  int64
 	OutputTokens int64
+	Cost         float64
 }
 
 type openCodeConv struct {
@@ -79,10 +80,10 @@ func readOpenCode(path, sessionID string) ([]Block, openCodeMeta, []EditEntry, e
 			delete(openCodeCache.m, oldest)
 		}
 	}
+	c.used = time.Now()
 	openCodeCache.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.used = time.Now()
 	stamp := fileStamp(path)
 	if stamp == c.stamp && c.blocks != nil {
 		return append([]Block(nil), c.blocks...), c.meta, append([]EditEntry(nil), c.edits...), nil
@@ -152,8 +153,9 @@ func readOpenCodeSessionTable(db *sqliteDB) ([]openCodeMeta, error) {
 				TimeUpdated:  colInt(r, cols, "time_updated"),
 				InputTokens:  colInt(r, cols, "tokens_input"),
 				OutputTokens: colInt(r, cols, "tokens_output"),
+				Cost:         colFloat(r, cols, "cost"),
 			}
-			if prev, ok := seen[id]; !ok || m.TimeUpdated >= prev.TimeUpdated {
+			if prev, ok := seen[id]; !ok || m.TimeUpdated > prev.TimeUpdated {
 				seen[id] = m
 			}
 			return true
@@ -319,6 +321,7 @@ func decodeOpenCodeV2(db *sqliteDB, sessionID string, meta *openCodeMeta) ([]Blo
 	var edits []EditEntry
 	turn := 0
 	var totalIn, totalOut int64
+	var totalCost float64
 	for _, m := range msgs {
 		var d struct {
 			Text    string            `json:"text"`
@@ -331,6 +334,7 @@ func decodeOpenCodeV2(db *sqliteDB, sessionID string, meta *openCodeMeta) ([]Blo
 			Error   json.RawMessage `json:"error"`
 			Finish  string          `json:"finish"`
 			Outcome string          `json:"outcome"`
+			Cost    float64         `json:"cost"`
 			Time    struct {
 				Created   int64 `json:"created"`
 				Completed int64 `json:"completed"`
@@ -357,6 +361,7 @@ func decodeOpenCodeV2(db *sqliteDB, sessionID string, meta *openCodeMeta) ([]Blo
 			totalIn += d.Tokens.Input
 			totalOut += d.Tokens.Output
 		}
+		totalCost += d.Cost
 		switch m.typ {
 		case "user":
 			text := strings.TrimSpace(d.Text)
@@ -399,6 +404,9 @@ func decodeOpenCodeV2(db *sqliteDB, sessionID string, meta *openCodeMeta) ([]Blo
 	}
 	if meta.OutputTokens == 0 && totalOut > 0 {
 		meta.OutputTokens = totalOut
+	}
+	if meta.Cost == 0 {
+		meta.Cost = totalCost
 	}
 	return out, edits, true, nil
 }
@@ -1022,7 +1030,7 @@ func (e *Engine) claimedOpenCodeSessions(except string) map[string]bool {
 			continue
 		}
 		rs.mu.Lock()
-		if rs.s.Mode == "opencode" && rs.s.ResumeSessionID != "" {
+		if rs.s.Mode == "opencode" && rs.s.PID != nil && rs.s.ResumeSessionID != "" {
 			out[rs.s.ResumeSessionID] = true
 		}
 		rs.mu.Unlock()
@@ -1045,6 +1053,36 @@ func (e *Engine) trackOpenCode(rs *runtimeSession) {
 	screen := rs.screenHead
 	rs.mu.Unlock()
 
+	if screen == "+ New session" {
+		if s.TranscriptPath != "" {
+			e.setOpenCodeConversation(rs, "", openCodeMeta{})
+		}
+		return
+	}
+	if strings.HasPrefix(lp, "/") {
+		lp = ""
+	}
+	wd := strings.TrimRight(s.WorkingDir, "/")
+	paneCwd := strings.TrimRight(s.PaneCwd, "/")
+	var sessions []openCodeMeta
+	claimed := e.claimedOpenCodeSessions(s.ID)
+	if screen != "" && screen != "New session" {
+		// Native tabs can be switched without sending another prompt. The
+		// selected tab takes precedence over recently written conversations.
+		if s.ResumeSessionID != "" {
+			if _, meta, _, err := readOpenCode(dbPath, s.ResumeSessionID); err == nil && openCodeTitleMatches(meta.Title, screen) {
+				e.setOpenCodeConversation(rs, dbPath, meta)
+				return
+			}
+		}
+		sessions, _ = listOpenCodeSessions(dbPath)
+		if sid := openCodeOnScreen(sessions, claimed, wd, paneCwd, screen); sid != "" {
+			if _, meta, _, err := readOpenCode(dbPath, sid); err == nil {
+				e.setOpenCodeConversation(rs, dbPath, meta)
+				return
+			}
+		}
+	}
 	if s.ResumeSessionID != "" {
 		stale := false
 		if lp != "" && time.Since(lpAt) > 8*time.Second {
@@ -1054,13 +1092,7 @@ func (e *Engine) trackOpenCode(rs *runtimeSession) {
 		}
 		if !stale {
 			if _, meta, _, err := readOpenCode(dbPath, s.ResumeSessionID); err == nil && meta.ID != "" {
-				if s.TranscriptPath != dbPath {
-					rs.mu.Lock()
-					rs.s.TranscriptPath = dbPath
-					rs.mu.Unlock()
-					e.markDirty()
-				}
-				e.applyOpenCodeMeta(rs, meta)
+				e.setOpenCodeConversation(rs, dbPath, meta)
 				return
 			}
 		}
@@ -1068,13 +1100,9 @@ func (e *Engine) trackOpenCode(rs *runtimeSession) {
 	if start.IsZero() {
 		start = time.UnixMilli(s.CreatedAt)
 	}
-	sessions, err := listOpenCodeSessions(dbPath)
-	if err != nil {
-		return
+	if sessions == nil {
+		sessions, _ = listOpenCodeSessions(dbPath)
 	}
-	claimed := e.claimedOpenCodeSessions(s.ID)
-	wd := strings.TrimRight(s.WorkingDir, "/")
-	paneCwd := strings.TrimRight(s.PaneCwd, "/")
 	sinceMs := start.Add(-5 * time.Second).UnixMilli()
 	var cands []string
 	for _, oc := range sessions {
@@ -1090,55 +1118,94 @@ func (e *Engine) trackOpenCode(rs *runtimeSession) {
 		cands = append(cands, oc.ID)
 	}
 	read := func(sid string) []Block { b, _, _, _ := readOpenCode(dbPath, sid); return b }
-	best := pickConversation(cands, read, lp, s.Adopted == "", start)
-	if best == "" {
-		// Nothing written since launch: a conversation reopened with
-		// --continue or /sessions shows its title in the tab row on screen.
-		best = openCodeOnScreen(sessions, claimed, wd, paneCwd, screen)
+	var best string
+	if screen == "" {
+		best = pickConversation(cands, read, lp, s.Adopted == "", start)
+	} else if lp != "" {
+		for _, sid := range cands {
+			if holdsPrompt(read(sid), lp) {
+				best = sid
+				break
+			}
+		}
 	}
 	if best != "" {
-		rs.mu.Lock()
-		rs.s.TranscriptPath = dbPath
-		rs.s.ResumeSessionID = best
-		rs.mu.Unlock()
-		e.markDirty()
 		if _, meta, _, err := readOpenCode(dbPath, best); err == nil {
-			e.applyOpenCodeMeta(rs, meta)
+			e.setOpenCodeConversation(rs, dbPath, meta)
 		}
 	}
 }
 
-// openCodeOnScreen picks the most recently updated top-level conversation of
-// the folder whose title is visible in the tab row.
-func openCodeOnScreen(sessions []openCodeMeta, claimed map[string]bool, wd, paneCwd, screen string) string {
-	if strings.TrimSpace(screen) == "" {
+// openCodeActiveTab reads the bold title in the native tab strip. Inactive
+// titles are dim. The active status dot is also bold on some themes.
+func openCodeActiveTab(styled string) string {
+	line := strings.SplitN(styled, "\n", 2)[0]
+	if !strings.HasSuffix(strings.TrimSpace(anyEscRe.ReplaceAllString(line, "")), "+") &&
+		!strings.Contains(line, "New session") {
 		return ""
 	}
-	flat := strings.Join(strings.Fields(screen), " ")
-	best, bestAt := "", int64(0)
+	var title strings.Builder
+	for _, c := range styledLine(line) {
+		if c.bold {
+			title.WriteRune(c.r)
+		} else if title.Len() > 0 {
+			title.WriteByte(' ')
+		}
+	}
+	selected := strings.Join(strings.Fields(title.String()), " ")
+	if selected == "+ New session" {
+		return selected
+	}
+	return strings.TrimLeftFunc(selected, func(r rune) bool {
+		return r == ' ' || r == '+' || r == '•' || (r >= '⠀' && r <= '⣿')
+	})
+}
+
+func openCodeTitleMatches(title, tab string) bool {
+	title, tab = strings.Join(strings.Fields(title), " "), strings.TrimSpace(tab)
+	if tab == "" {
+		return false
+	}
+	return title == tab || (len([]rune(tab)) >= 16 && strings.HasPrefix(title, strings.TrimSuffix(tab, "…")))
+}
+
+func openCodeOnScreen(sessions []openCodeMeta, claimed map[string]bool, wd, paneCwd, tab string) string {
+	best := ""
 	for _, oc := range sessions {
 		if oc.ParentID != "" || claimed[oc.ID] || (oc.Directory != wd && (paneCwd == "" || oc.Directory != paneCwd)) {
 			continue
 		}
-		title := strings.Join(strings.Fields(oc.Title), " ")
-		if len([]rune(title)) < 6 {
-			continue
-		}
-		// Tabs cut long titles: the first words are enough.
-		if r := []rune(title); len(r) > 24 {
-			title = strings.TrimSpace(string(r[:24]))
-		}
-		if strings.Contains(flat, title) && oc.TimeUpdated > bestAt {
-			best, bestAt = oc.ID, oc.TimeUpdated
+		if openCodeTitleMatches(oc.Title, tab) {
+			if best != "" {
+				return "" // A title alone cannot distinguish these tabs.
+			}
+			best = oc.ID
 		}
 	}
 	return best
 }
 
+func (e *Engine) setOpenCodeConversation(rs *runtimeSession, path string, meta openCodeMeta) {
+	rs.mu.Lock()
+	changed := rs.s.ResumeSessionID != meta.ID || rs.s.TranscriptPath != path
+	if changed {
+		rs.s.ResumeSessionID, rs.s.TranscriptPath = meta.ID, path
+		rs.s.Launch.ResumeID = meta.ID
+		rs.s.InputTokens, rs.s.OutputTokens, rs.s.TotalCost = 0, 0, 0
+		rs.commands = nil
+	}
+	rs.mu.Unlock()
+	e.applyOpenCodeMeta(rs, meta)
+	if changed {
+		e.publishUpdate(rs)
+	}
+}
+
 func (e *Engine) applyOpenCodeMeta(rs *runtimeSession, meta openCodeMeta) {
 	rs.mu.Lock()
 	changed := false
-	if meta.Model != "" && (rs.s.DisplayModel == nil || rs.s.DisplayModel.Model != meta.Model) {
+	liveModel := rs.s.PID != nil && rs.s.Controls != nil && rs.s.Controls.Model != ""
+	if !liveModel && meta.Model != "" && (rs.s.DisplayModel == nil || rs.s.DisplayModel.Model != meta.Model) {
 		rs.s.DisplayModel = &DisplayModel{Model: meta.Model, Source: "transcript"}
 		changed = true
 	}
@@ -1151,6 +1218,10 @@ func (e *Engine) applyOpenCodeMeta(rs *runtimeSession, meta openCodeMeta) {
 			rs.s.InputTokens, rs.s.OutputTokens = meta.InputTokens, meta.OutputTokens
 			changed = true
 		}
+	}
+	if meta.Cost > 0 && meta.Cost != rs.s.TotalCost {
+		rs.s.TotalCost = meta.Cost
+		changed = true
 	}
 	rs.mu.Unlock()
 	if changed {

@@ -16,8 +16,8 @@ import { openPalette } from './palette.js';
 import { Sessions } from './sessions.js';
 import { agents, blocking } from '../features/agents/store.js';
 
-const CHAT_ONLY = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines']);
-const AGENT_ONLY = new Set(['agents', 'machines', 'files', 'connections', 'terminals']);
+const CHAT_ONLY = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines', 'tools', 'harnesses']);
+const AGENT_ONLY = new Set(['agents', 'files', 'connections', 'terminals']);
 
 // Carte du moteur en mode Discussion : ce qui sert les discussions, la
 // mémoire vidéo et la mémoire vive de la machine d'inférence.
@@ -93,7 +93,7 @@ export function Sidebar() {
         <${Icon} n="compose" />
       </button>
     </div>
-    <nav class="nav" key=${mode}>${navItems.map(r => html`<a href=${r.href} aria-current=${isNavActive(r) ? 'page' : undefined}><${Icon} n=${r.nav.icon} /><span>${r.nav.label}</span>${r.id === 'agents' && waiting > 0 && html`<em class="nav-n" title=${t('agents.cc.waiting')}>${waiting}</em>`}</a>`)}
+    <nav class="nav" key=${mode}>${navItems.map(r => html`<a href=${r.home?.[mode] ? '#/' + r.home[mode] : r.href} aria-current=${isNavActive(r) ? 'page' : undefined}><${Icon} n=${r.nav.icon} /><span>${r.nav.label}</span>${r.id === 'agents' && waiting > 0 && html`<em class="nav-n" title=${t('agents.cc.waiting')}>${waiting}</em>`}</a>`)}
       ${mode === 'chat' && waiting > 0 && html`<a href="#/inbox" aria-current=${route.section === 'inbox' ? 'page' : undefined}><${Icon} n="inbox" /><span>${t('mobile.inbox')}</span><em class="nav-n">${waiting}</em></a>`}
     </nav>
     <${Sessions} mode=${mode} />

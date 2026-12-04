@@ -222,10 +222,16 @@ func (e *Engine) scanHistory() []HistoryRow {
 		mod        time.Time
 	}
 	var files []file
-	matches, _ := filepath.Glob(filepath.Join(claudeProjectsDir(), "*", "*.jsonl"))
-	for _, m := range matches {
-		if st, err := os.Stat(m); err == nil && st.Size() > 0 {
-			files = append(files, file{m, "claude", st.ModTime()})
+	for mode, root := range map[string]string{"claude": claudeProjectsDir(), "pi": piSessionsDir()} {
+		matches, _ := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
+		if mode == "pi" {
+			flat, _ := filepath.Glob(filepath.Join(root, "*.jsonl"))
+			matches = append(matches, flat...)
+		}
+		for _, path := range matches {
+			if st, err := os.Stat(path); err == nil && st.Size() > 0 {
+				files = append(files, file{path, mode, st.ModTime()})
+			}
 		}
 	}
 	_ = filepath.WalkDir(filepath.Join(codexHome(), "sessions"), func(p string, d os.DirEntry, err error) error {
@@ -246,7 +252,7 @@ func (e *Engine) scanHistory() []HistoryRow {
 		if s.ClaudeSessionID != "" {
 			live[s.ClaudeSessionID] = true
 		}
-		if s.ResumeSessionID != "" {
+		if s.ResumeSessionID != "" && (s.PID != nil || profileFor(s.Mode) == nil || profileFor(s.Mode).ResumeFlag == "") {
 			live[s.ResumeSessionID] = true
 		}
 	}
@@ -272,6 +278,35 @@ func (e *Engine) scanHistory() []HistoryRow {
 		}
 		rows = append(rows, row)
 	}
+	openCodePath := openCodeDBPath()
+	if sessions, err := listOpenCodeSessions(openCodePath); err == nil {
+		for _, s := range sessions {
+			if s.ParentID != "" || s.Directory == "" {
+				continue
+			}
+			title := s.Title
+			if title == "" {
+				blocks, _, _, _ := readOpenCode(openCodePath, s.ID)
+				for _, b := range blocks {
+					if b.Kind == "prompt" {
+						title = clip(strings.Join(strings.Fields(b.Text), " "), 160)
+						break
+					}
+				}
+				if title == "" {
+					continue
+				}
+			}
+			row := HistoryRow{SessionID: s.ID, ResumeID: s.ID, Mode: "opencode",
+				Name: clip(title, 60), Title: title, WorkingDir: s.Directory,
+				LastActivityAt: s.TimeUpdated, CreatedAt: s.TimeCreated, Sources: []string{"history"}}
+			if live[s.ID] {
+				row.Sources = append(row.Sources, "live")
+			}
+			rows = append(rows, row)
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].LastActivityAt > rows[j].LastActivityAt })
 	return rows
 }
 
@@ -314,6 +349,23 @@ func readHistoryMeta(path, mode string) historyMeta {
 						if s != "" && !claudeSynthetic.MatchString(s) {
 							m.title = clip(strings.Join(strings.Fields(s), " "), 160)
 						}
+					}
+				}
+			} else if mode == "pi" {
+				if m.id == "" {
+					var h piHeader
+					if json.Unmarshal(line, &h) == nil && h.Type == "session" {
+						m.id, m.cwd = h.ID, h.Cwd
+					}
+				}
+				var en piEntry
+				if json.Unmarshal(line, &en) == nil && en.Type == "message" {
+					var msg struct {
+						Role    string          `json:"role"`
+						Content json.RawMessage `json:"content"`
+					}
+					if json.Unmarshal(en.Message, &msg) == nil && msg.Role == "user" {
+						m.title = clip(strings.Join(strings.Fields(piContentText(msg.Content)), " "), 160)
 					}
 				}
 			} else {

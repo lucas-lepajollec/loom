@@ -19,8 +19,8 @@ import { startPhoneDiscussion } from '../../app/phone-discussion.js';
 // Sonde du harness par runtime (commandes « / », réglages, modes) : évite de
 // relancer l'agent avant la première réponse.
 
-const toolOn = n => { try { return localStorage.getItem('loom.chat.' + n) === '1'; } catch (_) { return false; } };
-const setToolOn = (n, v) => { try { localStorage.setItem('loom.chat.' + n, v ? '1' : '0'); } catch (_) {} };
+export const toolOn = n => { try { return localStorage.getItem('loom.chat.' + n) === '1'; } catch (_) { return false; } };
+export const setToolOn = (n, v) => { try { localStorage.setItem('loom.chat.' + n, v ? '1' : '0'); } catch (_) {} };
 
 // Dépôt d'un fichier par morceaux de 8 Mo en base64 : le serveur attribue un id
 // au premier morceau, `more:false` ferme le fichier et renvoie son chemin.

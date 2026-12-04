@@ -134,12 +134,17 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	api("/api/market/settings", handleMarketSettings)
 	if brainCtx != nil {
 		go watchMarket(brainCtx)
+		go watchHarnessModels(brainCtx)
 	}
 	api("/api/events", handleDomainEvents)
 	registerEngineControlRoutes(api)
 	api("/api/engines/deploy", handleEngineDeploy)
 	api("/api/engines/deploy/target", handleEngineDeployTarget)
 	api("/api/engines/deploy/folders", handleEngineDeployFolders)
+	api("/api/models/harnesses", handleHarnessModels)
+	api("/api/models/harnesses/apply", handleHarnessModelsApply)
+	api("/api/models/harnesses/remove", handleHarnessModelsRemove)
+	api("/api/models/harnesses/sync", handleHarnessModelsSync)
 	mux.HandleFunc("/v1/", serveLinkedEngineInference)
 	registerVoiceRoutes(api, false)
 	registerJarvisRoutes(api)

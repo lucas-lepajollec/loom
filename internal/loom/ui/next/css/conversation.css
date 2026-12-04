@@ -268,3 +268,7 @@
 .cv-ctl:hover .cv-ctl-caret,.cv-ctl.on .cv-ctl-caret{opacity:.9}
 .composer-bar .icon-btn.on{background:var(--hover);color:var(--text)}
 .cv-sent .msg-user{opacity:.86}
+
+/* Le voile derrière le fil descend jusqu'en bas même quand la conversation
+   est courte (début de session, liste de reprise) : pas de bord net. */
+.cm-main.with-ambient .cm-conv .thread-in,.chat-col.with-ambient:not(.is-empty) .thread-in{min-height:100%;box-sizing:border-box}

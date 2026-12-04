@@ -8,13 +8,13 @@ import (
 )
 
 // captureCommand records what a / command printed on screen, for CLIs that
-// keep no trace of it in their transcript (Codex, Antigravity). The output
+// keep no trace of it in their transcript. The output
 // is the text that appeared above the composer once the CLI is back at its
 // prompt. A command that starts a turn is left to the transcript.
 func (rs *runtimeSession) captureCommand(cmd, before string) {
 	s := rs.snapshot()
 	p := profileFor(s.Mode)
-	if p == nil || (p.ID != "codex" && p.ID != "antigravity") {
+	if p == nil || !p.CaptureSlash {
 		return
 	}
 	at := time.Now()
@@ -47,6 +47,10 @@ func (rs *runtimeSession) captureCommand(cmd, before string) {
 	b := Block{Kind: "command", Label: "Command", Role: "user", Text: cmd, Timestamp: at.UTC().Format(time.RFC3339Nano),
 		Tool: &ToolBlock{Name: strings.Fields(cmd)[0], Input: strings.TrimSpace(strings.TrimPrefix(cmd, strings.Fields(cmd)[0])), Output: out, Status: "done", StartMs: at.UnixMilli()}}
 	rs.mu.Lock()
+	if rs.s.ResumeSessionID != s.ResumeSessionID {
+		rs.mu.Unlock()
+		return // The command switched conversations.
+	}
 	rs.commands = append(rs.commands, b)
 	if len(rs.commands) > 60 {
 		rs.commands = rs.commands[len(rs.commands)-60:]

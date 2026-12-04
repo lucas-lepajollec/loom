@@ -9,14 +9,14 @@ import { BurgerButton } from './phone-nav.js';
 function MoreList() {
   const pull = usePullRefresh(() => Promise.allSettled([refreshStatus(), refreshEngineNode()]));
   const links = [
-    ['engines', 'server', t('engines.title')],
-    ['local', 'chip', t('chat.picker.local')],
-    ['cloud', 'cloud', t('app.routes.cloud')],
-    ['quotas', 'chart', t('app.groups.activity')],
-    ['agents', 'agent', t('agents.title')],
     ['machines', 'server', t('settings.page.machines')],
+    ['cloud', 'chip', t('models.title')],
+    ['engines', 'gauge', t('engines.title')],
+    ['tools', 'tool', t('tools.title')],
+    ['agents', 'agent', t('agents.title')],
     ['files', 'folder', t('files.title'), t('files.second_brain')],
     ['connections', 'plug', t('agents.links.title'), t('connections.more_sub')],
+    ['quotas', 'chart', t('app.groups.activity')],
     ['settings', 'gear', t('app.palette.reglages')],
     ['more/jarvis', 'waveform', t('mobile.talk_jarvis')],
   ];

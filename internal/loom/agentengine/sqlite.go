@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"strings"
 )
@@ -106,7 +107,7 @@ func sqliteVarint(b []byte) (uint64, int) {
 }
 
 // sqliteRow is one table row: its rowid and decoded column values
-// (int64, float64 bits as int64, []byte, string or nil).
+// (int64, float64, []byte, string or nil).
 type sqliteRow struct {
 	RowID int64
 	Cols  []any
@@ -243,6 +244,20 @@ func colInt(r sqliteRow, cols map[string]int, name string) int64 {
 	}
 	n, _ := r.Cols[i].(int64)
 	return n
+}
+
+func colFloat(r sqliteRow, cols map[string]int, name string) float64 {
+	i, ok := cols[name]
+	if !ok || i >= len(r.Cols) {
+		return 0
+	}
+	switch v := r.Cols[i].(type) {
+	case float64:
+		return v
+	case int64:
+		return float64(v)
+	}
+	return 0
 }
 
 // walk visits the rows of the table b-tree rooted at page in rowid order.
@@ -482,7 +497,7 @@ func decodeRecord(b []byte) ([]any, error) {
 			shift := uint(64 - 8*size)
 			out[i] = x << shift >> shift
 		case t == 7:
-			out[i] = int64(binary.BigEndian.Uint64(v))
+			out[i] = math.Float64frombits(binary.BigEndian.Uint64(v))
 		case t >= 12 && t%2 == 0:
 			out[i] = append([]byte(nil), v...)
 		default:

@@ -20,7 +20,7 @@ type screenList struct {
 }
 
 // cursorMark matches the highlight a CLI puts before the selected line.
-var cursorMark = regexp.MustCompile(`^\s*(?:[│┃]\s*)?(❯|›|>|▶)\s`)
+var cursorMark = regexp.MustCompile(`^\s*(?:[│┃]\s*)?(❯|›|>|▶|→)\s`)
 
 // textOption is a choice that takes the user's own words.
 var textOption = regexp.MustCompile(`(?i)^(?:\[[ ✔x]\]\s*)?(?:type something\.?|tell \S+ what to change|write-in\W*|none of the above|other|something else)$`)
@@ -162,6 +162,7 @@ func parseCursorList(frame string) screenList {
 	curLine := strings.TrimRight(lines[at], " ")
 	loc := cursorMark.FindStringIndex(curLine)
 	col := len([]rune(curLine[:loc[1]]))
+	piPicker := piSelectKeys.MatchString(frame)
 	item := func(l string) (string, bool) {
 		raw := strings.TrimRight(l, " ")
 		if raw == "" {
@@ -172,7 +173,7 @@ func parseCursorList(frame string) screenList {
 		}
 		indent := len(raw) - len(strings.TrimLeft(raw, " "))
 		t := strings.TrimSpace(raw)
-		if indent != col || strings.HasPrefix(t, "─") || menuLegend.MatchString(t) || strings.HasPrefix(t, "Effort") {
+		if (indent != col && !(piPicker && indent == col+2)) || strings.HasPrefix(t, "─") || menuLegend.MatchString(t) || piSelectKeys.MatchString(t) || strings.HasPrefix(t, "Effort") {
 			return "", false
 		}
 		return t, true
@@ -193,12 +194,15 @@ func parseCursorList(frame string) screenList {
 	out := screenList{Cursor: at - start}
 	for i := start; i <= end; i++ {
 		label, _ := item(lines[i])
+		if piPicker {
+			label = strings.TrimSpace(strings.TrimPrefix(label, "✓ "))
+		}
 		out.Options = append(out.Options, makeOption(i-start+1, label))
 	}
 	// A list scrolled down to one visible row (a short terminal) still
 	// counts when the screen says more are hidden.
 	min := 2
-	if moreOptions(frame) != nil || navLegend.MatchString(bottom(frame, 6)) {
+	if moreOptions(frame) != nil || navLegend.MatchString(bottom(frame, 6)) || piSelectKeys.MatchString(frame) || piStructuredMenu.MatchString(frame) {
 		min = 1
 	}
 	if len(out.Options) < min || len(out.Options) > 30 {
@@ -258,8 +262,12 @@ func (rs *runtimeSession) waitFrame(timeout time.Duration, ok func(string) bool)
 // (its position in a list without numbers). A long list scrolls as the
 // cursor moves, so the screen is read again after each key.
 func (rs *runtimeSession) moveTo(n int) bool {
+	return rs.moveToScreenOption(profileFor(rs.snapshot().Mode), n)
+}
+
+func (rs *runtimeSession) moveToScreenOption(p *Profile, n int) bool {
 	for step := 0; step < 60; step++ {
-		l := parseList(bottom(rs.frame(), 40))
+		l := p.parseScreenList(bottom(rs.pickerFrame(p), 40))
 		if l.Cursor < 0 || l.Cursor >= len(l.Options) {
 			return false
 		}
@@ -342,8 +350,8 @@ func (rs *runtimeSession) wholeList() []ApprovalOption {
 // applies it to this session only when the picker offers it; text is typed
 // into an option that takes the user's own words.
 func (rs *runtimeSession) pick(p *Profile, n int, scope, text string) error {
-	frame := bottom(rs.frame(), 40)
-	l := parseList(frame)
+	frame := bottom(rs.pickerFrame(p), 40)
+	l := p.parseScreenList(frame)
 	var opt *ApprovalOption
 	for i := range l.Options {
 		if l.Options[i].N == n {
@@ -352,6 +360,22 @@ func (rs *runtimeSession) pick(p *Profile, n int, scope, text string) error {
 	}
 	if opt == nil {
 		return &apiError{409, "CONFLICT", "The dialog is no longer on screen"}
+	}
+	if p.ID == "opencode" && openCodePermission.MatchString(anyEscRe.ReplaceAllString(frame, "")) {
+		if text != "" || l.Cursor < 0 {
+			return errMoveFailed
+		}
+		for i := l.Cursor; i < n-1; i++ {
+			rs.keys("Right")
+		}
+		for i := l.Cursor; i > n-1; i-- {
+			rs.keys("Left")
+		}
+		if current := openCodePermissionList(rs.pickerFrame(p)); current.Cursor != n-1 {
+			return errMoveFailed
+		}
+		rs.keys("Enter")
+		return nil
 	}
 	digit := p.DigitAnswers && l.Numbered && n <= 9
 	switch {
@@ -626,11 +650,13 @@ var (
 type styledRune struct {
 	r          rune
 	high, bold bool
+	background string
 }
 
 func styledLine(line string) []styledRune {
 	var out []styledRune
 	high, bold := false, false
+	background := ""
 	for len(line) > 0 {
 		if loc := anyEscRe.FindStringIndex(line); loc != nil && loc[0] == 0 {
 			if m := sgrRe.FindStringSubmatch(line[:loc[1]]); m != nil {
@@ -639,20 +665,27 @@ func styledLine(line string) []styledRune {
 					switch c := codes[i]; {
 					case c == "" || c == "0":
 						high, bold = false, false
+						background = ""
 					case c == "1":
 						bold = true
 					case c == "22":
 						bold = false
 					case c == "7":
 						high = true
-					case c == "27" || c == "49":
+					case c == "27":
 						high = false
+					case c == "49":
+						high, background = false, ""
 					case c == "48":
 						high = true
+						start := i
 						if i+1 < len(codes) && codes[i+1] == "5" {
 							i += 2
 						} else if i+1 < len(codes) && codes[i+1] == "2" {
 							i += 4
+						}
+						if i < len(codes) {
+							background = strings.Join(codes[start:i+1], ";")
 						}
 					case c == "38":
 						if i+1 < len(codes) && codes[i+1] == "5" {
@@ -662,6 +695,7 @@ func styledLine(line string) []styledRune {
 						}
 					case len(c) == 2 && (c[0] == '4' || (c[0] == '1' && c[1] == '0')) && c != "49":
 						high = true
+						background = c
 					}
 				}
 			}
@@ -669,7 +703,7 @@ func styledLine(line string) []styledRune {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(line)
-		out = append(out, styledRune{r, high, bold})
+		out = append(out, styledRune{r: r, high: high, bold: bold, background: background})
 		line = line[size:]
 	}
 	return out

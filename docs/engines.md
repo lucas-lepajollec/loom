@@ -245,6 +245,36 @@ manual client setup. [OpenCode providers](https://opencode.ai/docs/providers/) �
 [Codex configuration](https://developers.openai.com/codex/config-reference) ·
 [Claude Code gateways](https://code.claude.com/docs/en/llm-gateway)
 
+### Publishing Loom models to local agent harnesses
+
+Compatible coding agents installed on the Loom server machine (**OpenCode** and
+**Pi**) can be configured in one click without copying snippets. Enabling a
+harness registers a `loom` provider pointing to Loom's loopback `/v1` endpoint
+with the selected models from `/v1/models`:
+
+- **OpenCode**: merges `providers.loom` (`@opencode/ai/providers/openai-compatible`)
+  into `~/.config/opencode/opencode.json` or `opencode.jsonc` (preserving JSONC
+  comments and cleaning any legacy `provider.loom` entry). When an API key is
+  required, Loom writes it to `LOOM_HOME/harness-api-key` (`0600`) and
+  references it with `{file:...}`.
+- **Pi**: merges `providers.loom` (`api: "openai-completions"`) into
+  `~/.pi/agent/models.json`. When an API key is required, Unix installs
+  reference `LOOM_HOME/harness-api-key` via `!cat`; Windows falls back to an
+  inline key stored with `0600` permissions.
+
+Existing settings and sibling providers stay untouched, writes are atomic, a
+one-time `.loom-backup` copy is saved next to the file before the first edit,
+and invalid or unexpected JSON structures are refused without modifying disk.
+Use **Refresh** (or the optional per-harness **Keep in sync** setting, off by
+default) to update the published model list when Loom's catalog changes.
+
+| Endpoint | Request / response |
+| --- | --- |
+| `GET /api/models/harnesses` | `{base_url,key_required,models:[{id,kind}],harnesses:[{id,label,installed,config_path,enabled,models,all_models,auto_sync,key_storage,in_sync}]}` |
+| `POST /api/models/harnesses/apply` | `{id,all?,models?,auto_sync?}` → merges the `loom` provider and returns the updated status snapshot. |
+| `POST /api/models/harnesses/remove` | `{id}` → removes the `loom` provider from that harness config and returns the updated status snapshot. |
+| `POST /api/models/harnesses/sync` | `{id?}` → refreshes one enabled harness (or all enabled harnesses when `id` is omitted) with the current `/v1/models` list. |
+
 ## vLLM installation and lifecycle
 
 `GET /api/engines/vllm` reports `installed`, `version` (empty if unknown),

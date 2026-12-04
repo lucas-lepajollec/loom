@@ -49,6 +49,8 @@ export const ROUTES = [
   { id: 'market', page: lazyPage(() => import('../features/market/page.js').then(m => m.MarketPage)) },
   { id: 'machines', page: lazyPage(() => import('../features/machines/page.js').then(m => m.MachinesPage)) },
   { id: 'files', page: lazyPage(() => import('../features/files/page.js').then(m => m.FilesPage)) },
+  { id: 'harnesses', page: lazyPage(() => import('../features/models/page.js').then(m => m.HarnessesPage)) },
+  { id: 'tools', page: lazyPage(() => import('../features/tools/page.js').then(m => m.ToolsPage)) },
   { id: 'connections', page: lazyPage(() => import('../features/connections/page.js').then(m => m.ConnectionsPage)) },
   { id: 'engines', page: lazyPage(() => import('../features/engines/page.js').then(m => m.EnginesPage)) },
   { id: 'workspaces', page: lazyPage(() => import('../features/machines/panes.js').then(m => m.WorkspacesPage)) },
@@ -56,4 +58,4 @@ export const ROUTES = [
 ];
 export const pageFor = id => (ROUTES.find(r => r.id === id) || {}).page;
 // Une entrée de barre latérale par groupe, qui ouvre sa première page.
-export const NAV_ITEMS = GROUPS.map(g => ({ id: g.id, mode: g.mode || 'both', href: '#/' + g.tabs[0][0], nav: { get label() { return g.label; }, icon: g.icon } }));
+export const NAV_ITEMS = GROUPS.map(g => ({ id: g.id, mode: g.mode || 'both', href: '#/' + g.tabs[0][0], home: g.home, nav: { get label() { return g.label; }, icon: g.icon } }));

@@ -76,7 +76,7 @@ function Main({ route, phone }) {
   const managed = !!(parent || drawerSec);
   const group = managed && groupOf(route.section);
   const title = drawerSec
-    ? (group?.id === 'local' || group?.id === 'cloud' || group?.id === 'agents' || group?.id === 'connections'
+    ? (['models', 'agents', 'connections', 'tools'].includes(group?.id)
       ? group.label
       : route.section === 'settings' ? t('settings.page.reglages') : '')
     : '';

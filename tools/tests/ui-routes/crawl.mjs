@@ -52,7 +52,7 @@ try {
   const runtimes = (ws.runtimes || []).map(r => r.id);
   let routes = ['sessions', 'inbox', 'more', 'more/jarvis', 'chat', 'models', 'cloud', 'local', 'engines', 'engines/library', 'engines/api', 'engines/install/' + remote.id, 'engine', 'local/engine', 'settings/engine', 'workspaces', 'terminals', 'local/hub', 'voice', 'jarvis',
     'machines', 'machines/local', 'machines/' + remote.id, 'machines/workspaces', 'machines/terminals', 'machines/environment',
-    'files', 'usage', 'quotas', 'market', 'agents', 'agents/overview', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections',
+    'files', 'usage', 'quotas', 'market', 'agents', 'agents/overview', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections', 'tools', 'harnesses',
     'settings', 'settings/general', 'settings/internet', 'settings/startup', 'settings/notifications', 'settings/policy', 'settings/doctor', 'settings/security', 'settings/about'];
   if (process.env.CRAWL_ROUTES) routes = routes.filter(r => new RegExp(process.env.CRAWL_ROUTES).test(r));
   const fixtureSessions = ['cloud'].map(kind => ({ id: 'fixture-' + kind, title: 'Synthetic ' + kind + ' discussion', runtime_id: kind === 'cloud' ? 'openai-compatible' : 'fixture-agent', provider_id: 'fixture', provider_name: kind === 'cloud' ? 'Fixture cloud' : 'Fixture agent', model: 'fixture-model', status: 'idle', messages: [], turns: [], message_count: 1 }));
@@ -374,7 +374,7 @@ try {
       }
       if (r === 'engines' && form === 'desktop') {
         const links = await page.locator('.side .nav a').evaluateAll(rows => rows.map(row => row.getAttribute('href')));
-        if (links.slice(0, 4).join(',') !== '#/engines,#/local,#/cloud,#/quotas') throw new Error('Incorrect discussion navigation order');
+        if (links.slice(0, 5).join(',') !== '#/machines,#/cloud,#/engines,#/tools,#/usage') throw new Error('Incorrect discussion navigation order');
       }
       if (scenario === 'phone-layout' && r === 'engines/install/' + remote.id) {
         await page.locator('.engine-deploy').getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
@@ -438,7 +438,7 @@ try {
         const chips = page.locator('.phone-section-tabs a');
         await chips.last().waitFor();
         const links = await chips.evaluateAll(rows => rows.map(row => row.getAttribute('href')));
-        if (links.join(',') !== '#/local,#/local/hub,#/voice' || await chips.first().getAttribute('aria-current') !== 'page') throw new Error('Incorrect Local tabs');
+        if (links.join(',') !== '#/cloud,#/local,#/local/hub,#/voice,#/harnesses' || await chips.nth(1).getAttribute('aria-current') !== 'page') throw new Error('Incorrect Models tabs');
         await page.getByRole('tab', { name: 'SGLang', exact: true }).click();
         await page.getByText('Qwen/Qwen3-8B', { exact: false }).last().waitFor();
         await inspect(page, errors, label + ' SGLang library');

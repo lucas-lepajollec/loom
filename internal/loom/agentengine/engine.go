@@ -428,6 +428,9 @@ func (e *Engine) Create(o CreateOptions) (Session, error) {
 	if p == nil {
 		return Session{}, fmt.Errorf("unknown CLI %q", o.Mode)
 	}
+	if p.ResumeFlag != "" && o.ResumeID != "" && !nativeSessionID.MatchString(o.ResumeID) {
+		return Session{}, fmt.Errorf("invalid session ID for %s", p.Label)
+	}
 	dir, err := cleanDir(o.WorkingDir)
 	if err != nil {
 		return Session{}, err

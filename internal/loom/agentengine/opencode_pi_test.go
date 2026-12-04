@@ -337,14 +337,91 @@ func TestOpenCodeOnScreen(t *testing.T) {
 		{ID: "c", Directory: "/w", Title: "Catalog extensions in two languages", ParentID: "b", TimeUpdated: 30},
 		{ID: "d", Directory: "/other", Title: "Catalog extensions in two languages", TimeUpdated: 40},
 	}
-	screen := "   Streaming sources for th   Catalog extensions in two  +\n  body"
-	if got := openCodeOnScreen(sessions, nil, "/w", "", screen); got != "b" {
-		t.Fatalf("got %q, want b", got)
+	frame := "   \x1b[1mStreaming sources for th\x1b[0m    Catalog extensions in two  +\n  body"
+	tab := openCodeActiveTab(frame)
+	if got := openCodeOnScreen(sessions, nil, "/w", "", tab); got != "a" {
+		t.Fatalf("got %q, want the active tab a", got)
 	}
-	if got := openCodeOnScreen(sessions, map[string]bool{"b": true}, "/w", "", screen); got != "a" {
-		t.Fatalf("claimed: got %q, want a", got)
+	if got := openCodeOnScreen(sessions, map[string]bool{"a": true}, "/w", "", tab); got != "" {
+		t.Fatalf("claimed: got %q, want no match", got)
 	}
 	if got := openCodeOnScreen(sessions, nil, "/w", "", "  Ask anything"); got != "" {
 		t.Fatalf("no title: got %q", got)
+	}
+}
+
+func TestOpenCodeReopenedHistoryKeepsEveryTurn(t *testing.T) {
+	path, err := filepath.Abs(filepath.Join("testdata", "opencode-history.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENCODE_DB_PATH", path)
+	e := newTestEngine(t)
+	rs := newRuntimeSession(e, &Session{
+		ID: "fixture", WorkingDir: "/fixture/project", Mode: "opencode",
+		ResumeSessionID: "ses_recent", TranscriptPath: path, Status: "idle",
+	})
+	e.mu.Lock()
+	e.sessions["fixture"] = rs
+	e.mu.Unlock()
+	recent, err := e.Conversation("fixture")
+	if err != nil || len(recent) != 2 {
+		t.Fatalf("recent conversation: got %d blocks, error %v", len(recent), err)
+	}
+
+	rs.mu.Lock()
+	rs.screenHead = openCodeActiveTab(" Recent conversation    \x1b[1mOlder conversation\x1b[0m   +\n")
+	rs.mu.Unlock()
+	e.trackOpenCode(rs)
+	blocks, err := e.Conversation("fixture")
+	if err != nil || kinds(compactBlocks(blocks, 40)) != "prompt,response,prompt,response,prompt,response" {
+		t.Fatalf("reopened conversation: got %s, error %v", kinds(blocks), err)
+	}
+	if blocks[0].Text != "Prompt 1" || blocks[5].Text != "Answer 3" {
+		t.Fatalf("unexpected first and last blocks: %v, %v", blocks[0], blocks[5])
+	}
+	if got := rs.snapshot(); got.ResumeSessionID != "ses_archive" || got.TotalCost != 0.25 {
+		t.Fatalf("reopened session metadata: %+v", got)
+	}
+	tasks, err := e.BackgroundTasks("fixture")
+	if err != nil || len(tasks) != 2 || tasks[0].Kind != "shell" || tasks[1].Kind != "agent" {
+		t.Fatalf("running jobs: %v, error %v", tasks, err)
+	}
+}
+
+func TestNativeHistoryRowsCarryExactIDs(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	t.Setenv("CODEX_HOME", dir)
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", dir)
+	path, err := filepath.Abs(filepath.Join("testdata", "opencode-history.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENCODE_DB_PATH", path)
+	data := `{"type":"session","id":"pi-older","cwd":"/fixture/project","version":3}
+{"type":"message","message":{"role":"user","content":[{"type":"text","text":"Earlier Pi prompt"}]}}
+`
+	if err := os.WriteFile(filepath.Join(dir, "pi-older.jsonl"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := newTestEngine(t)
+	want := map[string]string{"ses_archive": "opencode", "ses_recent": "opencode", "pi-older": "pi"}
+	for _, row := range e.scanHistory() {
+		if row.Mode != want[row.ResumeID] || row.ResumeID != row.SessionID {
+			t.Fatalf("unexpected history row: %+v", row)
+		}
+		delete(want, row.ResumeID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing history entries: %v", want)
+	}
+}
+
+func TestOpenCodeControlsOnHomeScreen(t *testing.T) {
+	frame := "\n  logo\n\n            ┃  Ask anything\n            ┃\n            ┃  Build · Some Model 1017 Provider · high      \n            ╹▀▀▀▀▀▀▀▀\n            ~/w      shift+tab agents\n" + strings.Repeat("\n", 11) + "  status line    2.4.2\n"
+	c := readOpenCodeControls(frame)
+	if c.Mode != "build" || c.Effort != "high" || c.Model == "" {
+		t.Fatalf("got %+v", c)
 	}
 }

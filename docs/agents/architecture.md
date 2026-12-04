@@ -46,12 +46,12 @@ CLI hooks ── `loom agent-hook <event>` ────────────�
 | Claude Code | `--session-id` / `--resume`, `--model`, `--effort`, permission mode, `--settings` with hooks | `~/.claude/projects/<folder>/<id>.jsonl`, path confirmed by every hook | Hooks: prompt submitted, stop, subagent stop, permission request, notifications; status line gives model, cost and context | Answered from Loom: option digits and Esc, checked against the screen first |
 | Codex | `--model`, `model_reasoning_effort`, `resume <thread>`, approvals bypass setting, no update prompt at start | `~/.codex/sessions/…/rollout-*.jsonl` matched by folder and start time | Working line on screen; a turn ends when it goes idle | Read off the screen, answered in the terminal |
 | Antigravity | `--model`, `--effort`, `--conversation <id>`, approvals setting | `~/.gemini/antigravity-cli/conversations/<id>.db` matched by workspace and start time | Working line on screen | Read off the screen, answered in the terminal |
-| OpenCode | `--model`, `--continue` | `~/.local/share/opencode/opencode.db` (`session_v2`, `session_message`, `session_part`, WAL) matched by folder and start time | Working line on screen | Terminal |
-| Pi | `--model`, `--continue` | `~/.pi/agent/sessions/--<folder>--/*.jsonl` matched by folder and start time | Working line on screen | Terminal |
+| OpenCode | `--session <id>`, `--continue`; model selected in the TUI | `~/.local/share/opencode/opencode.db` (`session_v2`, `session_message`, `session_part`, WAL) matched by ID or the active tab | Working line on screen; detached tasks from the `job` table | Native tool permission options and pickers in Conversation |
+| Pi | `--session <id>`, `--model`, `--thinking`, `--continue` | `~/.pi/agent/sessions/--<folder>--/*.jsonl` matched by native ID or folder and prompt | Working line on screen | Native project trust and pickers in Conversation |
 | Others | Profile argv; latest conversation where the CLI supports it | Terminal | Screen heuristics | Terminal |
 
-A first launch in a folder answers the CLI's workspace-trust dialog for the
-folder the user chose. Nothing else on screen is answered automatically.
+Loom confirms the selected folder on first launch in Claude, Codex and
+Antigravity. Pi presents its project trust choices in Conversation.
 
 ### Prompts
 
