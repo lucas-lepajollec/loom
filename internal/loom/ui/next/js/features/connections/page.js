@@ -57,7 +57,7 @@ function linkState(clients) {
 
 const Tile = ({ icon }) => html`<span class="cx-tile" aria-hidden="true"><${Icon} n=${icon} /></span>`;
 
-function Card({ icon, logoKey, name, description, meta, status, onOpen }) {
+export function Card({ icon, logoKey, name, description, meta, status, onOpen }) {
   return html`<button type="button" class="cx-card" onClick=${onOpen}>
     <span class="cx-card-top"><${ConnTile} icon=${icon} logoKey=${logoKey} /><span class="cx-name">${name}</span>${status && html`<span class="cx-status">${status}</span>`}<${Icon} n="right" class="cx-card-arrow" /></span>
     <span class="cx-desc">${description}</span>

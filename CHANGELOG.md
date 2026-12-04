@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **Sidebar.** Both modes share one order: Machines first, then Agents or
+  Models, Files or Engines, Connections or Tools, and Activity last.
+  Machines is now available in Discussion mode, and Activity opens on Usage
+  there.
+- **Models** gathers Cloud, the local Library, Hub and Voice in one page.
+- **Tools** is a new Discussion page for what the AI can use in a
+  discussion: web search and MCP tools, each with its settings and whether it
+  is on in new discussions.
+- The background behind a short conversation no longer stops with a hard
+  edge under its content.
+
 - A new agent session opens on its most recent conversations from the same
   CLI and folder, to pick one up in a click, instead of the raw terminal. The
   terminal stays one click away.

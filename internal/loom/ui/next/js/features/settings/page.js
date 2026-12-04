@@ -409,7 +409,7 @@ function GpuDevices({ bin }) {
     </${Line}>`)}`;
 }
 
-function Internet() {
+export function Internet() {
   const [n, setN] = useState(null);
   const load = () => get('/api/internet').then(setN).catch(() => {});
   useEffect(() => { load(); }, []);
