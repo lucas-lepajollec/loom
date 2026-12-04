@@ -151,6 +151,10 @@ func (e *Engine) Handler() http.Handler {
 		}
 		return map[string]any{"tools": tools}, nil
 	})
+	h("GET /api/v1/sessions/{id}/background", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		tasks, err := e.BackgroundTasks(r.PathValue("id"))
+		return map[string]any{"tasks": tasks}, err
+	})
 	h("GET /api/v1/sessions/{id}/run-summary", func(w http.ResponseWriter, r *http.Request) (any, error) { return e.RunSummary(r.PathValue("id")) })
 	h("GET /api/v1/sessions/{id}/git-status", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return e.GitStatus(r.PathValue("id"), r.URL.Query().Get("fresh") == "1")

@@ -84,6 +84,14 @@
 /* Composeur : la demande de l'agent se pose au-dessus du champ */
 .cv-comp .cv-stack{width:100%;max-width:780px;display:flex;flex-direction:column;gap:8px}
 .cv-comp .cv-stack>.composer{max-width:none}
+.cv-background{min-width:0;padding:0 8px;color:var(--text-2);font-size:12px}
+.cv-background>summary{width:fit-content;padding:5px 0;cursor:pointer}
+.cv-background>summary>.spinner{display:inline-block;width:10px;height:10px;margin:0 6px;vertical-align:-1px}
+.cv-background-list{display:grid;gap:4px;max-height:30dvh;overflow:auto;overscroll-behavior:contain;margin:0;padding:3px 0 4px;list-style:none}
+.cv-background-list>li{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.cv-background-list code{font:12px/1.45 var(--mono);white-space:pre-wrap}
+.cv-background-meta{display:inline-flex;gap:8px;color:var(--text-3);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.cv-background .spinner{animation:none}}
 .cv-approval-stack{display:grid;gap:8px;min-width:0;max-height:min(460px,50dvh);overflow:auto;overscroll-behavior:contain;flex:none}
 .cv-approval-count{font-size:12px;font-weight:500;color:var(--text-3);padding:2px 4px 0}
 .cv-tray{display:flex;flex-direction:column;min-width:0;gap:10px;padding:12px;border:1px solid var(--line);border-radius:var(--r-xl);background:var(--surface)}

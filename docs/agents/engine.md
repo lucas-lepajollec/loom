@@ -31,6 +31,15 @@ plans, Docker/remote cases, tunnels, voice, web tabs, multi-user) are not
 part of the engine. Loom already has its own machines, voice, policy and
 orchestration.
 
+## Background tasks
+
+The Loom engine serves `GET /api/codeman/v1/sessions/{id}/background` with
+the usual session API envelope and `data.tasks`. Each running task has an
+`id`, a `command` or `description`, `startedAt` in Unix milliseconds, and a `kind` of `shell`,
+`agent` or `other`. Claude Code and Codex task state comes from the same
+incremental transcript readers as the conversation. Sessions that have stopped
+and CLIs without a background task reader return an empty array.
+
 ## Design choices
 
 - **The CLI's own interface stays the source of truth.** Sessions run the
