@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,7 +50,15 @@ func fakeHermes(t *testing.T) *httptest.Server {
 		_, _ = w.Write([]byte("event: run.started\ndata: {\"run_id\":\"run_1\"}\n\nevent: approval.request\ndata: {\"run_id\":\"run_1\",\"command\":\"rm -rf /tmp/x\",\"description\":\"dangerous\",\"choices\":[\"once\",\"session\",\"deny\"]}\n\nevent: tool.started\ndata: {\"tool_name\":\"terminal\",\"preview\":\"date\"}\n\nevent: tool.completed\ndata: {\"tool_name\":\"terminal\"}\n\nevent: assistant.delta\ndata: {\"delta\":\"Il est \"}\n\nevent: assistant.delta\ndata: {\"delta\":\"8 h.\"}\n\nevent: run.completed\ndata: {}\n\n"))
 	}))
 	mux.HandleFunc("POST /v1/runs/run_1/approval", auth(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(readAll(r), `"choice":"session"`) {
+		if readAll(r) != `{"choice":"session","execution_generation":3,"request_id":"ap1"}` {
+			w.WriteHeader(400)
+		}
+	}))
+	mux.HandleFunc("GET /v1/runs/run_1", auth(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"started","execution_generation":3,"pending_controls":[{"kind":"approval","prompt_id":"ap1"},{"kind":"clarify","prompt_id":"q1","question":"Which one?","choices":["A","B"]}]}`))
+	}))
+	mux.HandleFunc("POST /v1/runs/run_1/clarify", auth(func(w http.ResponseWriter, r *http.Request) {
+		if readAll(r) != `{"answer":"B","execution_generation":3,"request_id":"q1"}` {
 			w.WriteHeader(400)
 		}
 	}))
@@ -116,8 +125,14 @@ func TestHermesBotAdapter(t *testing.T) {
 	}
 
 	rc := a.(botRunControl)
-	if err := rc.Approve(ctx, "run_1", "session"); err != nil {
+	if err := rc.Approve(ctx, "run_1", "", "session"); err != nil {
 		t.Fatalf("approve: %v", err)
+	}
+	if err := rc.Answer(ctx, "run_1", "q1", "B"); err != nil {
+		t.Fatalf("answer: %v", err)
+	}
+	if err := rc.Answer(ctx, "run_1", "gone", "B"); err == nil {
+		t.Fatal("a question no longer asked must be refused")
 	}
 	if err := rc.Stop(ctx, "run_1"); err != nil {
 		t.Fatalf("stop: %v", err)
@@ -286,5 +301,46 @@ func TestHermesStreamStopped(t *testing.T) {
 	})
 	if strings.Join(got, ",") != "delta,stopped" {
 		t.Fatalf("events = %v", got)
+	}
+}
+
+// Hermes's session stream does not carry the bot's questions: Loom reads
+// them from the run while the turn lasts.
+func TestHermesQuestionsWhileStreaming(t *testing.T) {
+	old := hermesQuestionPoll
+	hermesQuestionPoll = 10 * time.Millisecond
+	defer func() { hermesQuestionPoll = old }()
+	var mu sync.Mutex
+	asked := true
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/sessions/s1/chat/stream", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("event: run.started\ndata: {\"run_id\":\"r9\"}\n\n"))
+		w.(http.Flusher).Flush()
+		time.Sleep(150 * time.Millisecond)
+		mu.Lock()
+		asked = false
+		mu.Unlock()
+		time.Sleep(150 * time.Millisecond)
+		_, _ = w.Write([]byte("event: run.completed\ndata: {}\n\n"))
+	})
+	mux.HandleFunc("GET /v1/runs/r9", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if asked {
+			_, _ = w.Write([]byte(`{"status":"started","execution_generation":1,"pending_controls":[{"kind":"clarify","prompt_id":"q1","question":"Lequel ?","choices":["A","B"]}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"started","execution_generation":1,"pending_controls":[]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	h := &hermesBot{bot: Bot{URL: srv.URL}, client: srv.Client()}
+	var got []string
+	err := h.Send(context.Background(), "s1", "x", botSendOptions{}, func(ev botStreamEvent) error {
+		got = append(got, ev.Type+":"+ev.Prompt+ev.Text+strings.Join(ev.Choices, ","))
+		return nil
+	})
+	if want := "run:|clarify:q1Lequel ?A,B|clarify_done:q1|done:"; err != nil || strings.Join(got, "|") != want {
+		t.Fatalf("stream = %q, %v", strings.Join(got, "|"), err)
 	}
 }

@@ -42,6 +42,11 @@ it in its own apps; Loom then connects to it like any other profile.
 
 ## What Loom shows
 
+- The **Bots page** lists your bots with how each one uses Loom (its own
+  key, tools only or a local copy), and a menu to open its conversation, its
+  sheet, its sync settings, edit it or remove it. Below, each supported
+  engine shows the machines it is installed on and how many profiles run
+  there.
 - **Bots mode** in the sidebar lists the bots like a messaging app, and the
   conversations of the open bot, whatever started them (Loom, a chat channel,
   a scheduled task).
@@ -49,6 +54,10 @@ it in its own apps; Loom then connects to it like any other profile.
   and the tools it uses. When Hermes asks for approval before a command (its
   manual approval mode), the request appears in the conversation with the
   same choices as in Hermes: once, for this conversation, always, or deny.
+  When the bot asks you a question during its turn (Hermes's clarify tool),
+  it appears too: pick one of its answers, write your own, or skip it.
+  Hermes's session stream does not carry these questions, so Loom reads the
+  running turn from `/v1/runs` while it lasts.
   **Stop** asks Hermes to interrupt the turn; closing the stream alone would
   leave it running.
 - The composer picks the **model** of the next message among the providers

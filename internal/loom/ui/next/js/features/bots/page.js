@@ -6,15 +6,15 @@ import { html, useState, useEffect, useRef, useLayoutEffect, useStore, cls } fro
 import { t } from '../../core/i18n.js';
 import { md } from '../chat/md.js';
 import { Icon } from '../../ui/icons.js';
-import { Empty } from '../../ui/controls.js';
+import { Empty, OverflowMenu } from '../../ui/controls.js';
 import { go, app } from '../../core/state.js';
 import { usePhone } from '../../core/viewport.js';
 import { BackButton } from '../../app/phone-nav.js';
 import { Minimap } from '../conversation/minimap.js';
 import { JumpBottom, Step, WorkFold } from '../conversation/kit.js';
 import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
-import { bots, watchBots, watchSessions, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel, runAction, loadModels } from './store.js';
-import { toast } from '../../ui/dialog.js';
+import { bots, watchBots, watchSessions, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel, runAction, loadModels, deleteBot, refreshBots, refreshFound } from './store.js';
+import { toast, confirm } from '../../ui/dialog.js';
 import { sessionTitle, sourceLabel, FoundRow, BotFace, since } from './side.js';
 import { BotSheet } from './sheet.js';
 import { BotDialog } from './edit.js';
@@ -44,12 +44,32 @@ function Approval({ a, onAnswer }) {
   </div>`;
 }
 
-function Message({ m, live, onAnswer }) {
+// Le bot pose une question pendant son tour (son outil clarify) : on répond
+// d'un choix, en quelques mots, ou on passe, et le tour reprend.
+function Question({ q, onReply }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const reply = async a => { setBusy(true); await onReply(q, a); setBusy(false); };
+  if (q.answered !== undefined) return html`<p class="note">${q.answered ? t('bots.answered', { answer: q.answered }) : q.gone ? t('bots.question_gone') : t('bots.question_skipped')}</p>`;
+  return html`<div class="card bot-approval" role="group" aria-label=${t('bots.question')}>
+    <b>${t('bots.question')}</b>
+    <p>${q.text}</p>
+    ${q.choices?.length > 0 && html`<div class="bot-row-actions">${q.choices.map(c => html`<button key=${c} class="btn sm" disabled=${busy} onClick=${() => reply(c)}>${c}</button>`)}</div>`}
+    <form class="bot-answer" onSubmit=${e => { e.preventDefault(); if (text.trim()) reply(text.trim()); }}>
+      <input class="input" value=${text} placeholder=${t('bots.answer_ph')} aria-label=${t('bots.answer_ph')} disabled=${busy} onInput=${e => setText(e.target.value)} />
+      <button class="btn sm primary" type="submit" disabled=${busy || !text.trim()}>${t('bots.answer')}</button>
+      <button class="btn sm" type="button" disabled=${busy} onClick=${() => reply('')}>${t('bots.skip')}</button>
+    </form>
+  </div>`;
+}
+
+function Message({ m, live, onAnswer, onReply }) {
   if (m.role === 'user') return html`<div class="msg-user"><div class="bubble">${m.text}</div></div>`;
   return html`<div class="msg-ai">
     ${m.notes?.map((n, i) => html`<p key=${i} class="bot-note muted">${n}</p>`)}
     <${Tools} tools=${m.tools} live=${live} />
     ${m.approval && html`<${Approval} a=${m.approval} onAnswer=${onAnswer} />`}
+    ${m.asks?.map(q => html`<${Question} key=${q.prompt} q=${q} onReply=${onReply} />`)}
     ${m.text ? html`<div class="md" dangerouslySetInnerHTML=${{ __html: md(m.text) }}></div>`
       : live && !m.tools?.length && html`<${Step} live since=${m.since}>${t('bots.thinking')}</${Step}>`}
     ${m.error && html`<p class="note warn" role="alert">${m.error}</p>`}
@@ -147,7 +167,9 @@ function BotChat({ bot, sid, phone }) {
         if (ev.type === 'session' && ev.session) go('bots', bot.id, ev.session);
         else if (ev.type === 'run') run.current = ev.run;
         else if (ev.type === 'commentary') patch(m => { m.notes = [...(m.notes || []), ev.text]; });
-        else if (ev.type === 'approval') patch(m => { m.approval = { run: ev.run || run.current, command: ev.command, text: ev.text, choices: ev.choices }; });
+        else if (ev.type === 'approval') patch(m => { m.approval = { run: ev.run || run.current, prompt: ev.prompt, command: ev.command, text: ev.text, choices: ev.choices }; });
+        else if (ev.type === 'clarify') patch(m => { m.asks = [...(m.asks || []).filter(q => q.prompt !== ev.prompt), { run: ev.run || run.current, prompt: ev.prompt, text: ev.text, choices: ev.choices }]; });
+        else if (ev.type === 'clarify_done') patch(m => { m.asks = (m.asks || []).map(q => q.prompt === ev.prompt && q.answered === undefined ? { ...q, answered: '', gone: true } : q); });
         else if (ev.type === 'approval_done') patch(m => { if (m.approval && !m.approval.answered) m.approval = { ...m.approval, answered: 'once' }; });
         else if (ev.type === 'delta') patch(m => { m.text += ev.text; });
         else if (ev.type === 'tool') patch(m => { m.tools = [...m.tools, { name: ev.name, preview: ev.preview }]; });
@@ -181,9 +203,15 @@ function BotChat({ bot, sid, phone }) {
     const last = items?.[items.length - 1];
     const a = last?.approval;
     if (!a?.run) return;
-    const r = await runAction(bot.id, a.run, 'approval', { choice });
+    const r = await runAction(bot.id, a.run, 'approval', { prompt: a.prompt || '', choice });
     if (!r?.ok) { toast(r?.error || t('bots.save_failed'), 'err'); return; }
     setItems(x => { const next = [...x]; const m = { ...next[next.length - 1] }; m.approval = { ...m.approval, answered: choice }; next[next.length - 1] = m; return next; });
+  };
+
+  const replyTo = async (q, text) => {
+    const r = await runAction(bot.id, q.run, 'clarify', { prompt: q.prompt, answer: text });
+    if (!r?.ok) { toast(r?.error || t('bots.save_failed'), 'err'); return; }
+    setItems(x => x.map(m => m.asks?.some(a => a.prompt === q.prompt) ? { ...m, asks: m.asks.map(a => a.prompt === q.prompt ? { ...a, answered: text } : a) } : m));
   };
 
   const title = session ? sessionTitle(session) : sid ? '' : t('bots.new_conversation');
@@ -205,7 +233,7 @@ function BotChat({ bot, sid, phone }) {
             : !items.length ? html`<div class="welcome anim-rise"><div class="welcome-in bot-welcome">
                 <${BotFace} b=${bot} size=${72} />
                 <h1>${bot.name}</h1><p>${error || bot.role || t('bots.welcome')}</p></div></div>`
-            : html`<div class="thread-in">${items.map((m, i) => html`<${Message} key=${i} m=${m} live=${busy && i === items.length - 1} onAnswer=${answer} />`)}
+            : html`<div class="thread-in">${items.map((m, i) => html`<${Message} key=${i} m=${m} live=${busy && i === items.length - 1} onAnswer=${answer} onReply=${replyTo} />`)}
                 ${remoteLive && !busy && html`<div class="msg-ai"><${Step} live>${t('bots.answering_elsewhere', { name: bot.name })}</${Step}></div>`}</div>`}
         </div><${JumpBottom} scroller=${box} watch=${items?.length || 0} /></div>
       <${Composer} bot=${bot} busy=${busy} onSend=${send} onStop=${stop} />
@@ -217,32 +245,68 @@ function BotChat({ bot, sid, phone }) {
   </div>`;
 }
 
-function BotCard({ b }) {
+// Ouvrir le bot sur un onglet de sa fiche.
+function openSheet(b, tab) {
+  try { localStorage.setItem('loom.bots.tab', tab); localStorage.setItem('loom.bots.sheet', '1'); } catch (_) {}
+  go('bots', b.id);
+}
+
+const syncLabel = s => !s?.own_key ? t('bots.home_shared_key') : s.mode === 'copy' ? t('bots.sync_tools_copy') : t('bots.home_tools');
+
+// Un bot dans la liste : qui il est, où il tourne, ses canaux, et comment il
+// se sert de Loom ; le menu mène à sa fiche, sa synchro ou son retrait.
+function BotLine({ b, onEdit }) {
   const st = b.status || {};
   const kind = bots.get().kinds.find(k => k.id === b.kind);
-  return html`<a class="card bot-card" href=${'#/bots/' + encodeURIComponent(b.id)}>
-    <${BotFace} b=${b} size=${44} off=${!st.online} />
-    <span class="bot-card-t"><b>${b.name}</b>
-      <small>${b.role || kind?.label || b.kind}</small>
-      <small class="muted">${st.online ? [t('bots.online'), ...(st.channels || []).filter(c => c.state === 'connected').map(c => c.name.charAt(0).toUpperCase() + c.name.slice(1))].join(' · ') : (st.error || t('bots.offline'))}</small></span>
-    ${st.active_runs > 0 && html`<span class="loom-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}
-  </a>`;
+  const machine = bots.get().installs.find(i => i.machine === b.machine)?.machine_name || '';
+  const channels = (st.channels || []).filter(c => c.state === 'connected').map(c => c.name.charAt(0).toUpperCase() + c.name.slice(1));
+  const remove = async () => {
+    if (!await confirm(t('bots.remove_title', { name: b.name }), t('bots.remove_text'), { danger: true, ok: t('bots.remove') })) return;
+    const r = await deleteBot(b.id);
+    if (!r?.ok) { toast(r?.error || t('bots.save_failed'), 'err'); return; }
+    refreshBots(); refreshFound(true);
+  };
+  return html`<div class="set-line bot-line">
+    <a class="bot-line-id" href=${'#/bots/' + encodeURIComponent(b.id)}>
+      <${BotFace} b=${b} size=${34} off=${!st.online} />
+      <span class="set-label"><span>${b.name}</span>
+        <small>${[b.role || kind?.label || b.kind, machine, st.online ? channels.join(', ') || t('bots.online') : t('bots.offline')].filter(Boolean).join(' · ')}</small></span>
+      ${st.active_runs > 0 && html`<span class="loom-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}
+    </a>
+    <div class="set-c"><span class="muted">${syncLabel(b.sync)}</span>
+      <${OverflowMenu} label=${t('bots.actions', { name: b.name })} items=${[
+        { label: t('bots.open'), icon: 'chat', run: () => go('bots', b.id) },
+        { label: t('bots.tab_profile'), icon: 'info', run: () => openSheet(b, 'profile') },
+        { label: t('bots.tab_sync'), icon: 'refresh', run: () => openSheet(b, 'sync') },
+        { label: t('bots.edit'), icon: 'edit', run: () => onEdit(b) },
+        '-',
+        { label: t('bots.remove'), icon: 'trash', danger: true, run: remove },
+      ]} /></div>
+  </div>`;
 }
 
 function BotsHome({ phone }) {
-  const { list, loaded, kinds, adding, found } = useStore(bots, s => ({ list: s.list, loaded: s.loaded, kinds: s.kinds, adding: s.adding, found: s.found }));
+  const { list, loaded, kinds, adding, found, installs } = useStore(bots, s => ({ list: s.list, loaded: s.loaded, kinds: s.kinds, adding: s.adding, found: s.found, installs: s.installs }));
+  const [editing, setEditing] = useState(null);
+  useEffect(() => { refreshFound(); }, []);
   const setAdding = v => bots.set({ adding: v });
   return html`<div class="view page"><div class="page-in bot-home">
     <div class="page-head"><div>${!phone && html`<h1>${t('bots.title')}</h1>`}<p>${t('bots.lead')}</p></div>
       <button class="btn primary" onClick=${() => setAdding(true)}><${Icon} n="plus" />${t('bots.add')}</button></div>
     ${!loaded ? html`<div class="skeleton" style="height:72px"></div>`
-      : list.length ? html`<div class="bot-cards">${list.map(b => html`<${BotCard} key=${b.id} b=${b} />`)}</div>`
+      : list.length ? html`<section class="set-group"><h3>${t('bots.yours')}</h3><div class="card">${list.map(b => html`<${BotLine} key=${b.id} b=${b} onEdit=${setEditing} />`)}</div></section>`
       : html`<${Empty} icon="bot" title=${t('bots.empty_title')} text=${t('bots.empty_text')}><button class="btn primary" onClick=${() => setAdding(true)}><${Icon} n="plus" />${t('bots.add')}</button></${Empty}>`}
     ${found.length > 0 && html`<section class="set-group"><h3>${t('bots.found_title')}</h3><p class="note">${t('bots.found_note')}</p><div class="card bot-found-list">${found.map(f => html`<${FoundRow} key=${f.machine + f.profile} f=${f} />`)}</div></section>`}
-    ${kinds.length > 0 && html`<section class="set-group"><h3>${t('bots.kinds')}</h3><div class="card">${kinds.map(k => html`<div class="set-line" key=${k.id}>
-      <div class="set-l"><span class="set-label"><span>${k.label}</span><small>${t('bots.kind_hint', { port: k.default_port })}</small></span></div>
-      <div class="set-c">${k.docs && html`<a class="btn sm" href=${k.docs} target="_blank" rel="noopener">${t('bots.docs')}</a>`}</div></div>`)}</div></section>`}
+    ${kinds.length > 0 && html`<section class="set-group"><h3>${t('bots.kinds')}</h3><div class="card">${kinds.map(k => {
+      const here = installs.filter(i => i.kind === k.id);
+      return html`<div class="set-line" key=${k.id}>
+        <div class="set-l"><span class="set-label"><span>${k.label}</span>
+          <small>${here.length ? t('bots.installed_on', { machines: here.map(i => i.machine_name || i.machine).join(', ') }) : t('bots.kind_hint', { port: k.default_port })}</small></span></div>
+        <div class="set-c">${here.length > 0 && html`<span class="muted">${t('bots.profiles_n', { n: here.reduce((n, i) => n + (i.profiles || 0), 0) })}</span>`}
+          ${k.docs && html`<a class="btn sm" href=${k.docs} target="_blank" rel="noopener">${t('bots.docs')}</a>`}</div></div>`;
+    })}</div></section>`}
     ${adding && html`<${BotDialog} onClose=${b => { setAdding(false); if (b) go('bots', b.id); }} />`}
+    ${editing && html`<${BotDialog} bot=${editing} onClose=${() => setEditing(null)} />`}
   </div></div>`;
 }
 

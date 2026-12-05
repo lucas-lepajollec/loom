@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -117,7 +118,8 @@ type botTask struct {
 
 // botStreamEvent is what the page receives while the bot answers.
 type botStreamEvent struct {
-	// delta | commentary | tool | tool_done | run | approval | approval_done | session | stopped | done | error
+	// delta | commentary | tool | tool_done | run | approval | approval_done |
+	// clarify | clarify_done | session | stopped | done | error
 	Type    string   `json:"type"`
 	Text    string   `json:"text,omitempty"`
 	Name    string   `json:"name,omitempty"`
@@ -126,7 +128,8 @@ type botStreamEvent struct {
 	Session string   `json:"session,omitempty"`
 	Run     string   `json:"run,omitempty"`     // the turn's id, for approval and stop
 	Command string   `json:"command,omitempty"` // what an approval is about
-	Choices []string `json:"choices,omitempty"` // once | session | always | deny
+	Choices []string `json:"choices,omitempty"` // once | session | always | deny, or a question's answers
+	Prompt  string   `json:"prompt,omitempty"`  // the approval or question being asked
 }
 
 // botSendOptions are the per-message choices of the composer.
@@ -150,9 +153,11 @@ type botAdapter interface {
 	AddTask(ctx context.Context, title, body string) (botTask, error)
 }
 
-// botRunControl answers a running turn: an approval it waits for, or stop.
+// botRunControl answers a running turn: an approval it waits for, a
+// question it asks, or stop.
 type botRunControl interface {
-	Approve(ctx context.Context, run, choice string) error
+	Approve(ctx context.Context, run, prompt, choice string) error
+	Answer(ctx context.Context, run, prompt, answer string) error
 	Stop(ctx context.Context, run string) error
 }
 
@@ -233,6 +238,7 @@ type botInstall struct {
 	MachineName string `json:"machine_name,omitempty"`
 	Ready       bool   `json:"ready"`
 	Note        string `json:"note,omitempty"`
+	Profiles    int    `json:"profiles"` // the bots it runs there
 }
 
 // botKind describes one kind of bot engine Loom can connect.
@@ -491,14 +497,23 @@ func botError(w http.ResponseWriter, err error) {
 // GET /api/bots → bots with their live status, and the kinds Loom can add.
 func handleBots(w http.ResponseWriter, r *http.Request) {
 	bots := loadBots()
+	// Sync says, without reaching the bot, how it uses Loom: its tools only
+	// or a local copy too, and whether it has its own key.
+	type syncSummary struct {
+		Mode   string `json:"mode"`
+		OwnKey bool   `json:"own_key"`
+	}
 	type row struct {
 		Bot
-		Status botStatus `json:"status"`
+		Status botStatus   `json:"status"`
+		Sync   syncSummary `json:"sync"`
 	}
 	rows := make([]row, len(bots))
 	var wg sync.WaitGroup
 	for i, b := range bots {
 		rows[i].Bot = b
+		bs := loadBotSync(b.ID)
+		rows[i].Sync = syncSummary{Mode: bs.Mode, OwnKey: bs.TokenHash != ""}
 		wg.Add(1)
 		go func(i int, b Bot) {
 			defer wg.Done()
@@ -842,8 +857,8 @@ func handleBotJobAction(w http.ResponseWriter, r *http.Request, b Bot, a botAdap
 	sendJSON(w, 200, map[string]any{"ok": true})
 }
 
-// POST /api/bots/{id}/runs/{run}/approval {choice} or /stop answers a turn
-// in progress.
+// POST /api/bots/{id}/runs/{run}/approval {prompt, choice}, /clarify
+// {prompt, answer} or /stop answers a turn in progress.
 func handleBotRunAction(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) {
 	if !workspaceMethod(w, r, http.MethodPost) {
 		return
@@ -858,6 +873,7 @@ func handleBotRunAction(w http.ResponseWriter, r *http.Request, b Bot, a botAdap
 	switch r.PathValue("action") {
 	case "approval":
 		var req struct {
+			Prompt string `json:"prompt"`
 			Choice string `json:"choice"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -867,7 +883,18 @@ func handleBotRunAction(w http.ResponseWriter, r *http.Request, b Bot, a botAdap
 			sendJSON(w, 400, map[string]any{"ok": false, "error": "unknown choice"})
 			return
 		}
-		err = rc.Approve(r.Context(), run, req.Choice)
+		err = rc.Approve(r.Context(), run, req.Prompt, req.Choice)
+	case "clarify":
+		var req struct {
+			Prompt string `json:"prompt"`
+			Answer string `json:"answer"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+		if req.Prompt == "" {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "which question?"})
+			return
+		}
+		err = rc.Answer(r.Context(), run, req.Prompt, truncateRunes(req.Answer, 8000))
 	case "stop":
 		err = rc.Stop(r.Context(), run)
 	default:
@@ -995,7 +1022,7 @@ func scanBots(ctx context.Context, fresh bool) ([]botInstall, []botFound) {
 				}
 				mu.Lock()
 				defer mu.Unlock()
-				installs = append(installs, botInstall{Kind: kind.ID, Machine: m.ID, MachineName: m.Name, Ready: list[0].Ready, Note: list[0].Note})
+				installs = append(installs, botInstall{Kind: kind.ID, Machine: m.ID, MachineName: m.Name, Ready: list[0].Ready, Note: list[0].Note, Profiles: len(list)})
 				for _, f := range list {
 					f.Kind, f.Machine, f.MachineName = kind.ID, m.ID, m.Name
 					found = append(found, f)

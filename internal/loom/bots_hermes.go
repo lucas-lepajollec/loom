@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -327,7 +328,20 @@ func (h *hermesBot) Send(ctx context.Context, session, text string, opts botSend
 	if res.StatusCode >= 300 {
 		return fmt.Errorf("the bot answered %d", res.StatusCode)
 	}
-	return hermesRelayStream(res.Body, session, emit)
+	// The relay and the question watcher share the stream: one writer at a
+	// time, and the watcher stops before Send returns.
+	var mu sync.Mutex
+	safe := func(ev botStreamEvent) error { mu.Lock(); defer mu.Unlock(); return emit(ev) }
+	wctx, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer func() { stop(); wg.Wait() }()
+	return hermesRelayStream(res.Body, session, func(ev botStreamEvent) error {
+		if ev.Type == "run" && ev.Run != "" {
+			wg.Add(1)
+			go func(run string) { defer wg.Done(); h.watchQuestions(wctx, run, safe) }(ev.Run)
+		}
+		return safe(ev)
+	})
 }
 
 // hermesRelayStream turns Hermes's session stream into botStreamEvents.
@@ -357,6 +371,7 @@ func hermesRelayStream(body io.Reader, session string, emit func(botStreamEvent)
 			Command     string         `json:"command"`
 			Description string         `json:"description"`
 			Choices     []string       `json:"choices"`
+			RequestID   string         `json:"request_id"`
 		}
 		_ = json.Unmarshal([]byte(strings.TrimSpace(line[5:])), &d)
 		var ev botStreamEvent
@@ -376,7 +391,7 @@ func hermesRelayStream(body io.Reader, session string, emit func(botStreamEvent)
 		case "approval.request":
 			// The bot waits for a yes or no on a command (or an MCP consent):
 			// Loom shows it and answers through /v1/runs.
-			ev = botStreamEvent{Type: "approval", Run: d.RunID, Command: truncateRunes(d.Command, 2000), Text: truncateRunes(d.Description, 1000), Choices: d.Choices}
+			ev = botStreamEvent{Type: "approval", Run: d.RunID, Command: truncateRunes(d.Command, 2000), Text: truncateRunes(d.Description, 1000), Choices: d.Choices, Prompt: d.RequestID}
 		case "approval.settled", "approval.resolved":
 			ev = botStreamEvent{Type: "approval_done", Run: d.RunID}
 		case "tool.started":
@@ -469,10 +484,119 @@ func (h *hermesBot) DeleteJob(ctx context.Context, id string) error {
 	return h.do(ctx, "DELETE", "/api/jobs/"+url.PathEscape(id), nil, nil)
 }
 
-// A turn streamed from a session is also a run: Hermes takes its approval
-// and its stop through /v1/runs.
-func (h *hermesBot) Approve(ctx context.Context, run, choice string) error {
-	return h.do(ctx, "POST", "/v1/runs/"+url.PathEscape(run)+"/approval", map[string]any{"choice": choice}, nil)
+// A turn streamed from a session is also a run: Hermes takes its approval,
+// its questions and its stop through /v1/runs. Hermes fences an answer to the
+// prompt and the execution it belongs to, both read from the run.
+type hermesPrompt struct {
+	Kind     string   `json:"kind"` // approval | clarify
+	ID       string   `json:"prompt_id"`
+	Question string   `json:"question"`
+	Command  string   `json:"command"`
+	Desc     string   `json:"description"`
+	Choices  []string `json:"choices"`
+}
+
+type hermesRun struct {
+	Status     string         `json:"status"`
+	Generation *int           `json:"execution_generation"`
+	Pending    []hermesPrompt `json:"pending_controls"`
+}
+
+func (h *hermesBot) readRun(ctx context.Context, run string) (hermesRun, error) {
+	var r hermesRun
+	err := h.do(ctx, "GET", "/v1/runs/"+url.PathEscape(run), nil, &r)
+	return r, err
+}
+
+// respond answers the pending prompt of this kind (the given one, or the only
+// one waiting).
+func (h *hermesBot) respond(ctx context.Context, run, kind, prompt, field, value string) error {
+	r, err := h.readRun(ctx, run)
+	if err != nil && kind == "approval" {
+		// A Hermes without the run authority takes the choice alone.
+		return h.do(ctx, "POST", "/v1/runs/"+url.PathEscape(run)+"/approval", map[string]any{"choice": value}, nil)
+	}
+	if err != nil {
+		return err
+	}
+	if r.Generation == nil {
+		if kind == "approval" {
+			return h.do(ctx, "POST", "/v1/runs/"+url.PathEscape(run)+"/approval", map[string]any{"choice": value}, nil)
+		}
+		return errBotUnsupported
+	}
+	id := ""
+	for _, p := range r.Pending {
+		if p.Kind == kind && (prompt == "" || p.ID == prompt) {
+			id = p.ID
+		}
+	}
+	if id == "" {
+		return errors.New("the bot no longer waits for this answer")
+	}
+	return h.do(ctx, "POST", "/v1/runs/"+url.PathEscape(run)+"/"+kind,
+		map[string]any{"request_id": id, "execution_generation": *r.Generation, field: value}, nil)
+}
+
+func (h *hermesBot) Approve(ctx context.Context, run, prompt, choice string) error {
+	return h.respond(ctx, run, "approval", prompt, "choice", choice)
+}
+
+// Answer replies to a question the bot asked during the turn (its clarify
+// tool). An empty answer skips it.
+func (h *hermesBot) Answer(ctx context.Context, run, prompt, answer string) error {
+	return h.respond(ctx, run, "clarify", prompt, "answer", answer)
+}
+
+var hermesQuestionPoll = 1500 * time.Millisecond
+
+// watchQuestions reports the questions a running turn asks. Hermes's session
+// stream carries its approvals but not its questions, which only the run
+// shows: Loom reads it while the turn lasts.
+func (h *hermesBot) watchQuestions(ctx context.Context, run string, emit func(botStreamEvent) error) {
+	asked := map[string]bool{}
+	tick := time.NewTicker(hermesQuestionPoll)
+	defer tick.Stop()
+	fails := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		r, err := h.readRun(ctx, run)
+		if err != nil {
+			if fails++; fails > 5 || errors.Is(err, errBotUnsupported) {
+				return
+			}
+			continue
+		}
+		fails = 0
+		now := map[string]bool{}
+		for _, p := range r.Pending {
+			if p.Kind != "clarify" {
+				continue
+			}
+			now[p.ID] = true
+			if !asked[p.ID] {
+				asked[p.ID] = true
+				if emit(botStreamEvent{Type: "clarify", Run: run, Prompt: p.ID, Text: truncateRunes(p.Question, 4000), Choices: p.Choices}) != nil {
+					return
+				}
+			}
+		}
+		for id, open := range asked {
+			if open && !now[id] {
+				asked[id] = false
+				if emit(botStreamEvent{Type: "clarify_done", Run: run, Prompt: id}) != nil {
+					return
+				}
+			}
+		}
+		if r.Status != "" && r.Status != "started" && r.Status != "running" && r.Status != "queued" && r.Status != "waiting_for_approval" {
+			return
+		}
+	}
 }
 
 func (h *hermesBot) Stop(ctx context.Context, run string) error {
