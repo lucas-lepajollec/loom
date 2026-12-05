@@ -15,6 +15,7 @@ export function Minimap({ scroller }) {
   const [marks, setMarks] = useState([]);
   const [seen, setSeen] = useState([0, -1]);
   const [hover, setHover] = useState(-1);
+  const [room, setRoom] = useState(true);
   const list = useRef([]);
   const offsets = useRef([]);
   useEffect(() => {
@@ -25,6 +26,13 @@ export function Minimap({ scroller }) {
         const top = el.offsetTop;
         return { top, bottom: top + el.offsetHeight };
       });
+    };
+    // La règle vit dans la marge à gauche du fil : sans assez de place, elle
+    // passerait sur le texte, donc elle disparaît.
+    const fits = () => {
+      const inner = box.querySelector('.thread-in');
+      const gap = inner ? inner.getBoundingClientRect().left - box.getBoundingClientRect().left : 0;
+      setRoom(r => (gap >= 56) === r ? r : !r);
     };
     const visible = () => {
       scrollFrame = 0;
@@ -51,6 +59,7 @@ export function Minimap({ scroller }) {
       list.current = els;
       if (!same) setMarks(els.map(el => ({ user: el.classList.contains('msg-user'), text: preview(el) })));
       measureOffsets();
+      fits();
       visible();
     };
     const later = () => { if (!collectFrame) collectFrame = requestAnimationFrame(collect); };
@@ -67,7 +76,7 @@ export function Minimap({ scroller }) {
       if (scrollFrame) cancelAnimationFrame(scrollFrame);
     };
   }, [scroller.current]);
-  if (marks.length < 3) return null;
+  if (marks.length < 3 || !room) return null;
   // Un long fil garde une fenêtre de traits autour de ce qui est visible.
   const span = 36;
   const from = marks.length <= span ? 0 : Math.max(0, Math.min(marks.length - span, (seen[0] < 0 ? marks.length : seen[0]) - Math.floor(span / 2)));
