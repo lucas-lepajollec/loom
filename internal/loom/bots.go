@@ -30,7 +30,10 @@ type Bot struct {
 	Profile string    `json:"profile,omitempty"` // engine profile that takes the bot's tasks
 	Role    string    `json:"role,omitempty"`
 	Avatar  BotAvatar `json:"avatar"`
-	Created int64     `json:"created"`
+	// Picture names the bot's own image in its engine (a Hermes profile's
+	// assets/avatar.png) with a version, when it has one.
+	Picture string `json:"picture,omitempty"`
+	Created int64  `json:"created"`
 }
 
 // BotAvatar describes the generated mark: a seed picks the pattern, the
@@ -114,12 +117,22 @@ type botTask struct {
 
 // botStreamEvent is what the page receives while the bot answers.
 type botStreamEvent struct {
-	Type    string `json:"type"` // delta | tool | tool_done | done | error
-	Text    string `json:"text,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Preview string `json:"preview,omitempty"`
-	Failed  bool   `json:"failed,omitempty"`
-	Session string `json:"session,omitempty"`
+	// delta | commentary | tool | tool_done | run | approval | approval_done | session | stopped | done | error
+	Type    string   `json:"type"`
+	Text    string   `json:"text,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Preview string   `json:"preview,omitempty"`
+	Failed  bool     `json:"failed,omitempty"`
+	Session string   `json:"session,omitempty"`
+	Run     string   `json:"run,omitempty"`     // the turn's id, for approval and stop
+	Command string   `json:"command,omitempty"` // what an approval is about
+	Choices []string `json:"choices,omitempty"` // once | session | always | deny
+}
+
+// botSendOptions are the per-message choices of the composer.
+type botSendOptions struct {
+	Model    string `json:"model,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
 var errBotUnsupported = errors.New("not supported by this bot")
@@ -129,12 +142,59 @@ type botAdapter interface {
 	Sessions(ctx context.Context, limit int) ([]botSession, error)
 	CreateSession(ctx context.Context, title string) (string, error)
 	Messages(ctx context.Context, session string) ([]botMessage, error)
-	Send(ctx context.Context, session, text string, emit func(botStreamEvent) error) error
+	Send(ctx context.Context, session, text string, opts botSendOptions, emit func(botStreamEvent) error) error
 	Jobs(ctx context.Context) ([]botJob, error)
 	RunJob(ctx context.Context, id string) error
 	Skills(ctx context.Context) ([]botSkill, error)
 	Tasks(ctx context.Context) ([]botTask, error)
 	AddTask(ctx context.Context, title, body string) (botTask, error)
+}
+
+// botRunControl answers a running turn: an approval it waits for, or stop.
+type botRunControl interface {
+	Approve(ctx context.Context, run, choice string) error
+	Stop(ctx context.Context, run string) error
+}
+
+// botModelPicker lists the models the bot can answer with.
+type botModelPicker interface {
+	Models(ctx context.Context) (botModels, error)
+}
+
+type botModels struct {
+	Current   botModelRef     `json:"current"`
+	Providers []botModelGroup `json:"providers"`
+}
+
+type botModelRef struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+type botModelGroup struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Models []string `json:"models"`
+}
+
+// botJobAdmin manages the bot's scheduled tasks.
+type botJobAdmin interface {
+	CreateJob(ctx context.Context, j botJobInput) (botJob, error)
+	SetJobPaused(ctx context.Context, id string, paused bool) error
+	DeleteJob(ctx context.Context, id string) error
+}
+
+type botJobInput struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`
+	Prompt   string `json:"prompt"`
+}
+
+// botIdentity is an engine that keeps the bot's name, description and
+// picture itself: Loom shows them and writes changes back there.
+type botIdentity interface {
+	SetIdentity(ctx context.Context, name, description string) error
+	Picture(ctx context.Context) ([]byte, string, error)
 }
 
 // botDiscoverer is an engine that hosts several bots in one install (Hermes
@@ -157,7 +217,9 @@ type botFound struct {
 	Machine     string `json:"machine"`
 	MachineName string `json:"machine_name,omitempty"`
 	Profile     string `json:"profile"`
+	Name        string `json:"name,omitempty"` // the engine's display name
 	Role        string `json:"role,omitempty"`
+	Picture     string `json:"picture,omitempty"`
 	URL         string `json:"url"`
 	Ready       bool   `json:"ready"`          // its API answers from Loom's side
 	Note        string `json:"note,omitempty"` // why not: api_off | api_local
@@ -282,7 +344,7 @@ func saveBot(ctx context.Context, req botSaveRequest) (Bot, error) {
 		if req.ID != "" {
 			return Bot{}, errors.New("unknown bot")
 		}
-		b = Bot{Kind: req.Kind, Created: time.Now().Unix()}
+		b = Bot{Kind: req.Kind, Picture: req.Picture, Created: time.Now().Unix()}
 		b.Avatar.Seed = int(time.Now().UnixNano() % 100000)
 	}
 	if _, ok := findBotKind(b.Kind); !ok {
@@ -301,12 +363,27 @@ func saveBot(ctx context.Context, req botSaveRequest) (Bot, error) {
 		}
 		b.URL = u
 	}
-	b.Machine = strings.TrimSpace(req.Machine)
+	if m := strings.TrimSpace(req.Machine); m != "" || idx < 0 {
+		b.Machine = m
+	}
 	if b.Machine == "" {
 		b.Machine = botMachineFor(b.URL)
 	}
-	b.Profile = strings.TrimSpace(req.Profile)
+	if p := strings.TrimSpace(req.Profile); p != "" || idx < 0 {
+		b.Profile = p
+	}
 	b.Role = truncateRunes(strings.TrimSpace(req.Role), 200)
+	// A bot whose engine keeps its identity (a Hermes profile) is renamed
+	// there: Loom never keeps a name of its own for it.
+	if idx >= 0 && (b.Name != bots[idx].Name || b.Role != bots[idx].Role) && b.Machine != "" {
+		key, _ := readProviderSecret(botSecretID(b.ID))
+		kind, _ := findBotKind(b.Kind)
+		if id, ok := kind.open(b, key).(botIdentity); ok {
+			if err := id.SetIdentity(ctx, b.Name, b.Role); err != nil {
+				return Bot{}, err
+			}
+		}
+	}
 	if req.Avatar.Seed != 0 || req.Avatar.Glyph != "" {
 		b.Avatar = BotAvatar{Seed: req.Avatar.Seed, Glyph: truncateRunes(strings.TrimSpace(req.Avatar.Glyph), 2)}
 	}
@@ -372,6 +449,11 @@ func registerBotRoutes(api func(string, http.HandlerFunc)) {
 	api("/api/bots/{id}/sessions/{sid}/send", withBot(handleBotSend))
 	api("/api/bots/{id}/tasks", withBot(handleBotTasks))
 	api("/api/bots/{id}/jobs/{jid}/run", withBot(handleBotJobRun))
+	api("/api/bots/{id}/jobs", withBot(handleBotJobCreate))
+	api("/api/bots/{id}/jobs/{jid}/{action}", withBot(handleBotJobAction))
+	api("/api/bots/{id}/runs/{run}/{action}", withBot(handleBotRunAction))
+	api("/api/bots/{id}/models", withBot(handleBotModels))
+	api("/api/bots/{id}/picture", withBot(handleBotPicture))
 }
 
 type botHandler func(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter)
@@ -619,6 +701,7 @@ func handleBotSend(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) 
 	}
 	var req struct {
 		Text string `json:"text"`
+		botSendOptions
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	text := strings.TrimSpace(req.Text)
@@ -635,7 +718,7 @@ func handleBotSend(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) 
 		data, _ := json.Marshal(ev)
 		return web.WriteSSE(w, flusher, mu, data)
 	}
-	if err := a.Send(r.Context(), r.PathValue("sid"), text, emit); err != nil && r.Context().Err() == nil {
+	if err := a.Send(r.Context(), r.PathValue("sid"), text, req.botSendOptions, emit); err != nil && r.Context().Err() == nil {
 		_ = emit(botStreamEvent{Type: "error", Text: err.Error()})
 	}
 }
@@ -678,6 +761,155 @@ func handleBotJobRun(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter
 		return
 	}
 	sendJSON(w, 200, map[string]any{"ok": true})
+}
+
+// POST {name, schedule, prompt} adds a scheduled task.
+func handleBotJobCreate(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) {
+	if !workspaceMethod(w, r, http.MethodPost) {
+		return
+	}
+	ja, ok := a.(botJobAdmin)
+	if !ok {
+		botError(w, errBotUnsupported)
+		return
+	}
+	var req botJobInput
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	req.Name = truncateRunes(strings.TrimSpace(req.Name), 120)
+	req.Schedule = truncateRunes(strings.TrimSpace(req.Schedule), 120)
+	req.Prompt = truncateRunes(strings.TrimSpace(req.Prompt), 8000)
+	if req.Name == "" || req.Schedule == "" || req.Prompt == "" {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "a scheduled task needs a name, a schedule and what to do"})
+		return
+	}
+	j, err := ja.CreateJob(r.Context(), req)
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "job": j})
+}
+
+// POST /api/bots/{id}/jobs/{jid}/{pause|resume|delete}
+func handleBotJobAction(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) {
+	if !workspaceMethod(w, r, http.MethodPost) {
+		return
+	}
+	ja, ok := a.(botJobAdmin)
+	if !ok {
+		botError(w, errBotUnsupported)
+		return
+	}
+	id := r.PathValue("jid")
+	var err error
+	switch r.PathValue("action") {
+	case "pause", "resume":
+		err = ja.SetJobPaused(r.Context(), id, r.PathValue("action") == "pause")
+	case "delete":
+		err = ja.DeleteJob(r.Context(), id)
+	default:
+		sendJSON(w, 404, map[string]any{"ok": false, "error": "unknown action"})
+		return
+	}
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true})
+}
+
+// POST /api/bots/{id}/runs/{run}/approval {choice} or /stop answers a turn
+// in progress.
+func handleBotRunAction(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) {
+	if !workspaceMethod(w, r, http.MethodPost) {
+		return
+	}
+	rc, ok := a.(botRunControl)
+	if !ok {
+		botError(w, errBotUnsupported)
+		return
+	}
+	run := r.PathValue("run")
+	var err error
+	switch r.PathValue("action") {
+	case "approval":
+		var req struct {
+			Choice string `json:"choice"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		switch req.Choice {
+		case "once", "session", "always", "deny":
+		default:
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "unknown choice"})
+			return
+		}
+		err = rc.Approve(r.Context(), run, req.Choice)
+	case "stop":
+		err = rc.Stop(r.Context(), run)
+	default:
+		sendJSON(w, 404, map[string]any{"ok": false, "error": "unknown action"})
+		return
+	}
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true})
+}
+
+func handleBotModels(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) {
+	mp, ok := a.(botModelPicker)
+	if !ok {
+		botError(w, errBotUnsupported)
+		return
+	}
+	m, err := mp.Models(r.Context())
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "models": m})
+}
+
+// The bot's own picture, read from its engine and kept a while in memory.
+var botPictures = struct {
+	sync.Mutex
+	m map[string]botPictureEntry
+}{m: map[string]botPictureEntry{}}
+
+type botPictureEntry struct {
+	version, mime string
+	data          []byte
+}
+
+func handleBotPicture(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter) {
+	if b.Picture == "" {
+		http.NotFound(w, r)
+		return
+	}
+	botPictures.Lock()
+	e, ok := botPictures.m[b.ID]
+	botPictures.Unlock()
+	if !ok || e.version != b.Picture {
+		id, isID := a.(botIdentity)
+		if !isID {
+			http.NotFound(w, r)
+			return
+		}
+		data, mime, err := id.Picture(r.Context())
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		e = botPictureEntry{version: b.Picture, mime: mime, data: data}
+		botPictures.Lock()
+		botPictures.m[b.ID] = e
+		botPictures.Unlock()
+	}
+	w.Header().Set("Content-Type", e.mime)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(e.data)
 }
 
 func botProfile(b Bot) string {
@@ -750,7 +982,39 @@ func scanBots(ctx context.Context, fresh bool) ([]botInstall, []botFound) {
 	wg.Wait()
 	sort.Slice(found, func(i, j int) bool { return found[i].Machine+found[i].Profile < found[j].Machine+found[j].Profile })
 	botScan.at, botScan.installs, botScan.found = time.Now(), installs, found
+	syncBotIdentities(found)
 	return installs, found
+}
+
+// syncBotIdentities keeps connected bots named as their engine names them.
+func syncBotIdentities(found []botFound) {
+	botsMu.Lock()
+	defer botsMu.Unlock()
+	bots := loadBots()
+	changed := false
+	for i, b := range bots {
+		m := b.Machine
+		if m == "" {
+			m = botMachineFor(b.URL)
+		}
+		for _, f := range found {
+			if f.Kind != b.Kind || f.Machine != m || f.Profile != botProfile(b) {
+				continue
+			}
+			if f.Name != "" && f.Name != b.Name {
+				bots[i].Name, changed = f.Name, true
+			}
+			if f.Role != "" && f.Role != b.Role {
+				bots[i].Role, changed = f.Role, true
+			}
+			if f.Picture != b.Picture {
+				bots[i].Picture, changed = f.Picture, true
+			}
+		}
+	}
+	if changed {
+		_ = putJSON(bkState, botsKey, bots)
+	}
 }
 
 // notConnected keeps the found bots Loom does not show yet.
@@ -839,11 +1103,14 @@ func handleBotConnect(w http.ResponseWriter, r *http.Request) {
 		botError(w, err)
 		return
 	}
-	name := strings.ToUpper(f.Profile[:1]) + f.Profile[1:]
-	if f.Profile == "default" {
-		name = botKindLabel(req.Kind)
+	name := f.Name
+	if name == "" {
+		name = strings.ToUpper(f.Profile[:1]) + f.Profile[1:]
+		if f.Profile == "default" {
+			name = botKindLabel(req.Kind)
+		}
 	}
-	b, err := saveBot(ctx, botSaveRequest{Bot: Bot{Kind: req.Kind, Name: name, URL: f.URL, Machine: m.ID, Profile: f.Profile, Role: f.Role}, Key: key})
+	b, err := saveBot(ctx, botSaveRequest{Bot: Bot{Kind: req.Kind, Name: name, URL: f.URL, Machine: m.ID, Profile: f.Profile, Role: f.Role, Picture: f.Picture}, Key: key})
 	if err != nil {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return

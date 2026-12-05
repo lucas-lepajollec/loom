@@ -7,15 +7,15 @@ import { t } from '../../core/i18n.js';
 import { md } from '../chat/md.js';
 import { Icon } from '../../ui/icons.js';
 import { Empty } from '../../ui/controls.js';
-import { BotAvatar } from '../../ui/bot-avatar.js';
 import { go } from '../../core/state.js';
 import { usePhone } from '../../core/viewport.js';
 import { BackButton } from '../../app/phone-nav.js';
 import { Minimap } from '../conversation/minimap.js';
 import { JumpBottom, Step, WorkFold } from '../conversation/kit.js';
 import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
-import { bots, watchBots, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel } from './store.js';
-import { sessionTitle, sourceLabel, FoundRow } from './side.js';
+import { bots, watchBots, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel, runAction, loadModels } from './store.js';
+import { toast } from '../../ui/dialog.js';
+import { sessionTitle, sourceLabel, FoundRow, BotFace } from './side.js';
 import { BotSheet } from './sheet.js';
 import { BotDialog } from './edit.js';
 
@@ -27,25 +27,65 @@ function Tools({ tools, live }) {
   return html`<${WorkFold} label=${t('bots.used_tools', { n: tools.length })}>${steps}</${WorkFold}>`;
 }
 
-function Message({ m, live }) {
+const CHOICE = { once: 'bots.allow_once', session: 'bots.allow_session', always: 'bots.allow_always', deny: 'bots.deny' };
+
+// Le bot attend un accord avant une commande : on répond ici, comme dans
+// l'app Hermes, et le tour reprend.
+function Approval({ a, onAnswer }) {
+  const [busy, setBusy] = useState('');
+  const answer = async c => { setBusy(c); await onAnswer(c); setBusy(''); };
+  if (a.answered) return html`<p class="note">${a.answered === 'deny' ? t('bots.denied') : t('bots.allowed')}</p>`;
+  const choices = (a.choices?.length ? a.choices : ['once', 'deny']).filter(c => CHOICE[c]);
+  return html`<div class="card bot-approval" role="group" aria-label=${t('bots.approval')}>
+    <b>${t('bots.approval')}</b>
+    ${a.text && html`<p>${a.text}</p>`}
+    ${a.command && html`<pre class="mono">${a.command}</pre>`}
+    <div class="bot-row-actions">${choices.map(c => html`<button key=${c} class=${cls('btn sm', c === 'once' && 'primary')} disabled=${!!busy} onClick=${() => answer(c)}>${t(CHOICE[c])}</button>`)}</div>
+  </div>`;
+}
+
+function Message({ m, live, onAnswer }) {
   if (m.role === 'user') return html`<div class="msg-user"><div class="bubble">${m.text}</div></div>`;
   return html`<div class="msg-ai">
+    ${m.notes?.map((n, i) => html`<p key=${i} class="bot-note muted">${n}</p>`)}
     <${Tools} tools=${m.tools} live=${live} />
+    ${m.approval && html`<${Approval} a=${m.approval} onAnswer=${onAnswer} />`}
     ${m.text ? html`<div class="md" dangerouslySetInnerHTML=${{ __html: md(m.text) }}></div>`
       : live && !m.tools?.length && html`<${Step} live since=${m.since}>${t('bots.thinking')}</${Step}>`}
     ${m.error && html`<p class="note warn" role="alert">${m.error}</p>`}
+    ${m.stopped && html`<p class="note">${t('bots.stopped')}</p>`}
   </div>`;
+}
+
+// Le modèle du prochain message : celui de Hermes par défaut, ou un autre
+// de ses fournisseurs connectés. Le choix est gardé pour ce bot.
+function ModelPick({ bot, value, onChange }) {
+  const [models, setModels] = useState(null);
+  useEffect(() => { let alive = true; loadModels(bot.id).then(m => alive && setModels(m)); return () => { alive = false; }; }, [bot.id]);
+  if (!models?.providers?.length) return html`<span class="bot-via muted">${t('bots.via', { engine: bots.get().kinds.find(k => k.id === bot.kind)?.label || bot.kind })}</span>`;
+  const cur = models.current?.model;
+  return html`<select class="bot-model" aria-label=${t('bots.model')} title=${t('bots.model')} value=${value} onChange=${e => onChange(e.target.value)}>
+    <option value="">${cur ? t('bots.model_default', { model: cur }) : t('bots.model_default_plain')}</option>
+    ${models.providers.map(p => html`<optgroup key=${p.id} label=${p.name}>${p.models.map(m => html`<option key=${m} value=${p.id + '|' + m}>${m}</option>`)}</optgroup>`)}
+  </select>`;
 }
 
 function Composer({ bot, busy, onSend, onStop }) {
   const [text, setText] = useState('');
+  const key = 'loom.bots.model.' + bot.id;
+  const [model, setModel] = useState(() => { try { return localStorage.getItem(key) || ''; } catch (_) { return ''; } });
+  const pick = v => { setModel(v); try { v ? localStorage.setItem(key, v) : localStorage.removeItem(key); } catch (_) {} };
   const ta = useRef();
   useLayoutEffect(() => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 240) + 'px'; }, [text]);
-  const submit = () => { const v = text.trim(); if (!v || busy) return; onSend(v); setText(''); };
+  const submit = () => {
+    const v = text.trim(); if (!v || busy) return;
+    const [provider, m] = model ? model.split('|') : ['', ''];
+    onSend(v, m ? { model: m, provider } : {}); setText('');
+  };
   return html`<div class="composer-wrap"><div class="composer">
     <textarea ref=${ta} rows="1" value=${text} placeholder=${t('bots.write_to', { name: bot.name })} aria-label=${t('chat.composer.message')}
       onInput=${e => setText(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } }}></textarea>
-    <div class="composer-bar"><span class="bot-via muted">${t('bots.via', { engine: bots.get().kinds.find(k => k.id === bot.kind)?.label || bot.kind })}</span><span class="grow"></span>
+    <div class="composer-bar"><${ModelPick} bot=${bot} value=${model} onChange=${pick} /><span class="grow"></span>
       ${busy ? html`<button class="send stop" aria-label=${t('chat.composer.arreter')} onClick=${onStop}><${Icon} n="stop" /></button>`
         : html`<button class="send" aria-label=${t('chat.composer.envoyer')} disabled=${!text.trim()} onClick=${submit}><${Icon} n="arrowUp" /></button>`}
     </div>
@@ -57,7 +97,7 @@ function BotChat({ bot, sid, phone }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState(() => { try { return localStorage.getItem('loom.bots.sheet') !== '0'; } catch (_) { return true; } });
-  const abort = useRef(null);
+  const abort = useRef(null), run = useRef('');
   const box = useRef(), stick = useRef(true), col = useRef();
   const session = useStore(bots, s => (s.sessions[bot.id] || []).find(x => x.id === sid));
   useThreadScroll(box, stick, [items === null]);
@@ -74,8 +114,8 @@ function BotChat({ bot, sid, phone }) {
   }, [bot.id, sid]);
   const toggleSheet = () => { const v = !sheet; setSheet(v); try { localStorage.setItem('loom.bots.sheet', v ? '1' : '0'); } catch (_) {} };
 
-  const send = async text => {
-    const ctl = new AbortController(); abort.current = ctl;
+  const send = async (text, opts) => {
+    const ctl = new AbortController(); abort.current = ctl; run.current = '';
     stick.current = true; setBusy(true);
     const reply = { role: 'assistant', text: '', tools: [], since: Date.now() };
     setItems(x => [...(x || []), { role: 'user', text }, reply]);
@@ -83,19 +123,41 @@ function BotChat({ bot, sid, phone }) {
     try {
       await sendToBot(bot.id, sid, text, ev => {
         if (ev.type === 'session' && ev.session) go('bots', bot.id, ev.session);
+        else if (ev.type === 'run') run.current = ev.run;
+        else if (ev.type === 'commentary') patch(m => { m.notes = [...(m.notes || []), ev.text]; });
+        else if (ev.type === 'approval') patch(m => { m.approval = { run: ev.run || run.current, command: ev.command, text: ev.text, choices: ev.choices }; });
+        else if (ev.type === 'approval_done') patch(m => { if (m.approval && !m.approval.answered) m.approval = { ...m.approval, answered: 'once' }; });
         else if (ev.type === 'delta') patch(m => { m.text += ev.text; });
         else if (ev.type === 'tool') patch(m => { m.tools = [...m.tools, { name: ev.name, preview: ev.preview }]; });
         else if (ev.type === 'tool_done') patch(m => { const i = m.tools.map(x => x.name).lastIndexOf(ev.name); if (i >= 0) m.tools = m.tools.map((x, j) => j === i ? { ...x, done: true, failed: ev.failed } : x); });
         else if (ev.type === 'error') patch(m => { m.error = ev.text; });
-      }, ctl.signal);
+        else if (ev.type === 'stopped') patch(m => { m.stopped = true; });
+      }, ctl.signal, opts);
     } catch (e) {
       if (e.name !== 'AbortError') patch(m => { m.error = e.message; });
     } finally {
-      abort.current = null; setBusy(false);
+      abort.current = null; run.current = ''; setBusy(false);
       refreshSessions(bot.id); refreshOverview(bot.id);
     }
   };
-  const stop = () => { abort.current?.abort(); };
+  // Arrêter, c'est demander à Hermes d'interrompre le tour (couper le flux
+  // seul le laisserait tourner) ; le flux se ferme ensuite de lui-même.
+  const stop = async () => {
+    const ctl = abort.current;
+    if (run.current) {
+      const r = await runAction(bot.id, run.current, 'stop');
+      if (r?.ok) { setTimeout(() => { if (abort.current === ctl) ctl?.abort(); }, 8000); return; }
+    }
+    ctl?.abort();
+  };
+  const answer = async choice => {
+    const last = items?.[items.length - 1];
+    const a = last?.approval;
+    if (!a?.run) return;
+    const r = await runAction(bot.id, a.run, 'approval', { choice });
+    if (!r?.ok) { toast(r?.error || t('bots.save_failed'), 'err'); return; }
+    setItems(x => { const next = [...x]; const m = { ...next[next.length - 1] }; m.approval = { ...m.approval, answered: choice }; next[next.length - 1] = m; return next; });
+  };
 
   const title = session ? sessionTitle(session) : sid ? '' : t('bots.new_conversation');
   const online = bot.status?.online;
@@ -104,7 +166,7 @@ function BotChat({ bot, sid, phone }) {
       <header class=${cls('topbar bot-top', phone && 'phone-session-head')}>
         ${phone && html`<${BackButton} />`}
         <a class="bot-top-id" href=${'#/bots/' + encodeURIComponent(bot.id)} title=${t('bots.new_conversation')}>
-          <${BotAvatar} seed=${bot.avatar?.seed} glyph=${bot.avatar?.glyph} size=${28} class=${cls(!online && 'off')} />
+          <${BotFace} b=${bot} size=${28} off=${!online} />
           <span><b>${bot.name}</b><small>${title}${session?.source ? ' · ' + sourceLabel(session.source) : ''}</small></span></a>
         <span class="grow"></span>
         <button class=${cls('icon-btn', sheet && 'on')} aria-label=${t('bots.sheet')} title=${t('bots.sheet')} onClick=${toggleSheet}><${Icon} n=${phone ? 'more' : 'panel'} /></button>
@@ -113,9 +175,9 @@ function BotChat({ bot, sid, phone }) {
         <div class="thread" ref=${box}>
           ${items === null ? html`<div class="thread-in"><div class="skeleton" style="height:44px;width:46%;margin-left:auto"></div><div class="skeleton" style="height:16px;width:80%;margin-top:26px"></div></div>`
             : !items.length ? html`<div class="welcome anim-rise"><div class="welcome-in bot-welcome">
-                <${BotAvatar} seed=${bot.avatar?.seed} glyph=${bot.avatar?.glyph} size=${72} />
+                <${BotFace} b=${bot} size=${72} />
                 <h1>${bot.name}</h1><p>${error || bot.role || t('bots.welcome')}</p></div></div>`
-            : html`<div class="thread-in">${items.map((m, i) => html`<${Message} key=${i} m=${m} live=${busy && i === items.length - 1} />`)}</div>`}
+            : html`<div class="thread-in">${items.map((m, i) => html`<${Message} key=${i} m=${m} live=${busy && i === items.length - 1} onAnswer=${answer} />`)}</div>`}
         </div><${JumpBottom} scroller=${box} watch=${items?.length || 0} /></div>
       <${Composer} bot=${bot} busy=${busy} onSend=${send} onStop=${stop} />
     </div>
@@ -130,7 +192,7 @@ function BotCard({ b }) {
   const st = b.status || {};
   const kind = bots.get().kinds.find(k => k.id === b.kind);
   return html`<a class="card bot-card" href=${'#/bots/' + encodeURIComponent(b.id)}>
-    <${BotAvatar} seed=${b.avatar?.seed} glyph=${b.avatar?.glyph} size=${44} class=${cls(!st.online && 'off')} />
+    <${BotFace} b=${b} size=${44} off=${!st.online} />
     <span class="bot-card-t"><b>${b.name}</b>
       <small>${b.role || kind?.label || b.kind}</small>
       <small class="muted">${st.online ? [t('bots.online'), ...(st.channels || []).filter(c => c.state === 'connected').map(c => c.name.charAt(0).toUpperCase() + c.name.slice(1))].join(' · ') : (st.error || t('bots.offline'))}</small></span>

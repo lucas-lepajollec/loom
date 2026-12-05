@@ -6,12 +6,11 @@ import { html, useState, useEffect, useStore, cls } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
 import { Icon } from '../../ui/icons.js';
 import { toast, confirm } from '../../ui/dialog.js';
-import { BotAvatar } from '../../ui/bot-avatar.js';
 import { go } from '../../core/state.js';
 import { duration } from '../conversation/turns.js';
 import { ago } from '../agents/rail.js';
-import { bots, refreshOverview, addTask, runJob, deleteBot, refreshBots } from './store.js';
-import { sourceLabel, sessionTitle } from './side.js';
+import { bots, refreshOverview, addTask, runJob, jobAction, createJob, deleteBot, refreshBots } from './store.js';
+import { sourceLabel, sessionTitle, BotFace } from './side.js';
 import { BotDialog } from './edit.js';
 
 const TASK_ORDER = { running: 0, ready: 1, todo: 1, triage: 1, review: 2, blocked: 3, scheduled: 3, done: 4 };
@@ -68,6 +67,49 @@ function Objectives({ bot, tasks, unlinked, onEdit }) {
   </${Section}>`;
 }
 
+// Tâches planifiées du bot (cron de Hermes) : les lancer, les mettre en
+// pause, les supprimer ou en ajouter une. Elles restent dans Hermes.
+function Jobs({ bot, jobs }) {
+  const [adding, setAdding] = useState(false);
+  const [v, setV] = useState({ name: '', schedule: '', prompt: '' });
+  const [busy, setBusy] = useState('');
+  const act = async (j, action) => {
+    if (action === 'delete' && !await confirm(t('bots.job_delete_title', { name: j.name }), t('bots.job_delete_text'), { danger: true, ok: t('bots.job_delete') })) return;
+    setBusy(j.id);
+    const r = action === 'run' ? await runJob(bot.id, j.id) : await jobAction(bot.id, j.id, action);
+    setBusy('');
+    if (!r?.ok) { toast(r?.error || t('bots.save_failed'), 'err'); return; }
+    if (action === 'run') toast(t('bots.job_started'));
+    refreshOverview(bot.id);
+  };
+  const submit = async () => {
+    setBusy('new');
+    const r = await createJob(bot.id, { name: v.name.trim(), schedule: v.schedule.trim(), prompt: v.prompt.trim() });
+    setBusy('');
+    if (!r?.ok) { toast(r?.error || t('bots.save_failed'), 'err'); return; }
+    setV({ name: '', schedule: '', prompt: '' }); setAdding(false);
+    refreshOverview(bot.id);
+  };
+  const ready = v.name.trim() && v.schedule.trim() && v.prompt.trim();
+  return html`<${Section} title=${t('bots.jobs')} action=${!adding && html`<button class="btn sm" onClick=${() => setAdding(true)}><${Icon} n="plus" />${t('bots.job_new')}</button>`}>
+    ${adding && html`<div class="bot-task-new">
+      <input class="input" value=${v.name} placeholder=${t('bots.job_name_ph')} onInput=${e => setV({ ...v, name: e.target.value })} autofocus />
+      <input class="input" value=${v.schedule} placeholder=${t('bots.job_schedule_ph')} onInput=${e => setV({ ...v, schedule: e.target.value })} />
+      <textarea class="input" rows="3" value=${v.prompt} placeholder=${t('bots.job_prompt_ph')} onInput=${e => setV({ ...v, prompt: e.target.value })}></textarea>
+      <p class="note">${t('bots.job_hint')}</p>
+      <div class="bot-row-actions"><button class="btn sm" onClick=${() => setAdding(false)}>${t('machines.edit.annuler')}</button><button class="btn sm primary" disabled=${!ready || busy === 'new'} onClick=${submit}>${t('bots.job_add')}</button></div>
+    </div>`}
+    ${jobs.length ? html`<div class="bot-list">${jobs.map(j => html`<div key=${j.id} class="bot-li bot-job">
+      <span class="bot-li-t">${j.name}</span><small>${j.paused ? t('bots.paused') : j.schedule}</small>
+      <span class="bot-job-actions">
+        <button class="icon-btn" disabled=${busy === j.id} aria-label=${t('bots.run')} title=${t('bots.run')} onClick=${() => act(j, 'run')}><${Icon} n="play" /></button>
+        <button class="icon-btn" disabled=${busy === j.id} aria-label=${j.paused ? t('bots.job_resume') : t('bots.job_pause')} title=${j.paused ? t('bots.job_resume') : t('bots.job_pause')} onClick=${() => act(j, j.paused ? 'resume' : 'pause')}><${Icon} n=${j.paused ? 'refresh' : 'pause'} /></button>
+        <button class="icon-btn" disabled=${busy === j.id} aria-label=${t('bots.job_delete')} title=${t('bots.job_delete')} onClick=${() => act(j, 'delete')}><${Icon} n="trash" /></button>
+      </span></div>`)}</div>`
+      : !adding && html`<p class="note">${t('bots.jobs_empty')}</p>`}
+  </${Section}>`;
+}
+
 export function BotSheet({ bot }) {
   const ov = useStore(bots, s => s.overview[bot.id]);
   const [edit, setEdit] = useState(false);
@@ -88,7 +130,7 @@ export function BotSheet({ bot }) {
   const cur = ov?.current;
   return html`<div class="bot-sheet">
     <div class="bot-hero">
-      <button type="button" class="bot-hero-ava" aria-label=${t('bots.avatar_change')} title=${t('bots.avatar_change')} onClick=${() => setEdit(true)}><${BotAvatar} seed=${bot.avatar?.seed} glyph=${bot.avatar?.glyph} size=${52} /></button>
+      <button type="button" class="bot-hero-ava" aria-label=${t('bots.avatar_change')} title=${t('bots.avatar_change')} onClick=${() => setEdit(true)}><${BotFace} b=${bot} size=${52} /></button>
       <div class="bot-hero-t"><h2>${bot.name}</h2>
         ${bot.role && html`<p>${bot.role}</p>`}
         <small class="muted">${[kind?.label, st.version, st.online ? t('bots.online') : t('bots.offline')].filter(Boolean).join(' · ')}</small></div>
@@ -118,12 +160,7 @@ export function BotSheet({ bot }) {
         <span class="bot-li-t">${sessionTitle(s)}</span><small>${sourceLabel(s.source)}${s.tools ? ' · ' + (s.tools === 1 ? t('bots.one_tool') : t('bots.n_tools', { n: s.tools })) : ''} · ${ago(s.last_active * 1000)}</small></a>`)}</div>
     </${Section}>`}
 
-    ${ov && html`<${Section} title=${t('bots.jobs')}>
-      ${ov.jobs?.length ? html`<div class="bot-list">${ov.jobs.map(j => html`<div key=${j.id} class="bot-li">
-        <span class="bot-li-t">${j.name}</span><small>${j.paused ? t('bots.paused') : j.schedule}</small>
-        <button class="btn sm" onClick=${async () => { const r = await runJob(bot.id, j.id); toast(r?.ok ? t('bots.job_started') : r?.error || t('bots.save_failed'), r?.ok ? '' : 'err'); }}><${Icon} n="play" />${t('bots.run')}</button></div>`)}</div>`
-        : html`<p class="note">${t('bots.jobs_empty')}</p>`}
-    </${Section}>`}
+    ${ov && html`<${Jobs} bot=${bot} jobs=${ov.jobs || []} />`}
 
     <${Section} title=${t('bots.channels')}>
       <div class="bot-list">

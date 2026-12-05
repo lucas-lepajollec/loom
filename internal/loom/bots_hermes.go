@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // hermesBot maps the Hermes Agent API server (gateway platform api_server,
@@ -62,13 +65,18 @@ func (h *hermesBot) do(ctx context.Context, method, path string, body any, out a
 	}
 	if res.StatusCode >= 300 {
 		var e struct {
-			Error struct {
-				Message string `json:"message"`
-			} `json:"error"`
+			Error any `json:"error"`
 		}
 		_ = json.Unmarshal(data, &e)
-		if e.Error.Message != "" {
-			return errors.New(e.Error.Message)
+		switch v := e.Error.(type) {
+		case string:
+			if v != "" {
+				return errors.New(v)
+			}
+		case map[string]any:
+			if m, _ := v["message"].(string); m != "" {
+				return errors.New(m)
+			}
 		}
 		return fmt.Errorf("the bot answered %d", res.StatusCode)
 	}
@@ -283,7 +291,7 @@ func hermesToolPreview(args string) string {
 	return ""
 }
 
-func (h *hermesBot) Send(ctx context.Context, session, text string, emit func(botStreamEvent) error) error {
+func (h *hermesBot) Send(ctx context.Context, session, text string, opts botSendOptions, emit func(botStreamEvent) error) error {
 	if session == "" || session == "new" {
 		id, err := h.CreateSession(ctx, "")
 		if err != nil {
@@ -294,7 +302,14 @@ func (h *hermesBot) Send(ctx context.Context, session, text string, emit func(bo
 			return err
 		}
 	}
-	data, _ := json.Marshal(map[string]any{"message": text})
+	body := map[string]any{"message": text}
+	if opts.Model != "" {
+		body["model"] = opts.Model
+		if opts.Provider != "" {
+			body["provider"] = opts.Provider
+		}
+	}
+	data, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, "POST", h.bot.URL+"/api/sessions/"+url.PathEscape(session)+"/chat/stream", bytes.NewReader(data))
 	if err != nil {
 		return err
@@ -330,18 +345,40 @@ func hermesRelayStream(body io.Reader, session string, emit func(botStreamEvent)
 			continue
 		}
 		var d struct {
-			Delta    string         `json:"delta"`
-			ToolName string         `json:"tool_name"`
-			Preview  *string        `json:"preview"`
-			Args     map[string]any `json:"args"`
-			Error    any            `json:"error"`
-			Message  any            `json:"message"`
+			Delta       string         `json:"delta"`
+			Text        string         `json:"text"`
+			Streamed    bool           `json:"already_streamed"`
+			ToolName    string         `json:"tool_name"`
+			Preview     *string        `json:"preview"`
+			Args        map[string]any `json:"args"`
+			Error       any            `json:"error"`
+			Message     any            `json:"message"`
+			RunID       string         `json:"run_id"`
+			Command     string         `json:"command"`
+			Description string         `json:"description"`
+			Choices     []string       `json:"choices"`
 		}
 		_ = json.Unmarshal([]byte(strings.TrimSpace(line[5:])), &d)
 		var ev botStreamEvent
 		switch event {
+		case "run.started":
+			if d.RunID == "" {
+				continue
+			}
+			ev = botStreamEvent{Type: "run", Run: d.RunID, Session: session}
 		case "assistant.delta":
 			ev = botStreamEvent{Type: "delta", Text: d.Delta}
+		case "assistant.commentary":
+			if d.Streamed || strings.TrimSpace(d.Text) == "" {
+				continue
+			}
+			ev = botStreamEvent{Type: "commentary", Text: d.Text}
+		case "approval.request":
+			// The bot waits for a yes or no on a command (or an MCP consent):
+			// Loom shows it and answers through /v1/runs.
+			ev = botStreamEvent{Type: "approval", Run: d.RunID, Command: truncateRunes(d.Command, 2000), Text: truncateRunes(d.Description, 1000), Choices: d.Choices}
+		case "approval.settled", "approval.resolved":
+			ev = botStreamEvent{Type: "approval_done", Run: d.RunID}
 		case "tool.started":
 			name := d.ToolName
 			if name == "tool_call" || name == "tool_describe" {
@@ -359,7 +396,9 @@ func hermesRelayStream(body io.Reader, session string, emit func(botStreamEvent)
 			ev = botStreamEvent{Type: "tool_done", Name: d.ToolName, Failed: true}
 		case "run.completed":
 			return emit(botStreamEvent{Type: "done", Session: session})
-		case "run.failed", "run.cancelled":
+		case "run.cancelled":
+			return emit(botStreamEvent{Type: "stopped", Session: session})
+		case "run.failed":
 			msg := "the bot stopped"
 			if s, ok := d.Error.(string); ok && s != "" {
 				msg = s
@@ -404,6 +443,75 @@ func (h *hermesBot) Jobs(ctx context.Context) ([]botJob, error) {
 
 func (h *hermesBot) RunJob(ctx context.Context, id string) error {
 	return h.do(ctx, "POST", "/api/jobs/"+url.PathEscape(id)+"/run", map[string]any{}, nil)
+}
+
+func (h *hermesBot) CreateJob(ctx context.Context, j botJobInput) (botJob, error) {
+	var d struct {
+		Job map[string]any `json:"job"`
+	}
+	if err := h.do(ctx, "POST", "/api/jobs", map[string]any{"name": j.Name, "schedule": j.Schedule, "prompt": j.Prompt, "deliver": "local"}, &d); err != nil {
+		return botJob{}, err
+	}
+	id, _ := d.Job["id"].(string)
+	sched, _ := d.Job["schedule_display"].(string)
+	return botJob{ID: id, Name: j.Name, Schedule: sched}, nil
+}
+
+func (h *hermesBot) SetJobPaused(ctx context.Context, id string, paused bool) error {
+	action := "/resume"
+	if paused {
+		action = "/pause"
+	}
+	return h.do(ctx, "POST", "/api/jobs/"+url.PathEscape(id)+action, map[string]any{}, nil)
+}
+
+func (h *hermesBot) DeleteJob(ctx context.Context, id string) error {
+	return h.do(ctx, "DELETE", "/api/jobs/"+url.PathEscape(id), nil, nil)
+}
+
+// A turn streamed from a session is also a run: Hermes takes its approval
+// and its stop through /v1/runs.
+func (h *hermesBot) Approve(ctx context.Context, run, choice string) error {
+	return h.do(ctx, "POST", "/v1/runs/"+url.PathEscape(run)+"/approval", map[string]any{"choice": choice}, nil)
+}
+
+func (h *hermesBot) Stop(ctx context.Context, run string) error {
+	return h.do(ctx, "POST", "/v1/runs/"+url.PathEscape(run)+"/stop", map[string]any{}, nil)
+}
+
+// Models lists the providers the bot is signed in to, with their models; the
+// one it uses comes first.
+func (h *hermesBot) Models(ctx context.Context) (botModels, error) {
+	var d struct {
+		Model     string `json:"model"`
+		Provider  string `json:"provider"`
+		Providers []struct {
+			Slug          string   `json:"slug"`
+			Name          string   `json:"name"`
+			Authenticated bool     `json:"authenticated"`
+			Current       bool     `json:"is_current"`
+			Models        []string `json:"models"`
+		} `json:"providers"`
+	}
+	if err := h.do(ctx, "GET", "/api/model/options", nil, &d); err != nil {
+		return botModels{}, err
+	}
+	out := botModels{Current: botModelRef{Provider: d.Provider, Model: d.Model}, Providers: []botModelGroup{}}
+	for _, p := range d.Providers {
+		if (!p.Authenticated && !p.Current && p.Slug != d.Provider) || len(p.Models) == 0 {
+			continue
+		}
+		g := botModelGroup{ID: p.Slug, Name: p.Name, Models: p.Models}
+		if len(g.Models) > 60 {
+			g.Models = g.Models[:60]
+		}
+		if p.Slug == d.Provider {
+			out.Providers = append([]botModelGroup{g}, out.Providers...)
+		} else {
+			out.Providers = append(out.Providers, g)
+		}
+	}
+	return out, nil
 }
 
 func (h *hermesBot) Skills(ctx context.Context) ([]botSkill, error) {
@@ -499,13 +607,139 @@ func (h *hermesBot) run(ctx context.Context, script string) (string, error) {
 
 const hermesHome = `R="${HERMES_HOME:-$HOME/.hermes}"; `
 
-// Discover lists the install's profiles with the first line of their SOUL.md.
+// Discover lists the install's profiles: their SOUL.md's first line, their
+// profile.yaml (name and description, as the Hermes app reads them) and
+// whether they have a picture.
 func (h *hermesBot) Discover(ctx context.Context) ([]botFound, error) {
-	out, err := h.run(ctx, hermesHome+`[ -f "$R/config.yaml" ] || exit 0; v() { grep -E "^$1=" "$R/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' "; }; printf 'A\t%s\t%s\t%s\n' "$(v API_SERVER_ENABLED)" "$(v API_SERVER_PORT)" "$(v API_SERVER_HOST)"; for d in "$R" "$R"/profiles/*; do [ -f "$d/config.yaml" ] || continue; n=$(basename "$d"); [ "$d" = "$R" ] && n=default; r=$(awk 'NR>1 && NF && !/^#/ {print; exit}' "$d/SOUL.md" 2>/dev/null | cut -c1-300 | tr '\t' ' '); printf 'P\t%s\t%s\n' "$n" "$r"; done`)
+	out, err := h.run(ctx, hermesHome+`[ -f "$R/config.yaml" ] || exit 0; v() { grep -E "^$1=" "$R/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' "; }; printf 'A\t%s\t%s\t%s\n' "$(v API_SERVER_ENABLED)" "$(v API_SERVER_PORT)" "$(v API_SERVER_HOST)"; for d in "$R" "$R"/profiles/*; do [ -f "$d/config.yaml" ] || continue; n=$(basename "$d"); [ "$d" = "$R" ] && n=default; r=$(awk 'NR>1 && NF && !/^#/ {print; exit}' "$d/SOUL.md" 2>/dev/null | cut -c1-300 | tr '\t' ' '); printf 'P\t%s\t%s\n' "$n" "$r"; [ -f "$d/profile.yaml" ] && printf 'Y\t%s\t%s\n' "$n" "$(head -c 16384 "$d/profile.yaml" | base64 -w0)"; for e in png jpg jpeg webp; do [ -f "$d/assets/avatar.$e" ] && { printf 'G\t%s\tavatar.%s@%s\n' "$n" "$e" "$(stat -c %Y "$d/assets/avatar.$e")"; break; }; done; done`)
 	if err != nil {
 		return nil, err
 	}
 	return h.withAddress(parseHermesProfiles(out), out), nil
+}
+
+// hermesProfileMeta is what Loom reads of a profile's profile.yaml.
+type hermesProfileMeta struct {
+	DisplayName string `yaml:"display_name"`
+	Description string `yaml:"description"`
+	UIMeta      struct {
+		Bots struct {
+			Title string `yaml:"title"`
+		} `yaml:"hermes-bots"`
+	} `yaml:"ui_meta"`
+}
+
+// Name is the bot's name in the Hermes app: its own title, then display_name.
+func (m hermesProfileMeta) Name() string {
+	if t := strings.TrimSpace(m.UIMeta.Bots.Title); t != "" {
+		return t
+	}
+	return strings.TrimSpace(m.DisplayName)
+}
+
+func (h *hermesBot) profileDir() (string, error) {
+	p := h.profile()
+	if !hermesProfileName.MatchString(p) {
+		return "", errors.New("invalid profile name")
+	}
+	if p == "default" {
+		return `"$R"`, nil
+	}
+	return `"$R/profiles/` + p + `"`, nil
+}
+
+// SetIdentity writes the bot's name and description into its profile.yaml,
+// the file the Hermes app reads, keeping every other field. The write is
+// atomic, like Hermes's own.
+func (h *hermesBot) SetIdentity(ctx context.Context, name, description string) error {
+	dir, err := h.profileDir()
+	if err != nil {
+		return err
+	}
+	out, err := h.run(ctx, hermesHome+`d=`+dir+`; [ -d "$d" ] || { echo "profile not found" >&2; exit 1; }; [ -f "$d/profile.yaml" ] && head -c 65536 "$d/profile.yaml" | base64 -w0; true`)
+	if err != nil {
+		return err
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(out))
+	if err != nil {
+		return err
+	}
+	data, err := setHermesIdentity(raw, name, description)
+	if err != nil {
+		return err
+	}
+	_, err = h.run(ctx, hermesHome+`d=`+dir+`; t="$d/.profile.yaml.loom"; printf '%s' `+shellQuote(base64.StdEncoding.EncodeToString(data))+` | base64 -d > "$t" && mv -f "$t" "$d/profile.yaml"`)
+	return err
+}
+
+// setHermesIdentity edits profile.yaml in place: display_name, description
+// (marked as written by a person), and the Hermes app's own title when it
+// has one, so the app shows the new name.
+func setHermesIdentity(raw []byte, name, description string) ([]byte, error) {
+	var doc yaml.Node
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return nil, errors.New("the bot's profile.yaml could not be read")
+		}
+	}
+	if doc.Kind == 0 {
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode}}}
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil, errors.New("the bot's profile.yaml is not a mapping")
+	}
+	set := func(m *yaml.Node, key string, v *yaml.Node) {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key {
+				m.Content[i+1] = v
+				return
+			}
+		}
+		m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, v)
+	}
+	get := func(m *yaml.Node, key string) *yaml.Node {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key {
+				return m.Content[i+1]
+			}
+		}
+		return nil
+	}
+	str := func(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v} }
+	set(root, "display_name", str(strings.TrimSpace(name)))
+	set(root, "description", str(strings.TrimSpace(description)))
+	set(root, "description_auto", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"})
+	if ui := get(root, "ui_meta"); ui != nil && ui.Kind == yaml.MappingNode {
+		if bots := get(ui, "hermes-bots"); bots != nil && bots.Kind == yaml.MappingNode {
+			if t := get(bots, "title"); t != nil && strings.TrimSpace(t.Value) != "" {
+				set(bots, "title", str(strings.TrimSpace(name)))
+			}
+		}
+	}
+	return yaml.Marshal(&doc)
+}
+
+// Picture reads the profile's assets/avatar.* (at most 2 MB).
+func (h *hermesBot) Picture(ctx context.Context) ([]byte, string, error) {
+	dir, err := h.profileDir()
+	if err != nil {
+		return nil, "", err
+	}
+	out, err := h.run(ctx, hermesHome+`for e in png jpg jpeg webp; do f=`+dir+`/assets/avatar.$e; [ -f "$f" ] || continue; [ "$(wc -c < "$f")" -le 2097152 ] || exit 1; printf '%s\n' "$e"; base64 -w0 "$f"; exit 0; done; exit 1`)
+	if err != nil {
+		return nil, "", err
+	}
+	ext, b64, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		return nil, "", err
+	}
+	mime := map[string]string{"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}[strings.TrimSpace(ext)]
+	if mime == "" {
+		return nil, "", errors.New("unknown picture type")
+	}
+	return data, mime, nil
 }
 
 // withAddress sets each profile's API address and whether Loom can reach it,
@@ -557,6 +791,31 @@ func parseHermesProfiles(out string) []botFound {
 			role = truncateRunes(strings.TrimSpace(f[2]), 200)
 		}
 		found = append(found, botFound{Profile: f[1], Role: role})
+	}
+	// Y: the profile.yaml (base64); G: its picture, with a version.
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.SplitN(strings.TrimRight(line, "\r"), "\t", 3)
+		if len(f) != 3 || (f[0] != "Y" && f[0] != "G") {
+			continue
+		}
+		for i := range found {
+			if found[i].Profile != f[1] {
+				continue
+			}
+			if f[0] == "G" {
+				found[i].Picture = truncateRunes(strings.TrimSpace(f[2]), 80)
+				continue
+			}
+			raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(f[2]))
+			var m hermesProfileMeta
+			if err != nil || yaml.Unmarshal(raw, &m) != nil {
+				continue
+			}
+			found[i].Name = truncateRunes(m.Name(), 60)
+			if d := strings.TrimSpace(m.Description); d != "" {
+				found[i].Role = truncateRunes(d, 200)
+			}
+		}
 	}
 	return found
 }
