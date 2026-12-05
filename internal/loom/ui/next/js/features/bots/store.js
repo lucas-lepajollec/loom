@@ -5,7 +5,7 @@ import { createStore } from '../../core/lib.js';
 import { get, post, request } from '../../core/api.js';
 import { visibleRefresh, singleFlight } from '../../core/poll.js';
 
-export const bots = createStore({ loaded: false, list: [], kinds: [], error: '', sessions: {}, overview: {}, adding: false, found: [] });
+export const bots = createStore({ loaded: false, list: [], kinds: [], error: '', sessions: {}, overview: {}, adding: false, found: [], installs: [] });
 
 export const refreshBots = singleFlight(async () => {
   try {
@@ -30,14 +30,16 @@ export async function refreshOverview(id) {
 }
 
 // Bots d'une installation déjà connectée (profils Hermes) pas encore dans Loom.
-export const refreshFound = singleFlight(async () => {
-  const r = await get('/api/bots/discover').catch(() => null);
-  if (r?.ok) bots.set({ found: r.found || [] });
+// Loom cherche les bots sur ses machines (les profils Hermes, par exemple) :
+// rien à connecter avant.
+export const refreshFound = singleFlight(async (fresh) => {
+  const r = await get('/api/bots/discover' + (fresh === true ? '?fresh=1' : ''), { timeout: 60000 }).catch(() => null);
+  if (r?.ok) bots.set({ found: r.found || [], installs: r.installs || [] });
 });
 
 export async function connectFound(f) {
-  const r = await post('/api/bots/connect', { via: f.via, profile: f.profile });
-  if (r?.ok) { await refreshBots(); refreshFound(); }
+  const r = await post('/api/bots/connect', { kind: f.kind, machine: f.machine, profile: f.profile }, { timeout: 90000 });
+  if (r?.ok) { await refreshBots(); refreshFound(true); }
   return r;
 }
 

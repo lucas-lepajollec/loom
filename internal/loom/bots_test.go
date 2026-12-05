@@ -180,3 +180,24 @@ func TestHermesSlug(t *testing.T) {
 		}
 	}
 }
+
+func TestHermesInstallAddress(t *testing.T) {
+	out := "A\ttrue\t\t0.0.0.0\nP\tdefault\t\nP\torch\tCoordonne.\n"
+	h := &hermesBot{bot: Bot{Machine: "node-1", URL: "http://192.0.2.7"}}
+	got := h.withAddress(parseHermesProfiles(out), out)
+	if len(got) != 2 || got[0].URL != "http://192.0.2.7:8642" || got[1].URL != "http://192.0.2.7:8642/p/orch" || !got[1].Ready {
+		t.Fatalf("found = %+v", got)
+	}
+	off := "A\t\t9000\t\nP\tdefault\t\n"
+	if f := h.withAddress(parseHermesProfiles(off), off); f[0].Ready || f[0].Note != "api_off" || f[0].URL != "http://192.0.2.7:9000" {
+		t.Fatalf("api off = %+v", f)
+	}
+	local := "A\ttrue\t8642\t127.0.0.1\nP\tdefault\t\n"
+	if f := h.withAddress(parseHermesProfiles(local), local); f[0].Ready || f[0].Note != "api_local" {
+		t.Fatalf("loopback api from another machine = %+v", f)
+	}
+	h.bot.Machine = "local"
+	if f := h.withAddress(parseHermesProfiles(local), local); !f[0].Ready || f[0].URL != "http://127.0.0.1:8642" {
+		t.Fatalf("same machine = %+v", f)
+	}
+}

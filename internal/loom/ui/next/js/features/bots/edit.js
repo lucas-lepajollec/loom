@@ -8,7 +8,7 @@ import { Modal, toast } from '../../ui/dialog.js';
 import { Seg } from '../../ui/controls.js';
 import { Icon } from '../../ui/icons.js';
 import { BotAvatar, newSeed } from '../../ui/bot-avatar.js';
-import { bots, saveBot, refreshBots } from './store.js';
+import { bots, saveBot, refreshBots, refreshFound } from './store.js';
 
 // Choisir l'avatar : la graine, ou une lettre posée dessus.
 export function AvatarPicker({ value, name, onChange }) {
@@ -32,9 +32,9 @@ export function BotDialog({ bot, onClose }) {
   // Un bot Loom est un bot de son moteur : « Créer » le fait créer par une
   // installation déjà connectée (un profil Hermes), « Connecter » rejoint un
   // bot qui existe déjà.
-  const installs = bots.get().list.filter(b => kinds.find(k => k.id === b.kind)?.can_create && b.status?.online).filter((b, i, all) => all.findIndex(x => x.url.replace(/\/p\/[^/]+$/, '') === b.url.replace(/\/p\/[^/]+$/, '')) === i);
+  const installs = bots.get().installs.filter(i => i.ready && kinds.find(k => k.id === i.kind)?.can_create);
   const [mode, setMode] = useState(installs.length ? 'create' : 'connect');
-  const [via, setVia] = useState(installs[0]?.id || '');
+  const [via, setVia] = useState(installs[0] ? installs[0].kind + '|' + installs[0].machine : '');
   const creating = !bot && mode === 'create';
   const set = patch => setV(x => ({ ...x, ...patch }));
   const kind = kinds.find(k => k.id === v.kind) || kinds[0] || { default_port: 8642 };
@@ -46,10 +46,10 @@ export function BotDialog({ bot, onClose }) {
   };
   const save = async () => {
     setBusy(true);
-    const r = creating ? await post('/api/bots/create', { via, name: v.name, role: v.role, avatar: v.avatar }) : await saveBot({ ...v, id: bot?.id || '' });
+    const r = creating ? await post('/api/bots/create', { kind: via.split('|')[0], machine: via.split('|')[1], name: v.name, role: v.role, avatar: v.avatar }, { timeout: 120000 }) : await saveBot({ ...v, id: bot?.id || '' });
     setBusy(false);
     if (!r?.ok) { toast(r?.error || t('bots.save_failed'), 'err'); return; }
-    await refreshBots();
+    await refreshBots(); refreshFound(true);
     onClose(r.bot);
   };
   const ready = v.name.trim() && (bot || (creating ? via : v.url.trim() && v.key.trim()));
@@ -68,7 +68,7 @@ export function BotDialog({ bot, onClose }) {
       </div>
       <${AvatarPicker} value=${v.avatar} name=${v.name} onChange=${avatar => set({ avatar })} />
       ${creating && installs.length > 1 && html`<label class="field"><span>${t('bots.create_in')}</span><select class="input" value=${via} onChange=${e => setVia(e.target.value)}>
-        ${installs.map(b => html`<option value=${b.id}>${b.name}${b.machine ? ' · ' + b.machine : ''}</option>`)}</select></label>`}
+        ${installs.map(i => html`<option value=${i.kind + '|' + i.machine}>${(kinds.find(k => k.id === i.kind)?.label || i.kind) + ' · ' + (i.machine_name || i.machine)}</option>`)}</select></label>`}
       ${!creating && html`<div class="bot-connect-fields">
       ${!bot && kinds.length > 1 && html`<div class="field"><span>${t('bots.kind')}</span><${Seg} value=${v.kind} label=${t('bots.kind')} options=${kinds.map(k => ({ value: k.id, label: k.label }))} onChange=${kind => set({ kind })} /></div>`}
       <label class="field"><span>${t('bots.machine')}</span>
