@@ -147,7 +147,7 @@ function BotsHome({ phone }) {
     ${!loaded ? html`<div class="skeleton" style="height:72px"></div>`
       : list.length ? html`<div class="bot-cards">${list.map(b => html`<${BotCard} key=${b.id} b=${b} />`)}</div>`
       : html`<${Empty} icon="bot" title=${t('bots.empty_title')} text=${t('bots.empty_text')}><button class="btn primary" onClick=${() => setAdding(true)}><${Icon} n="plus" />${t('bots.add')}</button></${Empty}>`}
-    ${found.length > 0 && html`<section class="set-group"><h3>${t('bots.found_title')}</h3><p class="note">${t('bots.found_note')}</p><div class="card bot-found-list">${found.map(f => html`<${FoundRow} key=${f.via + f.profile} f=${f} />`)}</div></section>`}
+    ${found.length > 0 && html`<section class="set-group"><h3>${t('bots.found_title')}</h3><p class="note">${t('bots.found_note')}</p><div class="card bot-found-list">${found.map(f => html`<${FoundRow} key=${f.machine + f.profile} f=${f} />`)}</div></section>`}
     ${kinds.length > 0 && html`<section class="set-group"><h3>${t('bots.kinds')}</h3><div class="card">${kinds.map(k => html`<div class="set-line" key=${k.id}>
       <div class="set-l"><span class="set-label"><span>${k.label}</span><small>${t('bots.kind_hint', { port: k.default_port })}</small></span></div>
       <div class="set-c">${k.docs && html`<a class="btn sm" href=${k.docs} target="_blank" rel="noopener">${t('bots.docs')}</a>`}</div></div>`)}</div></section>`}

@@ -152,11 +152,24 @@ type botCreator interface {
 
 // botFound is a bot of a connected install that Loom does not show yet.
 type botFound struct {
-	Via     string `json:"via"` // connected bot of the same install
-	Kind    string `json:"kind"`
-	Profile string `json:"profile"`
-	Role    string `json:"role,omitempty"`
-	Machine string `json:"machine,omitempty"`
+	Kind        string `json:"kind"`
+	Machine     string `json:"machine"`
+	MachineName string `json:"machine_name,omitempty"`
+	Profile     string `json:"profile"`
+	Role        string `json:"role,omitempty"`
+	URL         string `json:"url"`
+	Ready       bool   `json:"ready"`          // its API answers from Loom's side
+	Note        string `json:"note,omitempty"` // why not: api_off | api_local
+}
+
+// botInstall is an engine install found on a Loom machine; new bots are
+// created there.
+type botInstall struct {
+	Kind        string `json:"kind"`
+	Machine     string `json:"machine"`
+	MachineName string `json:"machine_name,omitempty"`
+	Ready       bool   `json:"ready"`
+	Note        string `json:"note,omitempty"`
 }
 
 // botKind describes one kind of bot engine Loom can connect.
@@ -673,108 +686,178 @@ func botProfile(b Bot) string {
 	return b.Profile
 }
 
-// discoverBots lists the bots of every connected install that Loom does not
-// show yet. One look per install, even when several of its bots are connected.
-func discoverBots(ctx context.Context) []botFound {
-	bots := loadBots()
-	have := map[string]bool{}
-	for i, b := range bots {
-		if b.Machine == "" {
-			bots[i].Machine = botMachineFor(b.URL)
+// Bots are found on Loom's machines: each engine that can host several bots
+// looks for its installs there (Hermes in the machine user's home). Nothing
+// has to be connected first. One look per machine, kept a minute.
+var botScan struct {
+	sync.Mutex
+	at       time.Time
+	installs []botInstall
+	found    []botFound
+}
+
+type scanMachine struct{ ID, Name, Host string }
+
+func botScanMachines() []scanMachine {
+	list := []scanMachine{{ID: "local", Name: "local", Host: "127.0.0.1"}}
+	for _, m := range loadRemoteMachines() {
+		if m.Host != "" {
+			list = append(list, scanMachine{ID: m.ID, Name: m.Name, Host: m.Host})
 		}
-		have[b.Kind+"|"+bots[i].Machine+"|"+botProfile(b)] = true
 	}
-	seen := map[string]bool{}
-	out := []botFound{}
+	return list
+}
+
+// scanAdapter opens an engine at a machine before any bot of it is connected.
+func scanAdapter(kind botKind, m scanMachine) (botDiscoverer, bool) {
+	d, ok := kind.open(Bot{Kind: kind.ID, Machine: m.ID, URL: "http://" + m.Host}, "").(botDiscoverer)
+	return d, ok
+}
+
+func scanBots(ctx context.Context, fresh bool) ([]botInstall, []botFound) {
+	botScan.Lock()
+	defer botScan.Unlock()
+	if !fresh && time.Since(botScan.at) < time.Minute && botScan.found != nil {
+		return botScan.installs, botScan.found
+	}
+	installs, found := []botInstall{}, []botFound{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for _, b := range bots {
-		if b.Machine == "" || seen[b.Kind+"|"+b.Machine] {
-			continue
-		}
-		seen[b.Kind+"|"+b.Machine] = true
-		a, err := openBot(b)
-		if err != nil {
-			continue
-		}
-		d, ok := a.(botDiscoverer)
-		if !ok {
-			continue
-		}
-		wg.Add(1)
-		go func(b Bot, d botDiscoverer) {
-			defer wg.Done()
-			found, err := d.Discover(ctx)
-			if err != nil {
-				return
+	for _, kind := range botKinds {
+		for _, m := range botScanMachines() {
+			d, ok := scanAdapter(kind, m)
+			if !ok {
+				continue
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			for _, f := range found {
-				if have[b.Kind+"|"+b.Machine+"|"+f.Profile] {
-					continue
+			wg.Add(1)
+			go func(kind botKind, m scanMachine, d botDiscoverer) {
+				defer wg.Done()
+				list, err := d.Discover(ctx)
+				if err != nil || len(list) == 0 {
+					return
 				}
-				f.Via, f.Kind, f.Machine = b.ID, b.Kind, b.Machine
-				out = append(out, f)
-			}
-		}(b, d)
+				mu.Lock()
+				defer mu.Unlock()
+				installs = append(installs, botInstall{Kind: kind.ID, Machine: m.ID, MachineName: m.Name, Ready: list[0].Ready, Note: list[0].Note})
+				for _, f := range list {
+					f.Kind, f.Machine, f.MachineName = kind.ID, m.ID, m.Name
+					found = append(found, f)
+				}
+			}(kind, m, d)
+		}
 	}
 	wg.Wait()
-	sort.Slice(out, func(i, j int) bool { return out[i].Profile < out[j].Profile })
+	sort.Slice(found, func(i, j int) bool { return found[i].Machine+found[i].Profile < found[j].Machine+found[j].Profile })
+	botScan.at, botScan.installs, botScan.found = time.Now(), installs, found
+	return installs, found
+}
+
+// notConnected keeps the found bots Loom does not show yet.
+func notConnected(found []botFound) []botFound {
+	have := map[string]bool{}
+	for _, b := range loadBots() {
+		m := b.Machine
+		if m == "" {
+			m = botMachineFor(b.URL)
+		}
+		have[b.Kind+"|"+m+"|"+botProfile(b)] = true
+	}
+	out := []botFound{}
+	for _, f := range found {
+		if !have[f.Kind+"|"+f.Machine+"|"+f.Profile] {
+			out = append(out, f)
+		}
+	}
 	return out
 }
 
 func handleBotDiscover(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
-	sendJSON(w, 200, map[string]any{"ok": true, "found": discoverBots(ctx)})
+	installs, found := scanBots(ctx, r.URL.Query().Get("fresh") == "1")
+	sendJSON(w, 200, map[string]any{"ok": true, "installs": installs, "found": notConnected(found)})
 }
 
-// POST {via, profile} connects a bot found in the install of bot via.
+func findInstall(ctx context.Context, kind, machine string) (botKind, scanMachine, botDiscoverer, error) {
+	k, ok := findBotKind(kind)
+	if !ok {
+		return k, scanMachine{}, nil, errors.New("unknown bot kind")
+	}
+	for _, m := range botScanMachines() {
+		if m.ID == machine {
+			if d, ok := scanAdapter(k, m); ok {
+				return k, m, d, nil
+			}
+		}
+	}
+	return k, scanMachine{}, nil, errors.New("this machine is no longer in Loom")
+}
+
+func botNotReady(note string) error {
+	if note == "api_local" {
+		return errors.New("the bot's API only listens on its own machine: set API_SERVER_HOST=0.0.0.0 in its .env and restart its gateway")
+	}
+	return errors.New("the bot's API is off: set API_SERVER_ENABLED=true in its .env and restart its gateway")
+}
+
+// POST {kind, machine, profile} connects a bot found on a machine.
 func handleBotConnect(w http.ResponseWriter, r *http.Request) {
 	if !workspaceMethod(w, r, http.MethodPost) {
 		return
 	}
 	var req struct {
-		Via     string `json:"via"`
+		Kind    string `json:"kind"`
+		Machine string `json:"machine"`
 		Profile string `json:"profile"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	via, ok := findBot(req.Via)
-	if !ok {
-		sendJSON(w, 404, map[string]any{"ok": false, "error": "unknown bot"})
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	var found *botFound
-	for _, f := range discoverBots(ctx) {
-		if f.Via == via.ID && f.Profile == req.Profile {
-			found = &f
-			break
+	_, found := scanBots(ctx, true)
+	var f *botFound
+	for i := range found {
+		if found[i].Kind == req.Kind && found[i].Machine == req.Machine && found[i].Profile == req.Profile {
+			f = &found[i]
 		}
 	}
-	if found == nil {
-		sendJSON(w, 400, map[string]any{"ok": false, "error": "this bot is no longer available on its machine"})
+	if f == nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "this bot is no longer on its machine"})
 		return
 	}
-	a, err := openBot(via)
+	if !f.Ready {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": botNotReady(f.Note).Error()})
+		return
+	}
+	_, m, d, err := findInstall(ctx, req.Kind, req.Machine)
 	if err != nil {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	url, key, err := a.(botDiscoverer).Connect(ctx, found.Profile)
+	url, key, err := d.Connect(ctx, f.Profile)
 	if err != nil {
 		botError(w, err)
 		return
 	}
-	name := strings.ToUpper(found.Profile[:1]) + found.Profile[1:]
-	b, err := saveBot(ctx, botSaveRequest{Bot: Bot{Kind: via.Kind, Name: name, URL: url, Machine: via.Machine, Profile: found.Profile, Role: found.Role}, Key: key})
+	name := strings.ToUpper(f.Profile[:1]) + f.Profile[1:]
+	if f.Profile == "default" {
+		name = botKindLabel(req.Kind)
+	}
+	b, err := saveBot(ctx, botSaveRequest{Bot: Bot{Kind: req.Kind, Name: name, URL: url, Machine: m.ID, Profile: f.Profile, Role: f.Role}, Key: key})
 	if err != nil {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	botScan.Lock()
+	botScan.at = time.Time{}
+	botScan.Unlock()
 	sendJSON(w, 200, map[string]any{"ok": true, "bot": b})
+}
+
+func botKindLabel(id string) string {
+	if k, ok := findBotKind(id); ok {
+		return strings.Fields(k.Label)[0]
+	}
+	return id
 }
 
 // botMachineFor finds the Loom machine at the bot's address, so a bot added
@@ -793,39 +876,45 @@ func botMachineFor(raw string) string {
 	return ""
 }
 
-// POST {via, name, role, avatar} creates a bot in the install of bot via (a
-// Hermes profile, made by Hermes), then connects it.
+// POST {kind, machine, name, role, avatar} has the engine on that machine
+// create a new bot (for Hermes, a profile made by Hermes), then connects it.
 func handleBotCreate(w http.ResponseWriter, r *http.Request) {
 	if !workspaceMethod(w, r, http.MethodPost) {
 		return
 	}
 	var req struct {
-		Via    string    `json:"via"`
-		Name   string    `json:"name"`
-		Role   string    `json:"role"`
-		Avatar BotAvatar `json:"avatar"`
+		Kind    string    `json:"kind"`
+		Machine string    `json:"machine"`
+		Name    string    `json:"name"`
+		Role    string    `json:"role"`
+		Avatar  BotAvatar `json:"avatar"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	name := truncateRunes(strings.TrimSpace(req.Name), 60)
 	role := truncateRunes(strings.TrimSpace(req.Role), 1000)
-	via, ok := findBot(req.Via)
-	if !ok || name == "" {
-		sendJSON(w, 400, map[string]any{"ok": false, "error": "choose the engine and a name"})
-		return
-	}
-	a, err := openBot(via)
-	if err != nil {
-		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	c, ok := a.(botCreator)
-	d, ok2 := a.(botDiscoverer)
-	if !ok || !ok2 {
-		botError(w, errBotUnsupported)
+	if name == "" {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "the bot needs a name"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
+	_, m, d, err := findInstall(ctx, req.Kind, req.Machine)
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	installs, _ := scanBots(ctx, false)
+	for _, in := range installs {
+		if in.Kind == req.Kind && in.Machine == m.ID && !in.Ready {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": botNotReady(in.Note).Error()})
+			return
+		}
+	}
+	c, ok := d.(botCreator)
+	if !ok {
+		botError(w, errBotUnsupported)
+		return
+	}
 	profile, err := c.Create(ctx, name, role)
 	if err != nil {
 		botError(w, err)
@@ -836,14 +925,10 @@ func handleBotCreate(w http.ResponseWriter, r *http.Request) {
 		botError(w, err)
 		return
 	}
-	machine := via.Machine
-	if machine == "" {
-		machine = botMachineFor(via.URL)
-	}
 	// The new profile is served once the gateway sees it: give it a moment.
 	var b Bot
 	for try := 0; ; try++ {
-		b, err = saveBot(ctx, botSaveRequest{Bot: Bot{Kind: via.Kind, Name: name, URL: url, Machine: machine, Profile: profile, Role: role, Avatar: req.Avatar}, Key: key})
+		b, err = saveBot(ctx, botSaveRequest{Bot: Bot{Kind: req.Kind, Name: name, URL: url, Machine: m.ID, Profile: profile, Role: role, Avatar: req.Avatar}, Key: key})
 		if err == nil || try >= 5 || ctx.Err() != nil {
 			break
 		}
@@ -853,5 +938,8 @@ func handleBotCreate(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	botScan.Lock()
+	botScan.at = time.Time{}
+	botScan.Unlock()
 	sendJSON(w, 200, map[string]any{"ok": true, "bot": b})
 }

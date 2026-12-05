@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -500,11 +501,48 @@ const hermesHome = `R="${HERMES_HOME:-$HOME/.hermes}"; `
 
 // Discover lists the install's profiles with the first line of their SOUL.md.
 func (h *hermesBot) Discover(ctx context.Context) ([]botFound, error) {
-	out, err := h.run(ctx, hermesHome+`for d in "$R" "$R"/profiles/*; do [ -f "$d/config.yaml" ] || continue; n=$(basename "$d"); [ "$d" = "$R" ] && n=default; r=$(awk 'NR>1 && NF && !/^#/ {print; exit}' "$d/SOUL.md" 2>/dev/null | cut -c1-300 | tr '\t' ' '); printf 'P\t%s\t%s\n' "$n" "$r"; done`)
+	out, err := h.run(ctx, hermesHome+`[ -f "$R/config.yaml" ] || exit 0; v() { grep -E "^$1=" "$R/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' "; }; printf 'A\t%s\t%s\t%s\n' "$(v API_SERVER_ENABLED)" "$(v API_SERVER_PORT)" "$(v API_SERVER_HOST)"; for d in "$R" "$R"/profiles/*; do [ -f "$d/config.yaml" ] || continue; n=$(basename "$d"); [ "$d" = "$R" ] && n=default; r=$(awk 'NR>1 && NF && !/^#/ {print; exit}' "$d/SOUL.md" 2>/dev/null | cut -c1-300 | tr '\t' ' '); printf 'P\t%s\t%s\n' "$n" "$r"; done`)
 	if err != nil {
 		return nil, err
 	}
-	return parseHermesProfiles(out), nil
+	return h.withAddress(parseHermesProfiles(out), out), nil
+}
+
+// withAddress sets each profile's API address and whether Loom can reach it,
+// from the install's API settings (the A line of Discover).
+func (h *hermesBot) withAddress(found []botFound, out string) []botFound {
+	enabled, port, host := "", "", ""
+	for _, line := range strings.Split(out, "\n") {
+		if f := strings.Split(strings.TrimRight(line, "\r"), "\t"); len(f) == 4 && f[0] == "A" {
+			enabled, port, host = strings.ToLower(f[1]), f[2], f[3]
+		}
+	}
+	if _, err := strconv.Atoi(port); err != nil {
+		port = "8642"
+	}
+	machineHost := h.bot.URL
+	if u, err := url.Parse(h.bot.URL); err == nil && u.Hostname() != "" {
+		machineHost = u.Hostname()
+	}
+	base := "http://" + machineHost + ":" + port
+	ready, note := true, ""
+	switch {
+	case enabled != "true" && enabled != "1" && enabled != "yes":
+		ready, note = false, "api_off"
+	case h.bot.Machine != "local" && (host == "" || host == "127.0.0.1" || host == "localhost"):
+		ready, note = false, "api_local"
+	}
+	if h.bot.Machine == "local" {
+		base = "http://127.0.0.1:" + port
+	}
+	for i := range found {
+		found[i].URL = base
+		if found[i].Profile != "default" {
+			found[i].URL = base + "/p/" + found[i].Profile
+		}
+		found[i].Ready, found[i].Note = ready, note
+	}
+	return found
 }
 
 func parseHermesProfiles(out string) []botFound {

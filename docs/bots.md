@@ -25,9 +25,10 @@ then restart its gateway. The API listens on port 8642 by default.
 
 One Hermes install can run several bots: each profile has its own
 personality, memory and key, and the gateway serves profile `p` at
-`<address>/p/<p>/`. When a connected bot runs on a Loom machine (chosen when
-adding it, or recognised from its address), Loom lists the install's other
-profiles under **Found on your machines**. **Connect** gives the profile its
+`<address>/p/<p>/`. Loom looks for Hermes in the home folder of each Loom
+machine's user (at most once a minute) and lists every profile it does not
+show yet under **Found on your machines**, with no bot to connect first. A
+profile whose API is off, or listens only on its own machine, says so. **Connect** gives the profile its
 own `API_SERVER_KEY` in its `.env` when it has none, then adds it as a bot;
 the key goes from the bot's machine to the Loom server only.
 

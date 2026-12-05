@@ -30,7 +30,8 @@ function BotRow({ b, open, sessions }) {
 // Un bot trouvé sur une machine (un nouveau profil Hermes) : un clic le connecte.
 export function FoundRow({ f }) {
   const [busy, setBusy] = useState(false);
-  const name = f.profile.charAt(0).toUpperCase() + f.profile.slice(1);
+  const kind = bots.get().kinds.find(k => k.id === f.kind)?.label?.split(' ')[0] || f.kind;
+  const name = f.profile === 'default' ? kind : f.profile.charAt(0).toUpperCase() + f.profile.slice(1);
   const connect = async () => {
     setBusy(true);
     const r = await connectFound(f);
@@ -40,8 +41,8 @@ export function FoundRow({ f }) {
   };
   return html`<div class="chat-link ses-row bot-row bot-found" title=${f.role || ''}>
     <${BotAvatar} seed=${[...f.profile].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) % 99991 + 1} size=${30} class="off" />
-    <span class="bot-row-text"><span class="bot-row-top"><b>${name}</b></span><span class="bot-row-last">${t('bots.found_on', { kind: 'Hermes' })}</span></span>
-    <button type="button" class="btn sm" disabled=${busy} onClick=${connect}>${busy ? t('bots.checking') : t('bots.connect')}</button>
+    <span class="bot-row-text"><span class="bot-row-top"><b>${name}</b></span><span class="bot-row-last">${f.ready ? t('bots.found_on', { kind, machine: f.machine_name || f.machine }) : f.note === 'api_local' ? t('bots.api_local') : t('bots.api_off')}</span></span>
+    <button type="button" class="btn sm" disabled=${busy || !f.ready} title=${f.ready ? '' : f.note === 'api_local' ? t('bots.api_local_hint') : t('bots.api_off_hint')} onClick=${connect}>${busy ? t('bots.checking') : t('bots.connect')}</button>
   </div>`;
 }
 
@@ -56,7 +57,7 @@ export function BotsSide() {
   return html`<div class="side-sec grow ses">
     <div class="side-list bot-side">
       ${list.map(b => html`<${BotRow} key=${b.id} b=${b} open=${b.id === openId && !route.id} sessions=${sessions[b.id]} />`)}
-      ${found.map(f => html`<${FoundRow} key=${f.via + f.profile} f=${f} />`)}
+      ${found.map(f => html`<${FoundRow} key=${f.machine + f.profile} f=${f} />`)}
       ${loaded && !list.length && !found.length && html`<p class="ses-empty">${t('bots.side_empty')}</p>`}
       ${current && html`<div class="side-sec-h ses-h bot-sub"><span class="ses-label">${t('bots.conversations_of', { name: current.name })}</span><span class="grow"></span>
         <button class="icon-btn" aria-label=${t('bots.refresh')} title=${t('bots.refresh')} onClick=${() => { refreshBots(); refreshSessions(current.id); }}><${Icon} n="refresh" /></button></div>`}

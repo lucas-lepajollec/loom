@@ -2,8 +2,8 @@
 
 ## [Unreleased]
 
-- **Bots** finds the other bots of a connected install, such as a new Hermes
-  profile, and connects one in a click. A bot added without choosing its
+- **Bots** finds Hermes bots on Loom's machines, each profile as a bot, with
+  nothing to connect first, and connects one in a click. A bot added without choosing its
   machine is matched to the Loom machine at its address. **New bot** asks
   Hermes to create the bot (a new profile with the given personality), so it
   exists in Hermes too.
