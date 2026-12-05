@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -164,4 +165,64 @@ func unloadCurrentDirect(ctx context.Context, n *engineNode, model string) error
 		return nil
 	}
 	return err
+}
+
+// linkNode is the address of a saved engine link, to call its own API.
+func linkNode(p storedEngineConnection) (*engineNode, error) {
+	key := ""
+	if p.SealedKey != "" {
+		var err error
+		if key, _, err = openInlineSecret(engineConnKeyAAD, p.SealedKey); err != nil {
+			return nil, err
+		}
+	}
+	// A saved llama.cpp link may be a router; a single-model server answers
+	// /models/unload with an error, which says it cannot unload.
+	return &engineNode{V1: p.URL, APIKey: key, Kind: p.Kind, Direct: true, Router: p.Kind == "llama.cpp" || p.Kind == "ik_llama.cpp"}, nil
+}
+
+// unloadEngineConnection frees a saved engine link, active or not: a link
+// used from a discussion keeps its model loaded without being Loom's engine.
+func unloadEngineConnection(ctx context.Context, id, model string) error {
+	p, err := findEngineConnection(id)
+	if err != nil {
+		return err
+	}
+	if n := currentEngineNode(); n != nil && n.Direct && connectionID(n.V1) == id {
+		return unloadCurrentDirect(ctx, n, model)
+	}
+	n, err := linkNode(p)
+	if err != nil {
+		return err
+	}
+	return unloadDirect(ctx, n, model)
+}
+
+// unloadEveryEngine frees every engine of this machine: Loom's own engine
+// and each saved link that can unload. It names the ones that did.
+func unloadEveryEngine(ctx context.Context) []string {
+	done := []string{}
+	if n := currentEngineNode(); n == nil || !n.Direct {
+		st := localEngine().Status()
+		if st.Active && st.Model != "" && localEngine().Unload(ctx, "") == nil {
+			done = append(done, "llama.cpp")
+		}
+	}
+	engineNodeMu.Lock()
+	saved, _ := engineConnectionsLocked()
+	engineNodeMu.Unlock()
+	for _, p := range saved {
+		if p.Machine != "" {
+			continue
+		}
+		if unloadEngineConnection(ctx, p.ID, "") == nil {
+			done = append(done, p.Name)
+		}
+	}
+	if n := currentEngineNode(); n != nil && n.Direct && !slices.ContainsFunc(saved, func(p storedEngineConnection) bool { return p.ID == connectionID(n.V1) }) {
+		if unloadCurrentDirect(ctx, n, "") == nil {
+			done = append(done, n.Hostname)
+		}
+	}
+	return done
 }
