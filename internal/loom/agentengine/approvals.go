@@ -163,6 +163,18 @@ func (a *approvals) resolve(sessionID, reason string) {
 
 func (a *approvals) dropSession(id string) { a.resolve(id, "session") }
 
+// answered resolves a request Loom has just answered, and remembers the
+// dialog then on screen so that it is not raised again while the CLI clears it.
+func (a *approvals) answered(sessionID string) {
+	if rs := a.e.get(sessionID); rs != nil {
+		rs.mu.Lock()
+		rs.answeredSig, rs.answeredAt = rs.dialogSig, time.Now()
+		rs.dialog = ""
+		rs.mu.Unlock()
+	}
+	a.resolve(sessionID, "answered")
+}
+
 // raiseFromHook records a dialog a CLI reported through its hooks.
 func (a *approvals) raiseFromHook(sessionID, kind, tool, summary, message string) {
 	a.raiseHook(&Approval{SessionID: sessionID, Kind: kind, ToolName: tool, ToolSummary: summary, Message: message})
@@ -302,7 +314,7 @@ func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 			if _, err := rs.input(t+"\r", true); err != nil {
 				return nil, err
 			}
-			a.resolve(it.SessionID, "answered")
+			a.answered(it.SessionID)
 			return it, nil
 		}
 	}
@@ -319,7 +331,7 @@ func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 		if err := rs.reviewArtifacts(req.Action == "approve" || (req.Action == "option" && req.Option == 1), req.Text); err != nil {
 			return nil, err
 		}
-		a.resolve(it.SessionID, "answered")
+		a.answered(it.SessionID)
 		return it, nil
 	}
 	// The dialog must still be on screen before a key is aimed at it.
@@ -386,7 +398,7 @@ func (a *approvals) answer(id string, req AnswerRequest) (*Approval, error) {
 		// The next level of the menu, or nothing: the screen tells.
 		return it, nil
 	}
-	a.resolve(it.SessionID, "answered")
+	a.answered(it.SessionID)
 	return it, nil
 }
 

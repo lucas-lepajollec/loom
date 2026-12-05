@@ -133,15 +133,18 @@ function SoulDialog({ bot, onClose }) {
   </${Modal}>`;
 }
 
-const TABS = ['profile', 'tasks', 'activity', 'sync'];
-const tabLabel = v => ({ profile: t('bots.tab_profile'), tasks: t('bots.tab_tasks'), activity: t('bots.tab_activity'), sync: t('bots.tab_sync') }[v]);
+export const TABS = ['profile', 'tasks', 'activity', 'sync'];
+export const tabLabel = v => ({ profile: t('bots.tab_profile'), tasks: t('bots.tab_tasks'), activity: t('bots.tab_activity'), sync: t('bots.tab_sync') }[v]);
 
-export function BotSheet({ bot }) {
+// La fiche du bot : dans le panneau à côté de la conversation (ses onglets en
+// tête), ou en pleine page (page=true, l'onglet vient de l'adresse).
+export function BotSheet({ bot, page, tab: shown }) {
   const ov = useStore(bots, s => s.overview[bot.id]);
   const [edit, setEdit] = useState(false);
   const [soul, setSoul] = useState(false);
-  const [tab, setTab] = useState(() => { try { const v = localStorage.getItem('loom.bots.tab'); return TABS.includes(v) ? v : 'profile'; } catch (_) { return 'profile'; } });
+  let [tab, setTab] = useState(() => { try { const v = localStorage.getItem('loom.bots.tab'); return TABS.includes(v) ? v : 'profile'; } catch (_) { return 'profile'; } });
   const pick = v => { setTab(v); try { localStorage.setItem('loom.bots.tab', v); } catch (_) {} };
+  if (page) tab = shown;
   useEffect(() => {
     refreshOverview(bot.id);
     const id = setInterval(() => document.visibilityState === 'visible' && refreshOverview(bot.id), 20000);
@@ -159,14 +162,14 @@ export function BotSheet({ bot }) {
   };
   const time = ov?.time;
   const cur = ov?.current;
-  return html`<div class="bot-sheet">
-    <div class="bot-hero">
+  return html`<div class=${cls('bot-sheet', page && 'bot-sheet-page')}>
+    ${!page && html`<div class="bot-hero">
       <button type="button" class="bot-hero-ava" aria-label=${t('bots.avatar_change')} title=${t('bots.avatar_change')} onClick=${() => setEdit(true)}><${BotFace} b=${bot} size=${52} /></button>
       <div class="bot-hero-t"><h2>${bot.name}</h2>
         ${bot.role && html`<p>${bot.role}</p>`}
         <small class="muted">${[kind?.label, machine && t('bots.on_machine', { machine }), st.online ? t('bots.online') : t('bots.offline')].filter(Boolean).join(' · ')}</small></div>
     </div>
-    <${Seg} value=${tab} label=${t('bots.sheet')} class="bot-tabs" options=${TABS.map(v => ({ value: v, label: tabLabel(v) }))} onChange=${pick} />
+    <${Seg} value=${tab} label=${t('bots.sheet')} class="bot-tabs" options=${TABS.map(v => ({ value: v, label: tabLabel(v) }))} onChange=${pick} />`}
 
     ${tab === 'profile' && html`
       <${Section} title=${t('bots.identity')}>

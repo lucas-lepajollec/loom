@@ -349,7 +349,9 @@ function onEvent(name, d) {
       bumpTurn(idOf(d)); break;
     case 'approval:pending': {
       const a = d?.id ? d : d?.item;
-      if (a?.id) setApprovals([...agents.get().approvals.filter(x => x.id !== a.id), a]);
+      // Le moteur ne tient qu'une demande par session : la nouvelle remplace
+      // l'ancienne, même si la fin de celle-ci n'est pas arrivée.
+      if (a?.id) setApprovals([...agents.get().approvals.filter(x => x.id !== a.id && x.sessionId !== a.sessionId), a]);
       break;
     }
     case 'approval:updated': {

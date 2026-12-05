@@ -45,6 +45,13 @@ type runtimeSession struct {
 	// dialogKind: "menu" when the dialog on screen opened right after a
 	// / command sent from Loom, "permission" otherwise.
 	dialogKind string
+	// dialogSig names the dialog last read off the screen; answeredSig the
+	// one on screen when Loom answered it, at answeredAt. A CLI takes a
+	// moment to clear a dialog once answered: until it does, that dialog is
+	// not a new request.
+	dialogSig   string
+	answeredSig string
+	answeredAt  time.Time
 	// driveMu is held while Loom types into a dialog or a picker; screen
 	// detection pauses meanwhile.
 	driveMu sync.Mutex

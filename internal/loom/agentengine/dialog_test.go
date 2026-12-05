@@ -3,6 +3,7 @@ package agentengine
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // Frames copied from the real CLIs (Antigravity 1.5.22, Codex 0.172.0).
@@ -169,5 +170,47 @@ func TestDialogExcerptShowsTheDialog(t *testing.T) {
 	got := dialogExcerpt(screen, strings.Index(screen, "Allow calling"))
 	if strings.Count(got, "prompt line") > 4 || !strings.Contains(got, "loom/loom_machine_run") || !strings.HasSuffix(got, "2. No\n") {
 		t.Fatalf("excerpt = %q", got)
+	}
+}
+
+// A CLI takes a moment to clear a dialog Loom answered: the dialog still on
+// screen must not come back as a new request (a second card, or one to
+// answer in the terminal), while the next dialog must.
+func TestAnsweredDialogIsNotRaisedAgain(t *testing.T) {
+	e := newTestEngine(t)
+	rs := newRuntimeSession(e, &Session{ID: "fixture", Status: "busy", Mode: "antigravity"})
+	e.sessions["fixture"] = rs
+	p := profileFor("antigravity")
+	rs.detectDialog(p, agyRunFrame)
+	if e.approval.forSession("fixture") == nil {
+		t.Fatal("the dialog should be raised")
+	}
+	e.approval.answered("fixture")
+	rs.detectDialog(p, agyRunFrame)
+	if a := e.approval.forSession("fixture"); a != nil {
+		t.Fatalf("the answered dialog came back: %+v", a)
+	}
+	// Past the grace period, the same dialog still on screen stays answered.
+	rs.mu.Lock()
+	rs.answeredAt = time.Now().Add(-time.Minute)
+	rs.mu.Unlock()
+	rs.detectDialog(p, agyRunFrame)
+	if a := e.approval.forSession("fixture"); a != nil {
+		t.Fatalf("the answered dialog came back later: %+v", a)
+	}
+	// Another dialog is a new request.
+	rs.detectDialog(p, agyQuestion)
+	if a := e.approval.forSession("fixture"); a == nil || a.Kind != "question" {
+		t.Fatalf("the next dialog should be raised: %+v", a)
+	}
+	// Once the screen has no dialog, the same one asked again is new.
+	e.approval.answered("fixture")
+	rs.mu.Lock()
+	rs.answeredAt = time.Time{}
+	rs.mu.Unlock()
+	rs.detectDialog(p, "────\n> \n────\n")
+	rs.detectDialog(p, agyRunFrame)
+	if e.approval.forSession("fixture") == nil {
+		t.Fatal("a dialog asked again after leaving the screen should be raised")
 	}
 }
