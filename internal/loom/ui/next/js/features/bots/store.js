@@ -5,7 +5,7 @@ import { createStore } from '../../core/lib.js';
 import { get, post, request } from '../../core/api.js';
 import { visibleRefresh, singleFlight } from '../../core/poll.js';
 
-export const bots = createStore({ loaded: false, list: [], kinds: [], error: '', sessions: {}, overview: {}, adding: false, found: [], installs: [] });
+export const bots = createStore({ loaded: false, list: [], kinds: [], error: '', sessions: {}, overview: {}, adding: false, found: [], installs: [], sync: {} });
 
 export const refreshBots = singleFlight(async () => {
   try {
@@ -111,4 +111,31 @@ export function toolLabel(name) {
   const m = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name || '');
   if (!m) return name || '';
   return m[1].charAt(0).toUpperCase() + m[1].slice(1) + ' · ' + m[2];
+}
+
+// Synchro du bot : ses droits sur les outils de Loom, la passerelle écrite
+// dans ses réglages MCP, et ce qui est copié sur sa machine.
+// La réponse ne porte l'état de la passerelle (link) que quand il est relu.
+export const mergeSync = (id, v) => bots.set({ sync: { ...bots.get().sync, [id]: { ...bots.get().sync[id], ...v } } });
+const enc = id => '/api/bots/' + encodeURIComponent(id);
+export async function loadSync(id, state) {
+  const r = await get(enc(id) + '/sync' + (state ? '?state=1' : ''), { timeout: 30000 }).catch(e => ({ ok: false, error: e.message }));
+  if (r?.ok) mergeSync(id, r.sync);
+  return r;
+}
+export async function saveSync(id, patch) {
+  const r = await post(enc(id) + '/sync', patch);
+  if (r?.ok) mergeSync(id, r.sync);
+  return r;
+}
+export const linkLoom = (id, body) => post(enc(id) + '/sync/link', body, { timeout: 90000 });
+export const runSync = id => post(enc(id) + '/sync/run', {}, { timeout: 660000 });
+export const loadSoul = id => get(enc(id) + '/soul', { timeout: 60000 });
+export const saveSoul = (id, text) => post(enc(id) + '/soul', { text }, { timeout: 90000 });
+
+// Les conversations du bot ouvert sont relues souvent : celles qui
+// commencent ailleurs (Matrix, une tâche, l'app Hermes) apparaissent seules.
+export function watchSessions(id) {
+  if (!id) return undefined;
+  return visibleRefresh(() => refreshSessions(id), 8000);
 }

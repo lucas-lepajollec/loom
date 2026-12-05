@@ -19,6 +19,8 @@ export function BotFace({ b, size, off }) {
 }
 
 export const sourceLabel = s => ({ api_server: 'Loom', local: t('bots.src_local'), cron: t('bots.src_cron'), oneshot: t('bots.src_oneshot') }[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1) : ''));
+// « à l'instant », « il y a 4 min ».
+export const since = ms => Date.now() - ms < 50000 ? t('bots.just_now') : t('bots.ago', { when: ago(ms) });
 export const sessionTitle = s => s.title || (s.preview ? s.preview.slice(0, 60) : t('bots.untitled'));
 
 function BotRow({ b, open, sessions }) {

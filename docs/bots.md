@@ -57,9 +57,11 @@ it in its own apps; Loom then connects to it like any other profile.
   (`profile.yaml` and `assets/avatar.*` of its profile). Renaming the bot in
   Loom writes `display_name` and `description` there, so Hermes shows the
   same.
-- The **bot sheet** shows what the bot is doing right now, its objectives, the
-  time it spent working today and over seven days, its recent conversations,
-  scheduled tasks and channels. Scheduled tasks can be run, paused, resumed,
+- The **bot sheet** has four tabs. **Profile**: engine, machine, model,
+  personality (the bot's `SOUL.md`, editable), channels and Loom tools.
+  **Tasks**: objectives and scheduled tasks. **Activity**: what the bot is
+  doing right now, the time it spent working today and over seven days, and
+  its recent conversations. **Sync**: see below. Scheduled tasks can be run, paused, resumed,
   deleted or added; they stay in Hermes and run even when Loom is closed.
 - **Objectives** are tasks the bot pursues on its own until they are done or
   blocked. For Hermes they are Kanban tasks in goal mode, assigned to the
@@ -76,6 +78,46 @@ adapter returns "not supported" for what its engine does not offer.
 
 ## Loom's tools in the bot
 
-A bot reaches Loom's tools (machines, connections, files, subagents) through
-the MCP gateway like any other MCP client. Configure the gateway URL and a
-token in the bot's own MCP settings; Loom never writes the bot's settings.
+A bot reaches Loom's tools (second brain, memory, machines, connections,
+coding agents) through the MCP gateway like any other MCP client. In the bot
+sheet, **Sync > Give Loom's tools** creates a key for this bot alone and
+writes the gateway in the bot's own MCP settings (for Hermes, `mcp_servers`
+in its profile's `config.yaml`), at the address the bot's machine reaches
+Loom. Hermes loads it at its next check of its MCP servers. **Remove the
+tools** deletes the entry and the key stops working; removing the bot from
+Loom revokes it too and takes it out of the bot's settings.
+
+**Profile > Loom tools** sets what the bot may do, per area: read and write,
+ask (reads pass, each write waits for your approval in Loom), read only, or
+no access. These rights apply to calls made with the bot's own key, on top of
+Loom's permissions.
+
+## Local copy
+
+With **Tools and local copy**, Loom also copies to the bot's machine:
+
+- the **second brain**: a source with a Git remote is cloned under
+  `<profile>/loom/brain/<source>/` and pulled at each sync; the bot commits
+  and pushes its own writes, and a sync sends commits it could not push. An
+  address that uses an SSH alias of Loom's machine is expanded. When the
+  bot's machine cannot clone (no access to the repository), and for a source
+  without a remote, the bot gets a read-only copy of the Markdown files
+  instead (up to 4 MB compressed), and the sync says why. Credential files
+  are never copied. A copy that holds writes not sent back is never deleted;
+- Loom's **skills**, under the bot's skills in `loom/`, with a
+  `loom-offline` skill that tells the bot where its copy is when Loom's tools
+  do not answer;
+- chosen **connections**, written as `loom-<name>` MCP servers in the bot's
+  settings, with their credentials only after you confirm.
+
+The bot's memory and conversations belong to its engine: Loom never copies
+them. Loom syncs every 30 minutes, and **Sync now** runs it at once. Writes go
+through the bot machine's Loom node, so the bot's machine must be a Loom
+machine.
+
+## Conversations
+
+The sidebar re-reads the open bot's conversations every few seconds while
+the page is visible: a conversation started on a chat channel, in the bot's
+own app or by a scheduled task appears by itself, and the open conversation
+shows its new messages.

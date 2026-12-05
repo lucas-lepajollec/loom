@@ -113,3 +113,15 @@ img.bot-pic{object-fit:cover;display:block}
 .bot-approval .bot-row-actions{justify-content:flex-start;flex-wrap:wrap}
 .bot-job-actions{display:flex;gap:2px;flex:none}
 .bot-job .icon-btn{width:28px;height:28px}
+
+/* Onglets de la fiche, droits sur les outils de Loom, synchro */
+.bot-tabs{width:100%}
+.bot-tabs button{flex:1}
+.bot-access select{width:auto;max-width:150px}
+.bot-sync-item{align-items:center}
+.bot-sync-item small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-conn-pick{display:flex;flex-direction:column;gap:6px;padding:4px 0 0 12px}
+.bot-sync > .seg{width:100%}
+.bot-sync > .seg button{flex:1}
+.bot-soul{width:100%;min-height:320px;font-size:12.5px;line-height:1.55;resize:vertical}
+.bot-synced{font-size:12px;white-space:nowrap}

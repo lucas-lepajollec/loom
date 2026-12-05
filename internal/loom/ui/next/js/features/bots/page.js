@@ -7,15 +7,15 @@ import { t } from '../../core/i18n.js';
 import { md } from '../chat/md.js';
 import { Icon } from '../../ui/icons.js';
 import { Empty } from '../../ui/controls.js';
-import { go } from '../../core/state.js';
+import { go, app } from '../../core/state.js';
 import { usePhone } from '../../core/viewport.js';
 import { BackButton } from '../../app/phone-nav.js';
 import { Minimap } from '../conversation/minimap.js';
 import { JumpBottom, Step, WorkFold } from '../conversation/kit.js';
 import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
-import { bots, watchBots, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel, runAction, loadModels } from './store.js';
+import { bots, watchBots, watchSessions, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel, runAction, loadModels } from './store.js';
 import { toast } from '../../ui/dialog.js';
-import { sessionTitle, sourceLabel, FoundRow, BotFace } from './side.js';
+import { sessionTitle, sourceLabel, FoundRow, BotFace, since } from './side.js';
 import { BotSheet } from './sheet.js';
 import { BotDialog } from './edit.js';
 
@@ -100,16 +100,38 @@ function BotChat({ bot, sid, phone }) {
   const abort = useRef(null), run = useRef('');
   const box = useRef(), stick = useRef(true), col = useRef();
   const session = useStore(bots, s => (s.sessions[bot.id] || []).find(x => x.id === sid));
+  const remoteLive = useStore(bots, s => s.overview[bot.id]?.current?.id === sid && !!sid);
+  // La conversation suit ce qui arrive d'ailleurs (Matrix, l'app Hermes, une
+  // tâche) : la liste est relue souvent, et les messages quand elle change.
+  const shown = useRef(''), [synced, setSynced] = useState(0), [, tick] = useState(0);
+  const stampOf = x => x ? x.messages + ':' + x.last_active : '';
+  const stamp = stampOf(session);
+  useEffect(() => watchSessions(bot.id), [bot.id]);
+  useEffect(() => { const id = setInterval(() => tick(n => n + 1), 30000); return () => clearInterval(id); }, []);
+  useEffect(() => {
+    if (!sid || !stamp || busy || abort.current || items === null) return undefined;
+    if (!shown.current) { shown.current = stamp; return undefined; }
+    if (shown.current === stamp) return undefined;
+    shown.current = stamp;
+    let alive = true;
+    loadMessages(bot.id, sid).then(m => { if (alive && !abort.current) { setItems(m); setSynced(Date.now()); } }).catch(() => {});
+    return () => { alive = false; };
+  }, [stamp, busy, items === null]);
+  useEffect(() => {
+    if (!remoteLive) return undefined;
+    const id = setInterval(() => document.visibilityState === 'visible' && refreshOverview(bot.id), 6000);
+    return () => clearInterval(id);
+  }, [remoteLive, bot.id]);
   useThreadScroll(box, stick, [items === null]);
   useDockHeight(col);
   useLayoutEffect(() => { const el = box.current; if (el && stick.current) el.scrollTop = el.scrollHeight; });
   useEffect(() => {
     if (abort.current) return; // la conversation vient d'être créée par l'envoi en cours
-    setError('');
+    setError(''); shown.current = '';
     if (!sid) { setItems([]); return; }
     setItems(null);
     let alive = true;
-    loadMessages(bot.id, sid).then(m => alive && setItems(m)).catch(e => { if (alive) { setItems([]); setError(e.message); } });
+    loadMessages(bot.id, sid).then(m => { if (alive) { setItems(m); setSynced(Date.now()); } }).catch(e => { if (alive) { setItems([]); setError(e.message); } });
     return () => { alive = false; };
   }, [bot.id, sid]);
   const toggleSheet = () => { const v = !sheet; setSheet(v); try { localStorage.setItem('loom.bots.sheet', v ? '1' : '0'); } catch (_) {} };
@@ -137,7 +159,12 @@ function BotChat({ bot, sid, phone }) {
       if (e.name !== 'AbortError') patch(m => { m.error = e.message; });
     } finally {
       abort.current = null; run.current = ''; setBusy(false);
-      refreshSessions(bot.id); refreshOverview(bot.id);
+      // Ce tour est déjà affiché : sa trace dans la liste ne recharge rien.
+      refreshSessions(bot.id).then(() => {
+        const now = (bots.get().sessions[bot.id] || []).find(x => x.id === app.get().route.id);
+        shown.current = stampOf(now); setSynced(Date.now());
+      });
+      refreshOverview(bot.id);
     }
   };
   // Arrêter, c'est demander à Hermes d'interrompre le tour (couper le flux
@@ -169,6 +196,7 @@ function BotChat({ bot, sid, phone }) {
           <${BotFace} b=${bot} size=${28} off=${!online} />
           <span><b>${bot.name}</b><small>${title}${session?.source ? ' · ' + sourceLabel(session.source) : ''}</small></span></a>
         <span class="grow"></span>
+        ${sid && synced > 0 && !phone && html`<small class="muted bot-synced" title=${new Date(synced).toLocaleString()}>${t('bots.synced', { when: since(synced) })}</small>`}
         <button class=${cls('icon-btn', sheet && 'on')} aria-label=${t('bots.sheet')} title=${t('bots.sheet')} onClick=${toggleSheet}><${Icon} n=${phone ? 'more' : 'panel'} /></button>
       </header>
       <div class="cv-wrap">${!phone && items?.length > 2 && html`<${Minimap} scroller=${box} />`}
@@ -177,7 +205,8 @@ function BotChat({ bot, sid, phone }) {
             : !items.length ? html`<div class="welcome anim-rise"><div class="welcome-in bot-welcome">
                 <${BotFace} b=${bot} size=${72} />
                 <h1>${bot.name}</h1><p>${error || bot.role || t('bots.welcome')}</p></div></div>`
-            : html`<div class="thread-in">${items.map((m, i) => html`<${Message} key=${i} m=${m} live=${busy && i === items.length - 1} onAnswer=${answer} />`)}</div>`}
+            : html`<div class="thread-in">${items.map((m, i) => html`<${Message} key=${i} m=${m} live=${busy && i === items.length - 1} onAnswer=${answer} />`)}
+                ${remoteLive && !busy && html`<div class="msg-ai"><${Step} live>${t('bots.answering_elsewhere', { name: bot.name })}</${Step}></div>`}</div>`}
         </div><${JumpBottom} scroller=${box} watch=${items?.length || 0} /></div>
       <${Composer} bot=${bot} busy=${busy} onSend=${send} onStop=${stop} />
     </div>
