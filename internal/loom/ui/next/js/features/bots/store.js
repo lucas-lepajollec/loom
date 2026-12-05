@@ -55,6 +55,18 @@ export const saveBot = body => post('/api/bots/save', body);
 export const deleteBot = id => post('/api/bots/delete', { id });
 export const addTask = (id, title, body) => post('/api/bots/' + encodeURIComponent(id) + '/tasks', { title, body });
 export const runJob = (id, job) => post('/api/bots/' + encodeURIComponent(id) + '/jobs/' + encodeURIComponent(job) + '/run', {});
+export const jobAction = (id, job, action) => post('/api/bots/' + encodeURIComponent(id) + '/jobs/' + encodeURIComponent(job) + '/' + action, {});
+export const createJob = (id, job) => post('/api/bots/' + encodeURIComponent(id) + '/jobs', job);
+// Un tour en cours : répondre à une demande d'accord, ou l'arrêter.
+export const runAction = (id, run, action, body = {}) => post('/api/bots/' + encodeURIComponent(id) + '/runs/' + encodeURIComponent(run) + '/' + action, body);
+
+// Les modèles du bot (ceux de ses fournisseurs connectés), lus une fois.
+const modelLoads = {};
+export function loadModels(id) {
+  return (modelLoads[id] ||= get('/api/bots/' + encodeURIComponent(id) + '/models')
+    .then(r => r?.ok ? r.models : null).catch(() => null)
+    .then(m => { if (!m) delete modelLoads[id]; return m; }));
+}
 
 export async function loadMessages(id, sid) {
   const r = await get('/api/bots/' + encodeURIComponent(id) + '/sessions/' + encodeURIComponent(sid) + '/messages');
@@ -64,10 +76,10 @@ export async function loadMessages(id, sid) {
 
 // Envoie un message ; onEvent reçoit delta, tool, tool_done, session, done,
 // error. sid « new » ouvre une conversation : l'événement session donne son id.
-export async function sendToBot(id, sid, text, onEvent, signal) {
+export async function sendToBot(id, sid, text, onEvent, signal, opts = {}) {
   const r = await request('/api/bots/' + encodeURIComponent(id) + '/sessions/' + encodeURIComponent(sid || 'new') + '/send', {
     method: 'POST', retryAuth: false, timeout: 3600000, signal,
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, ...opts }),
   });
   if (!r.ok || !r.headers.get('Content-Type')?.includes('text/event-stream')) {
     let msg = 'HTTP ' + r.status;

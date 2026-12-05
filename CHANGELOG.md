@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Bots** connect fully to Hermes: Hermes's approval requests are answered
+  in the conversation and **Stop** really interrupts the bot. The composer
+  chooses the model of the next message. The bot sheet manages its scheduled
+  tasks (add, pause, resume, delete). The bot's name, description and
+  picture come from Hermes, and renaming it in Loom writes them back.
 - **Bots**: connecting a bot found on a machine uses its API port; it failed
   before ("the bot does not answer").
 - **Agents**: a CLI dialog first seen while it was still drawing can now be

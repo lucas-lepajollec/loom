@@ -45,10 +45,22 @@ it in its own apps; Loom then connects to it like any other profile.
 - **Bots mode** in the sidebar lists the bots like a messaging app, and the
   conversations of the open bot, whatever started them (Loom, a chat channel,
   a scheduled task).
-- A **conversation** streams the bot's answer and the tools it uses.
+- A **conversation** streams the bot's answer, what it says while working,
+  and the tools it uses. When Hermes asks for approval before a command (its
+  manual approval mode), the request appears in the conversation with the
+  same choices as in Hermes: once, for this conversation, always, or deny.
+  **Stop** asks Hermes to interrupt the turn; closing the stream alone would
+  leave it running.
+- The composer picks the **model** of the next message among the providers
+  the bot is signed in to; by default the bot uses its own model.
+- The bot's **name, description and picture** are the ones Hermes shows
+  (`profile.yaml` and `assets/avatar.*` of its profile). Renaming the bot in
+  Loom writes `display_name` and `description` there, so Hermes shows the
+  same.
 - The **bot sheet** shows what the bot is doing right now, its objectives, the
   time it spent working today and over seven days, its recent conversations,
-  scheduled tasks and channels.
+  scheduled tasks and channels. Scheduled tasks can be run, paused, resumed,
+  deleted or added; they stay in Hermes and run even when Loom is closed.
 - **Objectives** are tasks the bot pursues on its own until they are done or
   blocked. For Hermes they are Kanban tasks in goal mode, assigned to the
   bot's profile. Hermes has no HTTP API for its board, so this needs the bot's

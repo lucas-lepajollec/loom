@@ -9,6 +9,7 @@ import { Seg } from '../../ui/controls.js';
 import { Icon } from '../../ui/icons.js';
 import { BotAvatar, newSeed } from '../../ui/bot-avatar.js';
 import { bots, saveBot, refreshBots, refreshFound } from './store.js';
+import { BotFace } from './side.js';
 
 // Choisir l'avatar : la graine, ou une lettre posée dessus.
 export function AvatarPicker({ value, name, onChange }) {
@@ -59,14 +60,15 @@ export function BotDialog({ bot, onClose }) {
     <div class="bot-form">
       ${!bot && installs.length > 0 && html`<${Seg} value=${mode} label=${t('bots.add_title')} options=${[{ value: 'create', label: t('bots.mode_create') }, { value: 'connect', label: t('bots.mode_connect') }]} onChange=${setMode} />`}
       <div class="bot-form-id">
-        <${BotAvatar} seed=${v.avatar.seed} glyph=${v.avatar.glyph} size=${64} />
+        ${bot?.picture ? html`<${BotFace} b=${bot} size=${64} />` : html`<${BotAvatar} seed=${v.avatar.seed} glyph=${v.avatar.glyph} size=${64} />`}
         <div class="bot-form-fields">
           <label class="field"><span>${t('bots.name')}</span><input class="input" value=${v.name} placeholder=${creating ? t("bots.name_ph_new") : "Hermes"} onInput=${e => set({ name: e.target.value })} /></label>
           ${creating ? html`<label class="field"><span>${t('bots.soul')}</span><textarea class="input" rows="4" value=${v.role} placeholder=${t('bots.soul_ph')} onInput=${e => set({ role: e.target.value })}></textarea><small>${t('bots.soul_hint')}</small></label>`
             : html`<label class="field"><span>${t('bots.role')}</span><input class="input" value=${v.role} placeholder=${t('bots.role_ph')} onInput=${e => set({ role: e.target.value })} /></label>`}
+          ${bot?.profile && bot?.machine && html`<small class="note">${t('bots.identity_in_engine', { engine: (kind.label || v.kind).split(' ')[0] })}</small>`}
         </div>
       </div>
-      <${AvatarPicker} value=${v.avatar} name=${v.name} onChange=${avatar => set({ avatar })} />
+      ${!bot?.picture && html`<${AvatarPicker} value=${v.avatar} name=${v.name} onChange=${avatar => set({ avatar })} />`}
       ${creating && installs.length > 1 && html`<label class="field"><span>${t('bots.create_in')}</span><select class="input" value=${via} onChange=${e => setVia(e.target.value)}>
         ${installs.map(i => html`<option value=${i.kind + '|' + i.machine}>${(kinds.find(k => k.id === i.kind)?.label || i.kind) + ' · ' + (i.machine_name || i.machine)}</option>`)}</select></label>`}
       ${!creating && html`<div class="bot-connect-fields">

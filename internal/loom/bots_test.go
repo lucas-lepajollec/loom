@@ -2,12 +2,16 @@ package loom
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // fakeHermes answers like the Hermes Agent API server, and only with the key.
@@ -38,7 +42,28 @@ func fakeHermes(t *testing.T) *httptest.Server {
 			{"role":"assistant","content":"Tout est à jour.","timestamp":5}]}`))
 	}))
 	mux.HandleFunc("POST /api/sessions/s1/chat/stream", auth(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("event: run.started\ndata: {}\n\nevent: tool.started\ndata: {\"tool_name\":\"terminal\",\"preview\":\"date\"}\n\nevent: tool.completed\ndata: {\"tool_name\":\"terminal\"}\n\nevent: assistant.delta\ndata: {\"delta\":\"Il est \"}\n\nevent: assistant.delta\ndata: {\"delta\":\"8 h.\"}\n\nevent: run.completed\ndata: {}\n\n"))
+		if !strings.Contains(readAll(r), `"model":"m2","provider":"p2"`) {
+			w.WriteHeader(400)
+			return
+		}
+		_, _ = w.Write([]byte("event: run.started\ndata: {\"run_id\":\"run_1\"}\n\nevent: approval.request\ndata: {\"run_id\":\"run_1\",\"command\":\"rm -rf /tmp/x\",\"description\":\"dangerous\",\"choices\":[\"once\",\"session\",\"deny\"]}\n\nevent: tool.started\ndata: {\"tool_name\":\"terminal\",\"preview\":\"date\"}\n\nevent: tool.completed\ndata: {\"tool_name\":\"terminal\"}\n\nevent: assistant.delta\ndata: {\"delta\":\"Il est \"}\n\nevent: assistant.delta\ndata: {\"delta\":\"8 h.\"}\n\nevent: run.completed\ndata: {}\n\n"))
+	}))
+	mux.HandleFunc("POST /v1/runs/run_1/approval", auth(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(readAll(r), `"choice":"session"`) {
+			w.WriteHeader(400)
+		}
+	}))
+	mux.HandleFunc("POST /v1/runs/run_1/stop", auth(func(w http.ResponseWriter, r *http.Request) {}))
+	mux.HandleFunc("POST /api/jobs", auth(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"job":{"id":"j2","schedule_display":"every 1h"}}`))
+	}))
+	mux.HandleFunc("POST /api/jobs/j1/resume", auth(func(w http.ResponseWriter, r *http.Request) {}))
+	mux.HandleFunc("DELETE /api/jobs/j1", auth(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"error":"Job is running"}`))
+	}))
+	mux.HandleFunc("GET /api/model/options", auth(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"model":"m1","provider":"p1","providers":[{"slug":"p0","name":"Off","authenticated":false,"models":["x"]},{"slug":"p2","name":"Two","authenticated":true,"models":["m2"]},{"slug":"p1","name":"One","is_current":true,"authenticated":true,"models":["m1","m2"]}]}`))
 	}))
 	mux.HandleFunc("GET /api/jobs", auth(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"jobs":[{"id":"j1","name":"Rapport","schedule_display":"every day at 08:00","state":"paused"}]}`))
@@ -76,11 +101,11 @@ func TestHermesBotAdapter(t *testing.T) {
 	}
 
 	var got []string
-	err = a.Send(ctx, "s1", "heure ?", func(ev botStreamEvent) error {
-		got = append(got, ev.Type+":"+ev.Text+ev.Name)
+	err = a.Send(ctx, "s1", "heure ?", botSendOptions{Model: "m2", Provider: "p2"}, func(ev botStreamEvent) error {
+		got = append(got, ev.Type+":"+ev.Text+ev.Name+ev.Run+ev.Command+strings.Join(ev.Choices, ","))
 		return nil
 	})
-	want := "tool:terminal|tool_done:terminal|delta:Il est |delta:8 h.|done:"
+	want := "run:run_1|approval:dangerousrun_1rm -rf /tmp/xonce,session,deny|tool:terminal|tool_done:terminal|delta:Il est |delta:8 h.|done:"
 	if err != nil || strings.Join(got, "|") != want {
 		t.Fatalf("stream = %q, %v", strings.Join(got, "|"), err)
 	}
@@ -90,9 +115,60 @@ func TestHermesBotAdapter(t *testing.T) {
 		t.Fatalf("jobs = %+v, %v", jobs, err)
 	}
 
+	rc := a.(botRunControl)
+	if err := rc.Approve(ctx, "run_1", "session"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if err := rc.Stop(ctx, "run_1"); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	ja := a.(botJobAdmin)
+	if j, err := ja.CreateJob(ctx, botJobInput{Name: "N", Schedule: "every 1h", Prompt: "p"}); err != nil || j.ID != "j2" || j.Schedule != "every 1h" {
+		t.Fatalf("create job = %+v, %v", j, err)
+	}
+	if err := ja.SetJobPaused(ctx, "j1", false); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if err := ja.DeleteJob(ctx, "j1"); err == nil || err.Error() != "Job is running" {
+		t.Fatalf("delete error = %v", err)
+	}
+	models, err := a.(botModelPicker).Models(ctx)
+	if err != nil || models.Current.Model != "m1" || len(models.Providers) != 2 || models.Providers[0].ID != "p1" {
+		t.Fatalf("models = %+v, %v", models, err)
+	}
+
 	// Without a Loom machine, the board is not reachable: the page says so.
 	if _, err := a.Tasks(ctx); err != errBotUnsupported {
 		t.Fatalf("tasks without machine: %v", err)
+	}
+}
+
+func readAll(r *http.Request) string {
+	b, _ := io.ReadAll(r.Body)
+	return string(b)
+}
+
+func TestHermesIdentity(t *testing.T) {
+	yml := base64.StdEncoding.EncodeToString([]byte("description: Coordinates.\nui_meta:\n  hermes-bots:\n    title: Chef\n    color: blue\n"))
+	out := "P\tdefault\t\nP\torch\tFrom SOUL.\nY\torch\t" + yml + "\nG\torch\tavatar.png@5\n"
+	got := parseHermesProfiles(out)
+	if len(got) != 2 || got[1].Name != "Chef" || got[1].Role != "Coordinates." || got[1].Picture != "avatar.png@5" || got[0].Name != "" {
+		t.Fatalf("profiles = %+v", got)
+	}
+	// Renaming from Loom writes the fields the Hermes app reads, keeps the rest.
+	data, err := setHermesIdentity([]byte("description: old\ndescription_auto: true\nprevious_names: [a]\nui_meta:\n  hermes-bots:\n    title: Chef\n    color: blue\n"), "Boss", "Leads.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m hermesProfileMeta
+	var all map[string]any
+	_ = yaml.Unmarshal(data, &m)
+	_ = yaml.Unmarshal(data, &all)
+	if m.Name() != "Boss" || m.DisplayName != "Boss" || m.Description != "Leads." || all["description_auto"] != false || all["previous_names"] == nil || !strings.Contains(string(data), "color: blue") {
+		t.Fatalf("written = %s", data)
+	}
+	if data, err := setHermesIdentity(nil, "New", ""); err != nil || !strings.Contains(string(data), "display_name: New") {
+		t.Fatalf("empty file = %s, %v", data, err)
 	}
 }
 
@@ -199,5 +275,16 @@ func TestHermesInstallAddress(t *testing.T) {
 	h.bot.Machine = "local"
 	if f := h.withAddress(parseHermesProfiles(local), local); !f[0].Ready || f[0].URL != "http://127.0.0.1:8642" {
 		t.Fatalf("same machine = %+v", f)
+	}
+}
+
+func TestHermesStreamStopped(t *testing.T) {
+	var got []string
+	_ = hermesRelayStream(strings.NewReader("event: assistant.delta\ndata: {\"delta\":\"a\"}\n\nevent: run.cancelled\ndata: {}\n\n"), "s", func(ev botStreamEvent) error {
+		got = append(got, ev.Type)
+		return nil
+	})
+	if strings.Join(got, ",") != "delta,stopped" {
+		t.Fatalf("events = %v", got)
 	}
 }

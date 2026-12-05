@@ -10,6 +10,14 @@ import { ago } from '../agents/rail.js';
 import { bots, refreshBots, refreshSessions, watchBots, connectFound } from './store.js';
 import { toast } from '../../ui/dialog.js';
 
+// L'image du bot quand son moteur en a une (l'avatar d'un profil Hermes),
+// sinon la marque tissée de Loom.
+export function BotFace({ b, size, off }) {
+  const [broken, setBroken] = useState('');
+  if (b?.picture && broken !== b.picture) return html`<img class=${cls('bot-ava bot-pic', off && 'off')} src=${'/api/bots/' + encodeURIComponent(b.id) + '/picture?v=' + encodeURIComponent(b.picture)} width=${size} height=${size} alt="" loading="lazy" onError=${() => setBroken(b.picture)} />`;
+  return html`<${BotAvatar} seed=${b?.avatar?.seed} glyph=${b?.avatar?.glyph} size=${size} class=${cls(off && 'off')} />`;
+}
+
 export const sourceLabel = s => ({ api_server: 'Loom', local: t('bots.src_local'), cron: t('bots.src_cron'), oneshot: t('bots.src_oneshot') }[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1) : ''));
 export const sessionTitle = s => s.title || (s.preview ? s.preview.slice(0, 60) : t('bots.untitled'));
 
@@ -18,7 +26,7 @@ function BotRow({ b, open, sessions }) {
   const busy = b.status?.active_runs > 0;
   const line = !b.status?.online ? t('bots.offline') : last ? sessionTitle(last) : (b.role || t('bots.no_conversation'));
   return html`<a class=${cls('chat-link ses-row bot-row', busy && 'is-busy')} href=${'#/bots/' + encodeURIComponent(b.id)} aria-current=${open ? 'page' : undefined}>
-    <${BotAvatar} seed=${b.avatar?.seed} glyph=${b.avatar?.glyph} size=${30} class=${cls(!b.status?.online && 'off')} />
+    <${BotFace} b=${b} size=${30} off=${!b.status?.online} />
     <span class="bot-row-text">
       <span class="bot-row-top"><b>${b.name}</b>${busy ? html`<span class="loom-pulse ses-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`
         : last && html`<small>${ago(last.last_active * 1000)}</small>`}</span>
@@ -31,7 +39,7 @@ function BotRow({ b, open, sessions }) {
 export function FoundRow({ f }) {
   const [busy, setBusy] = useState(false);
   const kind = bots.get().kinds.find(k => k.id === f.kind)?.label?.split(' ')[0] || f.kind;
-  const name = f.profile === 'default' ? kind : f.profile.charAt(0).toUpperCase() + f.profile.slice(1);
+  const name = f.name || (f.profile === 'default' ? kind : f.profile.charAt(0).toUpperCase() + f.profile.slice(1));
   const connect = async () => {
     setBusy(true);
     const r = await connectFound(f);
