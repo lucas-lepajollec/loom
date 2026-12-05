@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 - **Unload** works with every engine: Loom's llama.cpp, a llama.cpp router,
-  Ollama, LM Studio (0.4 and newer), vLLM (sleep mode) and SGLang free the
+  Ollama, LM Studio (0.4 and newer), Strata, Basalt, TabbyAPI, Lemonade,
+  vLLM (sleep mode) and SGLang free the
   model through their own API and stay ready; an engine Loom started that
   has no such API is stopped. **Unload** is a button on the Library's engine
   card, on each serving model of the other engines, and in the corner of the

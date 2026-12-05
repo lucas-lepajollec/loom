@@ -119,6 +119,23 @@ func unloadDirect(ctx context.Context, n *engineNode, model string) error {
 			}
 		}
 		return each(loaded, func(id string) error { return post("/models/unload", map[string]string{"model": id}) })
+	case n.Kind == "strata" || n.Kind == "basalt":
+		// Both serve one model and free the GPU between requests on /unload;
+		// a request still running answers 409, so wait for it a little.
+		code, err := directPOST(ctx, base, "/unload?wait=30", key, map[string]any{})
+		switch {
+		case err != nil:
+			return fmt.Errorf("engine unreachable: %w", err)
+		case code == http.StatusConflict:
+			return errors.New("a request is still running: unload again once it ends")
+		case code < 200 || code > 299:
+			return fmt.Errorf("/unload: HTTP %d", code)
+		}
+		return nil
+	case n.Kind == "tabbyapi":
+		return post("/v1/model/unload", map[string]any{})
+	case n.Kind == "lemonade":
+		return post("/api/v1/unload", map[string]any{})
 	case n.Kind == "vllm":
 		// Sleep mode frees the weights and the KV cache; vLLM wakes on /wake_up.
 		if post("/sleep?level=1", map[string]any{}) == nil {
