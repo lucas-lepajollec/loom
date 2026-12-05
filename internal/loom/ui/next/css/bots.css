@@ -130,3 +130,15 @@ img.bot-pic{object-fit:cover;display:block}
 .bot-line-id .set-label small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bot-line .set-c{display:flex;align-items:center;gap:6px}
 .bot-sheet .bot-sheet{padding:0}
+/* Pages d'un bot : fiche, tâches, activité, synchro en pleine page */
+.bot-page{display:flex;flex-direction:column;gap:18px;max-width:820px}
+.bot-page-h{display:flex;align-items:center;gap:14px}
+.bot-page-h h1{margin:0;font-size:26px}
+.bot-page-h p{margin:2px 0 0;font-size:13px}
+.bot-page-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line-soft);overflow-x:auto;scrollbar-width:none}
+.bot-page-tabs a{padding:8px 10px;margin-bottom:-1px;font-size:14px;color:var(--text-3);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+.bot-page-tabs a:hover{color:var(--text-2)}
+.bot-page-tabs a[aria-current="page"]{color:var(--text);border-bottom-color:var(--text)}
+.bot-top .bot-page-tabs{border-bottom:0;margin-left:14px;gap:0}
+.bot-top .bot-page-tabs a{padding:6px 8px;font-size:13px;border-bottom:0}
+.bot-sheet-page{padding:0}

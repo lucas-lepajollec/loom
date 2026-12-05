@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Agents**: a dialog answered from Loom no longer comes back while the CLI
+  clears it from its screen (a second card, or one to answer in the
+  terminal), and a new request from a session replaces the previous one in
+  the interface. Files attached in a conversation stay when you change page.
+- **Bots** have their own pages: Conversation, Profile, Tasks, Activity and
+  Sync open full width from the bot's header; the side panel stays next to
+  the conversation.
 - **Bots** relay the questions a bot asks during its turn: answer with one of
   its choices or your own words, or skip. Approvals now name the exact
   request, which recent Hermes versions require. The Bots page lists your

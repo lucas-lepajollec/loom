@@ -4155,6 +4155,7 @@ export default {
   "bots.api_local": "Son API n'écoute qu'en local",
   "bots.api_off_hint": "Mets API_SERVER_ENABLED=true dans le .env du bot, puis redémarre sa passerelle.",
   "bots.api_local_hint": "Mets API_SERVER_HOST=0.0.0.0 dans le .env du bot, puis redémarre sa passerelle.",
+  "bots.tab_chat": "Conversation",
   "bots.tab_profile": "Fiche",
   "bots.tab_tasks": "Tâches",
   "bots.tab_activity": "Activité",

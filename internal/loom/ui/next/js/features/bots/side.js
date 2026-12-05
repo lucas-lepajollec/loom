@@ -66,7 +66,7 @@ export function BotsSide() {
   const mine = current && (sessions[current.id] || []);
   return html`<div class="side-sec grow ses">
     <div class="side-list bot-side">
-      ${list.map(b => html`<${BotRow} key=${b.id} b=${b} open=${b.id === openId && !route.id} sessions=${sessions[b.id]} />`)}
+      ${list.map(b => html`<${BotRow} key=${b.id} b=${b} open=${b.id === openId && (!route.id || route.id.startsWith('@'))} sessions=${sessions[b.id]} />`)}
       ${found.map(f => html`<${FoundRow} key=${f.machine + f.profile} f=${f} />`)}
       ${loaded && !list.length && !found.length && html`<p class="ses-empty">${t('bots.side_empty')}</p>`}
       ${current && html`<div class="side-sec-h ses-h bot-sub"><span class="ses-label">${t('bots.conversations_of', { name: current.name })}</span><span class="grow"></span>

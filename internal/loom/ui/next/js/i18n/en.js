@@ -4155,6 +4155,7 @@ export default {
   "bots.api_local": "Its API only listens locally",
   "bots.api_off_hint": "Set API_SERVER_ENABLED=true in the bot's .env, then restart its gateway.",
   "bots.api_local_hint": "Set API_SERVER_HOST=0.0.0.0 in the bot's .env, then restart its gateway.",
+  "bots.tab_chat": "Conversation",
   "bots.tab_profile": "Profile",
   "bots.tab_tasks": "Tasks",
   "bots.tab_activity": "Activity",

@@ -2,6 +2,7 @@ package agentengine
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -382,14 +383,22 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 				}
 			}
 		}
+		if rs.staleDialog(it) {
+			return
+		}
 		rs.e.enrichScreenRequest(rs, p, it)
 		rs.e.approval.raiseScreen(it)
 		if prev == "" {
 			rs.signal("blocked")
 		}
 		return
-	} else if prev != "" {
-		rs.e.approval.clearScreen(id)
+	} else {
+		rs.mu.Lock()
+		rs.answeredSig, rs.dialogSig = "", ""
+		rs.mu.Unlock()
+		if prev != "" {
+			rs.e.approval.clearScreen(id)
+		}
 	}
 	// Antigravity waits for its plan to be reviewed: "1 artifact · /artifact
 	// to review" stays in its footer once the turn ends.
@@ -405,6 +414,26 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 
 // dialogExcerpt is the part of the screen a card shows: the dialog and the
 // few lines above it (its tool, its command), not the whole screen.
+// answeredGrace is how long after an answer a dialog on screen is taken for
+// the one just answered, still being cleared: detection retries, so a new
+// dialog drawn meanwhile only waits that long.
+const answeredGrace = 2 * time.Second
+
+// staleDialog tells whether the dialog on screen is the one Loom just
+// answered, which the CLI has not cleared yet. It is then not raised again,
+// and nothing is recorded of it, so that the next dialog is read afresh.
+func (rs *runtimeSession) staleDialog(it *Approval) bool {
+	sig := it.Kind + "\x00" + it.Message + "\x00" + it.ToolSummary + "\x00" + fmt.Sprint(it.Options)
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if time.Since(rs.answeredAt) < answeredGrace || (rs.answeredSig != "" && sig == rs.answeredSig) {
+		rs.dialog = ""
+		return true
+	}
+	rs.answeredSig, rs.dialogSig = "", sig
+	return false
+}
+
 func dialogExcerpt(screen string, at int) string {
 	if at <= 0 || at > len(screen) {
 		return screen

@@ -119,6 +119,28 @@ function sameTools(a, b) {
   return true;
 }
 
+// Les pièces jointes en attente d'envoi, par session : elles restent quand on
+// change de page, et un envoi de fichier en cours se termine même si la
+// conversation n'est plus affichée. Celles déjà envoyées à la machine sont
+// aussi gardées pour l'onglet (sessionStorage), sans leur aperçu.
+const attachDrafts = createStore({ bySession: {} });
+const attachKey = id => agentDraftKey(id) + '.files';
+function storedAttachments(id) {
+  try { return (JSON.parse(sessionStorage.getItem(attachKey(id)) || '[]') || []).filter(f => f?.path && f.key); } catch (_) { return []; }
+}
+function attachmentsOf(id) {
+  const all = attachDrafts.get().bySession;
+  return id in all ? all[id] : storedAttachments(id);
+}
+function setAttachments(id, fn) {
+  const next = fn(attachmentsOf(id));
+  attachDrafts.set(s => ({ bySession: { ...s.bySession, [id]: next } }));
+  try {
+    const kept = next.filter(f => f.path).map(({ key, name, image, path }) => ({ key, name, image, path }));
+    kept.length ? sessionStorage.setItem(attachKey(id), JSON.stringify(kept)) : sessionStorage.removeItem(attachKey(id));
+  } catch (_) {}
+}
+
 export function Composer({ session, onTerminal, compact, phone, waiting }) {
   const state = stateOf(session);
   // Un menu ouvert dans le CLI prend ses touches : les réglages attendent.
@@ -126,7 +148,9 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
   const draftKey = agentDraftKey(session.id);
   const [text, setText] = useState(() => { try { return sessionStorage.getItem(draftKey) || ''; } catch (_) { return ''; } });
   const [sending, setSending] = useState(false);
-  const [files, setFiles] = useState([]);
+  const files = useStore(attachDrafts, a => a.bySession[session.id] ?? null) ?? attachmentsOf(session.id);
+  const sid = session.id;
+  const setFiles = fn => setAttachments(sid, typeof fn === 'function' ? fn : () => fn);
   const [over, setOver] = useState(false);
   const area = useRef(), file = useRef(), inflight = useRef(false), prevId = useRef(session.id), aside = useRef('');
   const ready = !waiting && (state === 'idle' || state === 'working');
@@ -135,20 +159,18 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
     if (prevId.current === session.id) return;
     prevId.current = session.id;
     try { setText(sessionStorage.getItem(draftKey) || ''); } catch (_) { setText(''); }
-    setFiles([]);
   }, [session.id]);
   useEffect(() => { try { text ? sessionStorage.setItem(draftKey, text) : sessionStorage.removeItem(draftKey); } catch (_) {} }, [text]);
   useEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = Math.min(compact || phone ? 140 : Math.round(innerHeight * 0.4), a.scrollHeight) + 'px'; } }, [text, phone]);
-  useEffect(() => () => files.forEach(f => f.preview && URL.revokeObjectURL(f.preview)), []);
   // Chaque fichier part tout de suite vers Codeman ; le prompt n'est envoyé
   // qu'une fois tous les chemins connus.
   const add = list => {
     if (!list.length) return;
     const items = list.map(f => ({ key: Math.random().toString(36).slice(2), name: f.name, image: /^image\//.test(f.type), preview: /^image\//.test(f.type) ? URL.createObjectURL(f) : '', path: '', error: '' }));
     setFiles(cur => [...cur, ...items]);
-    items.forEach((it, i) => uploadFiles(session.id, [list[i]])
-      .then(([path]) => setFiles(cur => cur.map(x => x.key === it.key ? { ...x, path } : x)))
-      .catch(e => { toast(e.message, 'err'); setFiles(cur => cur.filter(x => x.key !== it.key)); }));
+    items.forEach((it, i) => uploadFiles(sid, [list[i]])
+      .then(([path]) => setAttachments(sid, cur => cur.map(x => x.key === it.key ? { ...x, path } : x)))
+      .catch(e => { toast(e.message, 'err'); setAttachments(sid, cur => cur.filter(x => x.key !== it.key)); }));
     area.current?.focus();
   };
   const drop = key => setFiles(cur => { const f = cur.find(x => x.key === key); if (f?.preview) URL.revokeObjectURL(f.preview); return cur.filter(x => x.key !== key); });
