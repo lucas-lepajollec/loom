@@ -4220,4 +4220,7 @@ export default {
   "bots.just_now": "just now",
   "bots.ago": "{when} ago",
   "bots.answering_elsewhere": "{name} is answering",
+  "bots.copy_fallback": "Read-only copy up to date (no Git clone)",
+  "bots.copy_fallback_why": "The bot's machine could not clone the repository, so it has a read-only copy instead. Give it access to the repository so it can write there. Reason: {why}",
+  "bots.sync_failed": "Failed",
 };

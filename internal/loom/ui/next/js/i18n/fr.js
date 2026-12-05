@@ -4220,4 +4220,7 @@ export default {
   "bots.just_now": "à l'instant",
   "bots.ago": "il y a {when}",
   "bots.answering_elsewhere": "{name} répond",
+  "bots.copy_fallback": "Copie en lecture à jour (pas de clone Git)",
+  "bots.copy_fallback_why": "La machine du bot n'a pas pu cloner le dépôt, elle a une copie en lecture à la place. Donne-lui un accès au dépôt pour qu'elle puisse y écrire. Raison : {why}",
+  "bots.sync_failed": "Échec",
 };

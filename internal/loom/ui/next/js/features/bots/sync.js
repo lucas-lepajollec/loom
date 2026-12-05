@@ -155,10 +155,12 @@ export function BotSync({ bot }) {
         <div class="bot-li"><span class="bot-li-t">${t('bots.sync_last')}</span><small>${s.running ? t('bots.sync_running') : s.last_sync ? since(s.last_sync * 1000) : t('bots.sync_never')}</small></div>
         <div class="bot-li"><span class="bot-li-t">${t('bots.sync_pending')}</span><small>${pending ? t('bots.sync_pending_n', { n: pending }) : t('bots.sync_none')}</small></div>
         ${brainItems.map(x => html`<div key=${x.name} class="bot-li"><span class="bot-li-t">${x.name}</span>
-          <small>${x.error || (x.detail === 'git' ? t('bots.copy_git_done') : x.detail === 'kept' ? t('bots.copy_kept') : t('bots.copy_files_done'))}</small></div>`)}
-        ${skillItem && html`<div class="bot-li"><span class="bot-li-t">${t('bots.skills')}</span><small>${skillItem.error || t('bots.skills_copied', { n: skillItem.detail })}</small></div>`}
-        ${items.filter(x => x.error && (x.kind === 'connection' || x.kind === 'guide')).map(x => html`<div key=${x.kind + x.name} class="bot-li"><span class="bot-li-t">${x.name}</span><small>${x.error}</small></div>`)}
+          <small>${x.error ? t('bots.sync_failed') : (x.detail === 'git' ? t('bots.copy_git_done') : x.detail === 'kept' ? t('bots.copy_kept') : x.note ? t('bots.copy_fallback') : t('bots.copy_files_done'))}</small></div>`)}
+        ${skillItem && html`<div class="bot-li"><span class="bot-li-t">${t('bots.skills')}</span><small>${skillItem.error ? t('bots.sync_failed') : t('bots.skills_copied', { n: skillItem.detail })}</small></div>`}
+        ${items.filter(x => x.error && (x.kind === 'connection' || x.kind === 'guide')).map(x => html`<div key=${x.kind + x.name} class="bot-li"><span class="bot-li-t">${x.name}</span><small>${t('bots.sync_failed')}</small></div>`)}
       </div>
+      ${brainItems.filter(x => x.note && !x.error).map(x => html`<p key=${x.name} class="note">${t('bots.copy_fallback_why', { why: x.note })}</p>`)}
+      ${items.filter(x => x.error).map(x => html`<p key=${"e" + x.kind + x.name} class="note">${x.name} · ${x.error}</p>`)}
       <div class="bot-row-actions"><button class="btn sm primary" disabled=${busy || s.running} onClick=${sync}><${Icon} n="refresh" />${busy ? t('bots.sync_running') : t('bots.sync_now')}</button></div>
       ${copy && html`<p class="note">${t('bots.sync_auto')}</p>`}
     </${Section}>

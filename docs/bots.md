@@ -85,7 +85,7 @@ writes the gateway in the bot's own MCP settings (for Hermes, `mcp_servers`
 in its profile's `config.yaml`), at the address the bot's machine reaches
 Loom. Hermes loads it at its next check of its MCP servers. **Remove the
 tools** deletes the entry and the key stops working; removing the bot from
-Loom revokes it too.
+Loom revokes it too and takes it out of the bot's settings.
 
 **Profile > Loom tools** sets what the bot may do, per area: read and write,
 ask (reads pass, each write waits for your approval in Loom), read only, or
@@ -98,9 +98,12 @@ With **Tools and local copy**, Loom also copies to the bot's machine:
 
 - the **second brain**: a source with a Git remote is cloned under
   `<profile>/loom/brain/<source>/` and pulled at each sync; the bot commits
-  and pushes its own writes, and a sync sends commits it could not push. A
-  source without a remote is a read-only copy of its Markdown files (small
-  sources only). A copy that holds writes not sent back is never deleted;
+  and pushes its own writes, and a sync sends commits it could not push. An
+  address that uses an SSH alias of Loom's machine is expanded. When the
+  bot's machine cannot clone (no access to the repository), and for a source
+  without a remote, the bot gets a read-only copy of the Markdown files
+  instead (up to 4 MB compressed), and the sync says why. Credential files
+  are never copied. A copy that holds writes not sent back is never deleted;
 - Loom's **skills**, under the bot's skills in `loom/`, with a
   `loom-offline` skill that tells the bot where its copy is when Loom's tools
   do not answer;

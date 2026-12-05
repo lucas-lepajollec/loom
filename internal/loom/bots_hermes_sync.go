@@ -326,41 +326,40 @@ func (h *hermesBot) Copy(ctx context.Context, plan botCopyPlan) []botSyncItem {
 		keep = append(keep, c.ID)
 		dest := `"$d/loom/brain/` + c.ID + `"`
 		switch {
-		case c.Error != "":
+		case c.Error != "" && c.Remote == "":
 			items = append(items, botSyncItem{Kind: "brain", Name: c.Label, Error: c.Error})
-		case c.Remote != "":
-			branch := ""
-			if c.Branch != "" {
-				branch = ` --branch ` + shellQuote(c.Branch)
-			}
-			script := pre + `export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new'; c=` + dest + `; ` +
-				`if [ -d "$c/.git" ]; then git -C "$c" pull -q --ff-only 2>&1 | tail -2; [ "$(git -C "$c" rev-list --count @{u}..HEAD 2>/dev/null || echo 0)" -gt 0 ] && git -C "$c" push -q 2>&1 | tail -2; ` +
-				`else rm -rf "$c"; mkdir -p "$d/loom/brain" && git clone -q --depth 50` + branch + ` ` + shellQuote(c.Remote) + ` "$c" 2>&1 | tail -2; [ -d "$c/.git" ] || exit 4; fi; ` +
-				`printf 'S %s %s\n' "$(git -C "$c" status --porcelain | wc -l)" "$(git -C "$c" rev-list --count @{u}..HEAD 2>/dev/null || echo 0)"`
-			out, err := h.runFor(ctx, script, 300)
-			it := botSyncItem{Kind: "brain", Name: c.Label, Detail: "git"}
-			if err != nil {
-				it.Error = "the bot's machine could not reach " + gitRemoteLabel(c.Remote) + ": " + err.Error()
-			}
-			for _, line := range strings.Split(out, "\n") {
-				var dirty, ahead int
-				if n, _ := fmt.Sscanf(line, "S %d %d", &dirty, &ahead); n == 2 {
-					it.Pending = dirty + ahead
+		default:
+			it := botSyncItem{Kind: "brain", Name: c.Label}
+			if c.Remote != "" {
+				it.Detail = "git"
+				dirty, ahead, err := h.gitCopy(ctx, pre, dest, c)
+				it.Pending = dirty + ahead
+				if err == nil {
+					items = append(items, it)
+					continue
 				}
+				if c.Archive == nil {
+					it.Error = err.Error()
+					items = append(items, it)
+					continue
+				}
+				// A clone that holds the bot's writes is never replaced.
+				if out, _ := h.run(ctx, pre+`[ -d `+dest+`/.git ] && echo clone`); strings.TrimSpace(out) == "clone" {
+					it.Error = err.Error()
+					items = append(items, it)
+					continue
+				}
+				it.Note = err.Error()
+			}
+			it.Detail = "copy"
+			tmp, err := h.upload(ctx, c.Archive)
+			if err == nil {
+				_, err = h.runFor(ctx, pre+`c=`+dest+`; [ -d "$c/.git" ] && { rm -f `+tmp+`; echo "a Git clone is there" >&2; exit 1; }; rm -rf "$c.new" && mkdir -p "$c.new" && base64 -d `+tmp+` | tar -xzf - -C "$c.new" && rm -rf "$c" && mv "$c.new" "$c"; r=$?; rm -f `+tmp+`; exit $r`, 120)
+			}
+			if err != nil {
+				it.Error = err.Error()
 			}
 			items = append(items, it)
-		default:
-			tmp, err := h.upload(ctx, c.Archive)
-			if err != nil {
-				fail("brain", c.Label, err)
-				continue
-			}
-			_, err = h.run(ctx, pre+`c=`+dest+`; [ -d "$c/.git" ] && { rm -f `+tmp+`; echo "a Git clone is there" >&2; exit 1; }; rm -rf "$c.new" && mkdir -p "$c.new" && base64 -d `+tmp+` | tar -xzf - -C "$c.new" && rm -rf "$c" && mv "$c.new" "$c"; r=$?; rm -f `+tmp+`; exit $r`)
-			if err != nil {
-				fail("brain", c.Label, err)
-			} else {
-				items = append(items, botSyncItem{Kind: "brain", Name: c.Label, Detail: "copy"})
-			}
 		}
 	}
 	// Copies of sources no longer chosen go, unless they hold writes not yet
@@ -427,6 +426,50 @@ func (h *hermesBot) Copy(ctx context.Context, plan botCopyPlan) []botSyncItem {
 		}
 	}
 	return items
+}
+
+// gitCopy clones the source on the bot's machine, or pulls it and pushes
+// the commits the bot made; it returns the bot's uncommitted and unpushed
+// changes.
+func (h *hermesBot) gitCopy(ctx context.Context, pre, dest string, c botBrainCopy) (int, int, error) {
+	branch := ""
+	if c.Branch != "" {
+		branch = ` --branch ` + shellQuote(c.Branch)
+	}
+	script := pre + `export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new'; c=` + dest + `; ` +
+		`if [ -d "$c/.git" ]; then git -C "$c" pull -q --ff-only 2>&1 || exit 3; [ "$(git -C "$c" rev-list --count @{u}..HEAD 2>/dev/null || echo 0)" -gt 0 ] && { git -C "$c" push -q 2>&1 || true; }; ` +
+		`else rm -rf "$c.clone"; mkdir -p "$d/loom/brain" && git clone -q --depth 50` + branch + ` ` + shellQuote(c.Remote) + ` "$c.clone" 2>&1 || exit 4; rm -rf "$c" && mv "$c.clone" "$c"; fi; ` +
+		`printf 'S %s %s\n' "$(git -C "$c" status --porcelain | wc -l)" "$(git -C "$c" rev-list --count @{u}..HEAD 2>/dev/null || echo 0)"`
+	out, err := h.runFor(ctx, script, 300)
+	var dirty, ahead int
+	for _, line := range strings.Split(out, "\n") {
+		if n, _ := fmt.Sscanf(line, "S %d %d", &dirty, &ahead); n == 2 {
+			break
+		}
+	}
+	if err != nil {
+		return dirty, ahead, errors.New("Git (" + gitRemoteLabel(c.Remote) + "): " + gitFailure(out))
+	}
+	return dirty, ahead, nil
+}
+
+// gitFailure keeps the lines of Git's output that say why it failed.
+func gitFailure(out string) string {
+	var keep []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "Please make sure") || strings.HasPrefix(line, "and the repository exists") {
+			continue
+		}
+		keep = append(keep, strings.TrimPrefix(line, "fatal: "))
+	}
+	if len(keep) > 2 {
+		keep = keep[len(keep)-2:]
+	}
+	if len(keep) == 0 {
+		return "failed"
+	}
+	return strings.Join(keep, " · ")
 }
 
 // gitRemoteLabel shows a remote without what could be a credential.

@@ -175,3 +175,13 @@ func TestBotCopyArchives(t *testing.T) {
 		t.Fatalf("guide = %s", g)
 	}
 }
+
+func TestGitFailureMessage(t *testing.T) {
+	out := "git@forge: Permission denied (publickey).\r\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+	if got := gitFailure(out); got != "git@forge: Permission denied (publickey). · Could not read from remote repository." {
+		t.Fatalf("got %q", got)
+	}
+	if gitRemoteLabel("https://user:pw@forge.example/a/b.git") != "forge.example/a/b.git" {
+		t.Fatal("a remote label must not show credentials")
+	}
+}

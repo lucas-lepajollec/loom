@@ -543,6 +543,17 @@ func handleBotDelete(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	// The bot's own gateway key stops working: take it out of the bot's
+	// settings too, so the bot does not keep calling with it.
+	if b, ok := findBot(req.ID); ok && loadBotSync(b.ID).TokenHash != "" {
+		if a, err := openBot(b); err == nil {
+			if link, ok := a.(botLoomLink); ok && b.Machine != "" {
+				ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+				_ = link.LinkLoom(ctx, "", "")
+				cancel()
+			}
+		}
+	}
 	if err := deleteBot(req.ID); err != nil {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return

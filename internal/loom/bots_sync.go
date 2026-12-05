@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lucas-lepajollec/loom/internal/loom/brain"
 	"github.com/lucas-lepajollec/loom/internal/loom/policy"
 )
 
@@ -55,6 +56,7 @@ type botSyncItem struct {
 	Name    string `json:"name"`
 	Detail  string `json:"detail,omitempty"`
 	Error   string `json:"error,omitempty"`
+	Note    string `json:"note,omitempty"`    // why a read-only copy replaced the Git clone
 	Pending int    `json:"pending,omitempty"` // writes made on the bot's copy, not yet back
 }
 
@@ -237,12 +239,12 @@ type botBrainCopy struct {
 	ID, Label string
 	Remote    string // a Git remote the bot clones and pulls
 	Branch    string
-	Archive   []byte // otherwise a read-only copy of the files
+	Archive   []byte // a read-only copy of the files, when there is no clone
 	Error     string // could not be prepared
 }
 
 const (
-	botCopyMaxArchive = 768 << 10
+	botCopyMaxArchive = 4 << 20
 	botCopyMaxFile    = 512 << 10
 )
 
@@ -266,6 +268,7 @@ func buildBotCopyPlan(b Bot, s botSync) botCopyPlan {
 			if remote == "" {
 				remote = localGitRemote(src.Path)
 			}
+			remote = expandSSHAlias(remote)
 			if remote != "" {
 				if u, err := url.Parse(remote); err == nil && u.User != nil {
 					if _, hasPass := u.User.Password(); hasPass {
@@ -275,9 +278,13 @@ func buildBotCopyPlan(b Bot, s botSync) botCopyPlan {
 				}
 				c.Remote = remote
 			}
+			// The read-only copy also stands in when the bot's machine cannot
+			// clone the remote.
+			archive, msg := tarFolder(src.Path, func(rel string) bool { return strings.HasSuffix(strings.ToLower(rel), ".md") })
 			if c.Remote == "" && c.Error == "" {
-				c.Archive, c.Error = tarFolder(src.Path, func(rel string) bool { return strings.HasSuffix(strings.ToLower(rel), ".md") })
+				c.Error = msg
 			}
+			c.Archive = archive
 			plan.Brain = append(plan.Brain, c)
 		}
 	}
@@ -315,7 +322,47 @@ func localGitRemote(dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-var botCopySkip = map[string]bool{".git": true, "node_modules": true, ".obsidian": true, ".loom": true, ".venv": true, "__pycache__": true}
+// expandSSHAlias turns host:path, where host is an alias of this machine's
+// SSH settings, into an ssh:// address the bot's machine understands.
+func expandSSHAlias(remote string) string {
+	if remote == "" || strings.Contains(remote, "://") {
+		return remote
+	}
+	hostPart, repo, ok := strings.Cut(remote, ":")
+	if !ok || hostPart == "" || strings.ContainsAny(hostPart, "/\\") || strings.HasPrefix(repo, "/") && len(hostPart) == 1 {
+		return remote
+	}
+	user, host, hasUser := strings.Cut(hostPart, "@")
+	if !hasUser {
+		host, user = user, ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ssh", "-G", host).Output()
+	if err != nil {
+		return remote
+	}
+	cfg := map[string]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+			cfg[k] = v
+		}
+	}
+	name, port := firstNonEmpty(cfg["hostname"], host), firstNonEmpty(cfg["port"], "22")
+	if user == "" {
+		user = cfg["user"]
+	}
+	if name == host && port == "22" {
+		return remote
+	}
+	u := url.URL{Scheme: "ssh", Host: net.JoinHostPort(name, port), Path: "/" + strings.TrimPrefix(repo, "/")}
+	if user != "" {
+		u.User = url.User(user)
+	}
+	return u.String()
+}
+
+var botCopySkip = map[string]bool{".git": true, "node_modules": true, ".obsidian": true, ".loom": true, ".venv": true, "__pycache__": true, ".ssh": true, ".gnupg": true, ".aws": true, "vendor": true, "dist": true, "build": true}
 
 // tarFolder packs the regular files of dir that keep says so, within the
 // copy limits.
@@ -354,7 +401,7 @@ func addToTar(tw *tar.Writer, dir, prefix string, keep func(string) bool, size *
 			return nil
 		}
 		rel, err := filepath.Rel(dir, p)
-		if err != nil || (keep != nil && !keep(rel)) {
+		if err != nil || brain.IsCredentialFile(d.Name()) || (keep != nil && !keep(rel)) {
 			return nil
 		}
 		info, err := d.Info()
