@@ -5,7 +5,7 @@ import { createStore } from '../../core/lib.js';
 import { get, post, request } from '../../core/api.js';
 import { visibleRefresh, singleFlight } from '../../core/poll.js';
 
-export const bots = createStore({ loaded: false, list: [], kinds: [], error: '', sessions: {}, overview: {}, adding: false });
+export const bots = createStore({ loaded: false, list: [], kinds: [], error: '', sessions: {}, overview: {}, adding: false, found: [] });
 
 export const refreshBots = singleFlight(async () => {
   try {
@@ -29,8 +29,24 @@ export async function refreshOverview(id) {
   bots.set({ overview: { ...bots.get().overview, [id]: r?.ok ? r.overview : { error: r?.error || 'error' } } });
 }
 
-// Garde la liste à jour tant que la page est visible.
-export const watchBots = () => visibleRefresh(refreshBots, 15000);
+// Bots d'une installation déjà connectée (profils Hermes) pas encore dans Loom.
+export const refreshFound = singleFlight(async () => {
+  const r = await get('/api/bots/discover').catch(() => null);
+  if (r?.ok) bots.set({ found: r.found || [] });
+});
+
+export async function connectFound(f) {
+  const r = await post('/api/bots/connect', { via: f.via, profile: f.profile });
+  if (r?.ok) { await refreshBots(); refreshFound(); }
+  return r;
+}
+
+// Garde la liste à jour tant que la page est visible ; les bots trouvés sur
+// les machines sont relus moins souvent (une commande sur chaque machine).
+export const watchBots = () => {
+  const a = visibleRefresh(refreshBots, 15000), b = visibleRefresh(refreshFound, 60000);
+  return () => { a?.(); b?.(); };
+};
 
 export const findBot = id => bots.get().list.find(b => b.id === id);
 export const saveBot = body => post('/api/bots/save', body);

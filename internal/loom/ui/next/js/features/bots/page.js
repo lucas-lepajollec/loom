@@ -15,7 +15,7 @@ import { Minimap } from '../conversation/minimap.js';
 import { JumpBottom, Step, WorkFold } from '../conversation/kit.js';
 import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
 import { bots, watchBots, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel } from './store.js';
-import { sessionTitle, sourceLabel } from './side.js';
+import { sessionTitle, sourceLabel, FoundRow } from './side.js';
 import { BotSheet } from './sheet.js';
 import { BotDialog } from './edit.js';
 
@@ -139,7 +139,7 @@ function BotCard({ b }) {
 }
 
 function BotsHome({ phone }) {
-  const { list, loaded, kinds, adding } = useStore(bots, s => ({ list: s.list, loaded: s.loaded, kinds: s.kinds, adding: s.adding }));
+  const { list, loaded, kinds, adding, found } = useStore(bots, s => ({ list: s.list, loaded: s.loaded, kinds: s.kinds, adding: s.adding, found: s.found }));
   const setAdding = v => bots.set({ adding: v });
   return html`<div class="view page"><div class="page-in bot-home">
     <div class="page-head"><div>${!phone && html`<h1>${t('bots.title')}</h1>`}<p>${t('bots.lead')}</p></div>
@@ -147,6 +147,7 @@ function BotsHome({ phone }) {
     ${!loaded ? html`<div class="skeleton" style="height:72px"></div>`
       : list.length ? html`<div class="bot-cards">${list.map(b => html`<${BotCard} key=${b.id} b=${b} />`)}</div>`
       : html`<${Empty} icon="bot" title=${t('bots.empty_title')} text=${t('bots.empty_text')}><button class="btn primary" onClick=${() => setAdding(true)}><${Icon} n="plus" />${t('bots.add')}</button></${Empty}>`}
+    ${found.length > 0 && html`<section class="set-group"><h3>${t('bots.found_title')}</h3><p class="note">${t('bots.found_note')}</p><div class="card bot-found-list">${found.map(f => html`<${FoundRow} key=${f.via + f.profile} f=${f} />`)}</div></section>`}
     ${kinds.length > 0 && html`<section class="set-group"><h3>${t('bots.kinds')}</h3><div class="card">${kinds.map(k => html`<div class="set-line" key=${k.id}>
       <div class="set-l"><span class="set-label"><span>${k.label}</span><small>${t('bots.kind_hint', { port: k.default_port })}</small></span></div>
       <div class="set-c">${k.docs && html`<a class="btn sm" href=${k.docs} target="_blank" rel="noopener">${t('bots.docs')}</a>`}</div></div>`)}</div></section>`}
@@ -157,7 +158,8 @@ function BotsHome({ phone }) {
 export function BotsPage({ route }) {
   const phone = usePhone();
   const { list, loaded } = useStore(bots, s => ({ list: s.list, loaded: s.loaded }));
-  useEffect(() => watchBots(), []);
+  // Sur ordinateur, la barre latérale suit déjà les bots.
+  useEffect(() => phone ? watchBots() : undefined, [phone]);
   if (!route.sub) return html`<${BotsHome} phone=${phone} />`;
   const bot = list.find(b => b.id === route.sub);
   if (!bot) return loaded ? html`<div class="view page"><div class="page-in"><${Empty} icon="bot" title=${t('bots.unknown')}><a class="btn" href="#/bots">${t('bots.title')}</a></${Empty}></div></div>`

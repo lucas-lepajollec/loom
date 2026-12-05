@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -466,11 +467,83 @@ func (t hermesTask) toBot() botTask {
 		Started: f(t.Started), Completed: f(t.Completed), Result: truncateRunes(s(t.Result), 600), Error: s(t.Error), Session: s(t.Session)}
 }
 
-func (h *hermesBot) profile() string {
-	if h.bot.Profile != "" {
-		return h.bot.Profile
+func (h *hermesBot) profile() string { return botProfile(h.bot) }
+
+// Each Hermes profile is its own bot. With multiplexed profiles (the default)
+// the gateway serves profile p at <base>/p/<p>/ with that profile's own key.
+var hermesProfileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+func (h *hermesBot) baseURL() string {
+	u := h.bot.URL
+	if i := strings.LastIndex(u, "/p/"); i > 0 && !strings.Contains(u[i+3:], "/") {
+		return u[:i]
 	}
-	return "default"
+	return u
+}
+
+func (h *hermesBot) run(ctx context.Context, script string) (string, error) {
+	if h.bot.Machine == "" {
+		return "", errBotUnsupported
+	}
+	res, err := runMachineCommand(ctx, machineRunArgs{Machine: h.bot.Machine, Command: script, TimeoutSeconds: 30})
+	if err != nil {
+		return "", err
+	}
+	if res.ExitCode == nil || *res.ExitCode != 0 {
+		return "", errors.New(lastLine(res.Output))
+	}
+	return res.Output, nil
+}
+
+const hermesHome = `R="${HERMES_HOME:-$HOME/.hermes}"; `
+
+// Discover lists the install's profiles with the first line of their SOUL.md.
+func (h *hermesBot) Discover(ctx context.Context) ([]botFound, error) {
+	out, err := h.run(ctx, hermesHome+`for d in "$R" "$R"/profiles/*; do [ -f "$d/config.yaml" ] || continue; n=$(basename "$d"); [ "$d" = "$R" ] && n=default; r=$(awk 'NR>1 && NF && !/^#/ {print; exit}' "$d/SOUL.md" 2>/dev/null | cut -c1-300 | tr '\t' ' '); printf 'P\t%s\t%s\n' "$n" "$r"; done`)
+	if err != nil {
+		return nil, err
+	}
+	return parseHermesProfiles(out), nil
+}
+
+func parseHermesProfiles(out string) []botFound {
+	var found []botFound
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.SplitN(strings.TrimRight(line, "\r"), "\t", 3)
+		if len(f) < 2 || f[0] != "P" || !hermesProfileName.MatchString(f[1]) {
+			continue
+		}
+		role := ""
+		if len(f) == 3 {
+			role = truncateRunes(strings.TrimSpace(f[2]), 200)
+		}
+		found = append(found, botFound{Profile: f[1], Role: role})
+	}
+	return found
+}
+
+// Connect gives the profile an API key when it has none (Hermes refuses a
+// profile without its own key) and returns its address and key. The key goes
+// from the bot's machine to the Loom server only.
+func (h *hermesBot) Connect(ctx context.Context, profile string) (string, string, error) {
+	if !hermesProfileName.MatchString(profile) {
+		return "", "", errors.New("invalid profile name")
+	}
+	env := `"$R/profiles/` + profile + `/.env"`
+	url := h.baseURL() + "/p/" + profile
+	if profile == "default" {
+		env, url = `"$R/.env"`, h.baseURL()
+	}
+	out, err := h.run(ctx, hermesHome+`E=`+env+`; [ -d "$(dirname "$E")" ] || { echo "profile not found" >&2; exit 1; }; touch "$E"; chmod 600 "$E"; K=$(grep -E '^API_SERVER_KEY=' "$E" | tail -1 | cut -d= -f2- | tr -d "\"' "); if [ -z "$K" ]; then K=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-40); printf '\n# Loom bots\nAPI_SERVER_KEY=%s\n' "$K" >> "$E"; fi; printf 'KEY=%s\n' "$K"`)
+	if err != nil {
+		return "", "", err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if k, ok := strings.CutPrefix(strings.TrimSpace(line), "KEY="); ok && k != "" {
+			return url, k, nil
+		}
+	}
+	return "", "", errors.New("the bot's key could not be read")
 }
 
 func (h *hermesBot) Tasks(ctx context.Context) ([]botTask, error) {

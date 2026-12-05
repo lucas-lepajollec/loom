@@ -4099,4 +4099,9 @@ export default {
   "bots.welcome": "Écris pour commencer une conversation.",
   "bots.working": "Au travail",
   "bots.write_to": "Écrire à {name}…",
+  "bots.connect": "Connecter",
+  "bots.connected_toast": "{name} est connecté.",
+  "bots.found_on": "Nouveau dans {kind}",
+  "bots.found_title": "Trouvés sur tes machines",
+  "bots.found_note": "Des bots d'un moteur déjà connecté à Loom (les profils Hermes, par exemple). En connecter un lui donne sa propre clé d'API sur sa machine s'il n'en a pas.",
 };
