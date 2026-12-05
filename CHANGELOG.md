@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Bots** relay the questions a bot asks during its turn: answer with one of
+  its choices or your own words, or skip. Approvals now name the exact
+  request, which recent Hermes versions require. The Bots page lists your
+  bots with how each one uses Loom and a menu (conversation, sheet, sync,
+  edit, remove), and shows where each engine is installed.
 - **Bots** stay in sync: a conversation started elsewhere (a chat channel,
   the bot's own app, a scheduled task) appears by itself, and the open
   conversation shows new messages and when the bot is answering. The bot

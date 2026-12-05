@@ -75,9 +75,6 @@ a.bot-li:hover{background:var(--surface-2)}
 
 /* Accueil */
 .bot-home{display:flex;flex-direction:column;gap:20px}
-.bot-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-.bot-card{display:flex;align-items:center;gap:14px;padding:14px 16px;color:var(--text);text-decoration:none}
-.bot-card:hover{background:var(--surface-2)}
 .bot-card-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .bot-card-t b{font-weight:600}
 .bot-card-t small{font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -125,3 +122,11 @@ img.bot-pic{object-fit:cover;display:block}
 .bot-sync > .seg button{flex:1}
 .bot-soul{width:100%;min-height:320px;font-size:12.5px;line-height:1.55;resize:vertical}
 .bot-synced{font-size:12px;white-space:nowrap}
+.bot-answer{display:flex;gap:8px;align-items:center}
+.bot-answer .input{flex:1;min-width:0}
+.bot-line{gap:12px}
+.bot-line-id{flex:1;min-width:0;display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none}
+.bot-line-id .set-label{min-width:0}
+.bot-line-id .set-label small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot-line .set-c{display:flex;align-items:center;gap:6px}
+.bot-sheet .bot-sheet{padding:0}
