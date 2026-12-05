@@ -144,6 +144,12 @@ type botDiscoverer interface {
 	Connect(ctx context.Context, profile string) (url, key string, err error)
 }
 
+// botCreator is an engine that can make a new bot in its own install. The
+// engine owns the new bot; Loom connects to it afterwards.
+type botCreator interface {
+	Create(ctx context.Context, name, role string) (profile string, err error)
+}
+
 // botFound is a bot of a connected install that Loom does not show yet.
 type botFound struct {
 	Via     string `json:"via"` // connected bot of the same install
@@ -159,11 +165,12 @@ type botKind struct {
 	Label       string `json:"label"`
 	DefaultPort int    `json:"default_port"`
 	Docs        string `json:"docs,omitempty"`
+	CanCreate   bool   `json:"can_create"` // new bots are made by the engine itself
 	open        func(b Bot, key string) botAdapter
 }
 
 var botKinds = []botKind{
-	{ID: "hermes", Label: "Hermes Agent", DefaultPort: 8642, Docs: "https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server", open: newHermesBot},
+	{ID: "hermes", Label: "Hermes Agent", DefaultPort: 8642, Docs: "https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server", CanCreate: true, open: newHermesBot},
 }
 
 func findBotKind(id string) (botKind, bool) {
@@ -344,6 +351,7 @@ func registerBotRoutes(api func(string, http.HandlerFunc)) {
 	api("/api/bots/delete", handleBotDelete)
 	api("/api/bots/discover", handleBotDiscover)
 	api("/api/bots/connect", handleBotConnect)
+	api("/api/bots/create", handleBotCreate)
 	api("/api/bots/{id}/overview", withBot(handleBotOverview))
 	api("/api/bots/{id}/sessions", withBot(handleBotSessions))
 	api("/api/bots/{id}/sessions/{sid}/messages", withBot(handleBotMessages))
@@ -783,4 +791,67 @@ func botMachineFor(raw string) string {
 		}
 	}
 	return ""
+}
+
+// POST {via, name, role, avatar} creates a bot in the install of bot via (a
+// Hermes profile, made by Hermes), then connects it.
+func handleBotCreate(w http.ResponseWriter, r *http.Request) {
+	if !workspaceMethod(w, r, http.MethodPost) {
+		return
+	}
+	var req struct {
+		Via    string    `json:"via"`
+		Name   string    `json:"name"`
+		Role   string    `json:"role"`
+		Avatar BotAvatar `json:"avatar"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	name := truncateRunes(strings.TrimSpace(req.Name), 60)
+	role := truncateRunes(strings.TrimSpace(req.Role), 1000)
+	via, ok := findBot(req.Via)
+	if !ok || name == "" {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "choose the engine and a name"})
+		return
+	}
+	a, err := openBot(via)
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	c, ok := a.(botCreator)
+	d, ok2 := a.(botDiscoverer)
+	if !ok || !ok2 {
+		botError(w, errBotUnsupported)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	profile, err := c.Create(ctx, name, role)
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	url, key, err := d.Connect(ctx, profile)
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	machine := via.Machine
+	if machine == "" {
+		machine = botMachineFor(via.URL)
+	}
+	// The new profile is served once the gateway sees it: give it a moment.
+	var b Bot
+	for try := 0; ; try++ {
+		b, err = saveBot(ctx, botSaveRequest{Bot: Bot{Kind: via.Kind, Name: name, URL: url, Machine: machine, Profile: profile, Role: role, Avatar: req.Avatar}, Key: key})
+		if err == nil || try >= 5 || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(3 * time.Second)
+	}
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "bot": b})
 }

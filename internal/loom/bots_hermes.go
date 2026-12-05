@@ -416,7 +416,8 @@ func (h *hermesBot) Skills(ctx context.Context) ([]botSkill, error) {
 }
 
 // The hermes command, found in the usual install places of the bot's user.
-const hermesCmd = `H=$(command -v hermes || ls "$HOME/.local/bin/hermes" "$HOME/.hermes/hermes-agent/.hermes/bin/hermes" 2>/dev/null | head -1); [ -n "$H" ] || { echo "hermes command not found" >&2; exit 127; }; "$H" kanban`
+const hermesFind = `H=$(command -v hermes || ls "$HOME/.local/bin/hermes" "$HOME/.hermes/hermes-agent/.hermes/bin/hermes" 2>/dev/null | head -1); [ -n "$H" ] || { echo "hermes command not found" >&2; exit 127; }; `
+const hermesCmd = hermesFind + `"$H" kanban`
 
 func (h *hermesBot) kanban(ctx context.Context, args string, out any) error {
 	if h.bot.Machine == "" {
@@ -573,4 +574,54 @@ func (h *hermesBot) AddTask(ctx context.Context, title, body string) (botTask, e
 		return botTask{}, err
 	}
 	return t.toBot(), nil
+}
+
+// Create makes a new bot in Hermes itself: a profile cloned from the
+// install's default profile (model, keys, skills; not its chat channels),
+// whose SOUL.md starts with the role. Hermes owns the bot; Loom then only
+// connects to it like any other profile.
+func (h *hermesBot) Create(ctx context.Context, name, role string) (string, error) {
+	profile := hermesSlug(name)
+	if !hermesProfileName.MatchString(profile) || profile == "default" {
+		return "", errors.New("choose another name")
+	}
+	soul := "# " + name + "\n\n" + role + "\n"
+	script := hermesHome + hermesFind + `[ -e "$R/profiles/` + profile + `" ] && { echo "a Hermes bot already has this name" >&2; exit 1; }; "$H" profile create ` + profile + ` --clone-from default --no-alias --description ` + shellQuote(truncateRunes(role, 200)) + ` >/dev/null || exit 1`
+	if strings.TrimSpace(role) != "" {
+		script += `; printf '%s' ` + shellQuote(soul) + ` > "$R/profiles/` + profile + `/SOUL.md"`
+	}
+	if _, err := h.run(ctx, script); err != nil {
+		return "", err
+	}
+	return profile, nil
+}
+
+// hermesSlug turns a display name into a Hermes profile name.
+func hermesSlug(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == 'é' || r == 'è' || r == 'ê' || r == 'ë':
+			b.WriteByte('e')
+		case r == 'à' || r == 'â':
+			b.WriteByte('a')
+		case r == 'ç':
+			b.WriteByte('c')
+		case r == 'î' || r == 'ï':
+			b.WriteByte('i')
+		case r == 'ô':
+			b.WriteByte('o')
+		case r == 'ù' || r == 'û' || r == 'ü':
+			b.WriteByte('u')
+		case b.Len() > 0 && !strings.HasSuffix(b.String(), "-"):
+			b.WriteByte('-')
+		}
+	}
+	s := strings.Trim(b.String(), "-")
+	if len(s) > 40 {
+		s = strings.Trim(s[:40], "-")
+	}
+	return s
 }

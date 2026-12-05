@@ -4,7 +4,9 @@
 
 - **Bots** finds the other bots of a connected install, such as a new Hermes
   profile, and connects one in a click. A bot added without choosing its
-  machine is matched to the Loom machine at its address.
+  machine is matched to the Loom machine at its address. **New bot** asks
+  Hermes to create the bot (a new profile with the given personality), so it
+  exists in Hermes too.
 - **Bots** is a new mode and page for always-on assistants such as Hermes
   Agent. The sidebar lists bots like a messaging app with their
   conversations from every channel; a conversation streams the bot's answer

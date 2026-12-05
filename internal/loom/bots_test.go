@@ -172,3 +172,11 @@ func TestBotMachineFromAddress(t *testing.T) {
 		t.Fatalf("unknown host gave %q", got)
 	}
 }
+
+func TestHermesSlug(t *testing.T) {
+	for in, want := range map[string]string{"Veilleur": "veilleur", "Rédacteur  Pro!": "redacteur-pro", "  ": "", "Bot 2": "bot-2"} {
+		if got := hermesSlug(in); got != want {
+			t.Fatalf("hermesSlug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -31,6 +31,14 @@ profiles under **Found on your machines**. **Connect** gives the profile its
 own `API_SERVER_KEY` in its `.env` when it has none, then adds it as a bot;
 the key goes from the bot's machine to the Loom server only.
 
+### Creating a bot
+
+A bot in Loom is always a bot of its engine. **Add a bot > New bot** asks the
+connected Hermes install to create it: `hermes profile create` clones the
+default profile (model, keys, skills; not its chat channels) and the
+personality becomes the new profile's `SOUL.md`. Hermes owns the bot and shows
+it in its own apps; Loom then connects to it like any other profile.
+
 ## What Loom shows
 
 - **Bots mode** in the sidebar lists the bots like a messaging app, and the
