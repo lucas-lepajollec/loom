@@ -16,6 +16,7 @@ import { Hub } from './hub.js';
 import { KIND_LABEL } from '../../core/engine-kinds.js';
 import { refreshEngineSelection, selectLibrary } from './engines.js';
 import { HardwareMeters } from '../engines/meters.js';
+import { unloadModel } from './unload.js';
 import { backToLlama, buildName, kindLabel, linkedEngineActive, loadLinks, useLink } from '../engines/inventory.js';
 
 const modelName = name => (name || '').replace(/\.gguf$/i, '');
@@ -87,11 +88,10 @@ function LibraryStatus({ onUnload, phone }) {
     </div>
     <${HardwareMeters} />
     <div class="models-actions">
+      ${activeModel && status.health && !unavailable && html`<button class="btn" onClick=${onUnload}>${t('local.page.decharger')}</button>`}
       ${linked ? html`<a class="btn" href="#/engines">${t('engines.title')}</a>` : html`<button class=${cls('btn', !status?.active && 'primary')} disabled=${!!pending || unavailable || !status} onClick=${toggle}>
         ${status?.active ? t('local.page.arreter') : t('local.page.demarrer')}
       </button>`}
-      ${status?.active && !linked && !unavailable && (status.model || status.via_api) && html`<${RowMenu} name=${name || kind}
-        items=${[{ label: t('local.page.decharger'), run: onUnload }]} />`}
     </div>
   </section>`;
 }
@@ -195,12 +195,7 @@ function Library({ enginePicker, phone = false, defaultModel }) {
     const index = app.get().presets.findIndex(x => x.id === p.id);
     if (index >= 0) load('/api/switch', { n: index + 1 }, p.name);
   };
-  const unload = async () => {
-    if (!await confirm(t('local.page.decharger_le_modele'), t('local.page.la_vram_est_liberee_le_moteur_reste_pret'), { ok: t('local.page.decharger') })) return;
-    const r = await post('/api/unload', {});
-    if (!r.ok) return toast(r.error || t('local.page.action_impossible'), 'err');
-    refreshStatus();
-  };
+  const unload = () => unloadModel();
   const remove = async m => {
     if (!await confirm(t('local.page.supprimer_le_fichier'), '« ' + m.name + ' » (' + fmtBytes(m.size) + t('local.page.sera_supprime_du_disque'), { ok: t('local.page.supprimer'), danger: true })) return;
     const r = await post('/api/models/delete', { name: m.path });
@@ -365,7 +360,8 @@ function OtherEngines({ links, query }) {
         <div class="models-row-main"><b>${modelName(baseName(r.model)) || r.link.name}</b>
           <small>${[kindLabel(r.link.kind), r.link.name, r.link.host].filter((x, j, a) => x && a.indexOf(x) === j).join(' · ')}</small></div>
         <div class="models-actions">
-          ${on ? html`<span class="engine-state">${t('engines.serving')}</span>`
+          ${on ? html`<span class="engine-state">${t('engines.serving')}</span>
+            <button class="btn sm" onClick=${() => unloadModel(served.length > 1 ? r.model : '')}>${t('local.page.decharger')}</button>`
             : html`<button class="btn sm" disabled=${!!busy} onClick=${() => use(r, key)}>${busy === key ? html`<span class="spinner"></span>` : t('local.page.utiliser')}</button>`}
         </div>
       </div>`;

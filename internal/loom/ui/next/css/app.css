@@ -592,3 +592,9 @@ html.touch .access-screen{top:var(--app-top,0);height:var(--app-h,100dvh);bottom
 .side-engine-meter{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:11px;color:var(--text-3)}
 .side-engine-meter em{font-style:normal;font-variant-numeric:tabular-nums}
 .side-engine-meter .gauge{height:3px}
+/* Décharger depuis la carte du moteur : un bouton discret posé dans son coin. */
+.side-engine-wrap{position:relative;display:flex;flex-direction:column}
+.side-engine-gap{flex:0 0 18px}
+.side-engine-unload{position:absolute;top:6px;right:6px;display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:none;color:var(--text-4);cursor:pointer}
+.side-engine-unload:hover,.side-engine-unload:focus-visible{background:var(--hover);color:var(--text)}
+.side-engine-unload svg{width:13px;height:13px}

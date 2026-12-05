@@ -19,6 +19,7 @@ import { agents, blocking } from '../features/agents/store.js';
 import { openTerminalWith } from '../features/terminals/page.js';
 import { TerminalList } from './side-terminals.js';
 import { SLOT_ID } from './side-slot.js';
+import { unloadModel } from '../features/local/unload.js';
 
 // Carte du moteur en mode Discussion : ce qui sert les discussions, la
 // mémoire vidéo et la mémoire vive de la machine d'inférence.
@@ -32,12 +33,14 @@ function EngineCard() {
   ].filter(Boolean);
   const linked = status?.engine_direct && !status.engine_managed;
   const label = linked && status.health ? String(status.model_name || status.model || '').replace(/\.gguf$/i, '') : st.label;
-  return html`<button class="engine-card side-engine" onClick=${() => go('engines')} aria-label=${t('app.shell.moteur_local') + label}>
-    <span class="side-engine-top"><i class=${'dot ' + st.tone}></i><span>${label}</span>${linked && html`<em>${engineLabel(status.engine_kind)}</em>`}</span>
+  const loaded = status?.active && status.health && !status.load_error && (status.model || status.via_api);
+  return html`<div class="side-engine-wrap"><button class="engine-card side-engine" onClick=${() => go('engines')} aria-label=${t('app.shell.moteur_local') + label}>
+    <span class="side-engine-top"><i class=${'dot ' + st.tone}></i><span>${label}</span>${linked && html`<em>${engineLabel(status.engine_kind)}</em>`}${loaded && html`<i class="side-engine-gap"></i>`}</span>
     ${meters.map(([name, used, total]) => html`<span class="side-engine-meter" key=${name}>
       <small>${name}</small><span class="gauge"><i style=${{ width: Math.min(100, Math.round(used * 100 / total)) + '%' }}></i></span>
       <em>${gb(used)} / ${gb(total)}${t('common.units.gb')}</em></span>`)}
-  </button>`;
+  </button>${loaded && html`<button type="button" class="side-engine-unload" title=${t('local.page.decharger_le_modele')} aria-label=${t('local.page.decharger_le_modele')}
+    onClick=${() => unloadModel()}><${Icon} n="eject" /></button>`}</div>`;
 }
 
 export function useShortcuts(phone) {
