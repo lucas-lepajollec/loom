@@ -6,51 +6,13 @@
   clears it from its screen (a second card, or one to answer in the
   terminal), and a new request from a session replaces the previous one in
   the interface. Files attached in a conversation stay when you change page.
-- **Bots**: the Bots page has tabs (Bots, Tasks, Activity, Sync) showing
-  every bot's tasks, activity and sync settings on one page. A bot's
-  conversation has the same faded header as the other conversations, and
-  the conversation fades no longer cover the first messages.
-- **Bots** relay the questions a bot asks during its turn: answer with one of
-  its choices or your own words, or skip. Approvals now name the exact
-  request, which recent Hermes versions require. The Bots page lists your
-  bots with how each one uses Loom and a menu (conversation, sheet, sync,
-  edit, remove), and shows where each engine is installed.
-- **Bots** stay in sync: a conversation started elsewhere (a chat channel,
-  the bot's own app, a scheduled task) appears by itself, and the open
-  conversation shows new messages and when the bot is answering. The bot
-  sheet has tabs: **Profile** (engine, model, personality, channels, and what
-  the bot may do with Loom's tools), **Tasks**, **Activity** and **Sync**.
-  **Sync** gives the bot its own key to Loom's MCP gateway, written in its
-  MCP settings and revocable, with access set per area (second brain, Loom
-  memory, machines, connections, coding agents: read and write, ask, read,
-  or none). It can also copy the second brain (Git clones the bot pulls and
-  pushes, or read-only copies), Loom's skills and chosen connections to the
-  bot's machine, so the bot keeps working when Loom does not answer.
-- **Bots** connect fully to Hermes: Hermes's approval requests are answered
-  in the conversation and **Stop** really interrupts the bot. The composer
-  chooses the model of the next message. The bot sheet manages its scheduled
-  tasks (add, pause, resume, delete). The bot's name, description and
-  picture come from Hermes, and renaming it in Loom writes them back.
-- **Bots**: connecting a bot found on a machine uses its API port; it failed
-  before ("the bot does not answer").
+- The faded header of a conversation reaches less far and no longer covers
+  the first messages.
 - **Agents**: a CLI dialog first seen while it was still drawing can now be
   answered from Loom (its card no longer stays "answer in the terminal"), and
   the card's excerpt shows the dialog rather than the top of the screen.
   Antigravity sub-agents started with full access no longer ask before each
   tool, and get the effort they were started with.
-- **Bots** finds Hermes bots on Loom's machines, each profile as a bot, with
-  nothing to connect first, and connects one in a click. A bot added without choosing its
-  machine is matched to the Loom machine at its address. **New bot** asks
-  Hermes to create the bot (a new profile with the given personality), so it
-  exists in Hermes too.
-- **Bots** is a new mode and page for always-on assistants such as Hermes
-  Agent. The sidebar lists bots like a messaging app with their
-  conversations from every channel; a conversation streams the bot's answer
-  and tools. The bot sheet shows what it is doing, its objectives (tasks it
-  pursues on its own), the time it spent working, its scheduled tasks and
-  channels. Each bot gets a woven avatar that can be changed. Loom keeps the
-  bot's key on the server and leaves its memory and settings to the bot. See
-  [Bots](docs/bots.md).
 - The message ruler of a conversation uses short ticks of one size and hides
   when the conversation leaves no room for it.
 - **Sidebar.** Both modes share one order: Machines first, then Agents or

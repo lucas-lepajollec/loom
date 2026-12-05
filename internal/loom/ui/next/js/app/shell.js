@@ -19,8 +19,6 @@ import { agents, blocking } from '../features/agents/store.js';
 import { openTerminalWith } from '../features/terminals/page.js';
 import { TerminalList } from './side-terminals.js';
 import { SLOT_ID } from './side-slot.js';
-import { BotsSide } from '../features/bots/side.js';
-import { bots } from '../features/bots/store.js';
 
 // Carte du moteur en mode Discussion : ce qui sert les discussions, la
 // mémoire vidéo et la mémoire vive de la machine d'inférence.
@@ -58,9 +56,9 @@ export function useShortcuts(phone) {
   }, [phone]);
 }
 
-const RAIL_ORDER = ['top', 'chat', 'agents', 'bots', 'end'];
-const MODE_ICON = { chat: 'chat', agents: 'agent', bots: 'bot' };
-const MODE_LABEL = { chat: () => t('side.mode_chat'), agents: () => t('side.mode_agents'), bots: () => t('side.mode_bots') };
+const RAIL_ORDER = ['top', 'chat', 'agents', 'end'];
+const MODE_ICON = { chat: 'chat', agents: 'agent' };
+const MODE_LABEL = { chat: () => t('side.mode_chat'), agents: () => t('side.mode_agents') };
 const modeLabel = m => MODE_LABEL[m]();
 
 // Barre d'icônes : toutes les pages, tout le temps, quel que soit le mode.
@@ -103,15 +101,14 @@ export function Sidebar() {
   const switchMode = next => {
     setWorkspaceMode(next);
     // Depuis une page qui a son propre panneau, choisir un mode y emmène.
-    if (own || route.section === 'bots' || next === 'bots') next === 'agents' ? go('agents', 'new') : next === 'bots' ? go('bots') : go('chat');
+    if (own) next === 'agents' ? go('agents', 'new') : go('chat');
   };
   const startNew = () => {
     if (panel === 'terminals') openTerminalWith({});
-    else if (mode === 'bots') { if (route.section === 'bots' && route.sub) go('bots', route.sub); else { bots.set({ adding: true }); go('bots'); } }
     else if (mode === 'agents') go('agents', 'new');
     else newDiscussion();
   };
-  const newLabel = panel === 'terminals' ? t('terminals.page.nouveau_terminal') : mode === 'agents' ? t('side.new_session') : mode === 'bots' ? (route.section === 'bots' && route.sub ? t('bots.new_conversation') : t('bots.add')) : t('app.shell.nouvelle_discussion');
+  const newLabel = panel === 'terminals' ? t('terminals.page.nouveau_terminal') : mode === 'agents' ? t('side.new_session') : t('app.shell.nouvelle_discussion');
   return html`<div class="side-wrap">
     <${Rail} route=${route} waiting=${waiting} serverInfo=${serverInfo} />
     <aside class="side" aria-label=${own ? own() : modeLabel(mode)}>
@@ -126,7 +123,6 @@ export function Sidebar() {
       ${panel !== 'files' && html`<button type="button" class="side-new-row" onClick=${startNew}><${Icon} n=${panel === 'terminals' ? 'plus' : 'compose'} /><span>${newLabel}</span></button>`}
       ${panel === 'files' ? html`<div class="side-slot" id=${SLOT_ID} key="slot"></div>`
         : panel === 'terminals' ? html`<${TerminalList} />`
-        : panel === 'bots' ? html`<${BotsSide} />`
         : html`<${Sessions} mode=${mode} />`}
       ${panel === 'chat' && html`<div class="side-foot"><${EngineCard} /></div>`}
     </aside>

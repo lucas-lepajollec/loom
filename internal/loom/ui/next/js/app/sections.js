@@ -12,8 +12,6 @@ import { TabNav } from '../ui/tabnav.js';
 // Connexions / Outils), et l'Activité toujours en dernier.
 export const GROUPS = [
   { id: 'machines', icon: 'server', mode: 'both', rail: 'top', get label() { return t('settings.page.machines'); }, tabs: [['machines', () => t('settings.page.machines')]] },
-  // Bots : des assistants permanents (Hermes Agent…) branchés sur Loom.
-  { id: 'bots', icon: 'bot', mode: 'bots', rail: 'bots', get label() { return t('bots.title'); }, tabs: [['bots', () => t('bots.title')]] },
   { id: 'agents', icon: 'agent', mode: 'agents', rail: 'agents', get label() { return t('agents.title'); }, tabs: [['agents', () => t('agents.title')]] },
   // Cloud d'abord, puis la bibliothèque locale, le hub et la voix.
   { id: 'models', icon: 'chip', mode: 'chat', rail: 'chat', get label() { return t('models.title'); }, tabs: [

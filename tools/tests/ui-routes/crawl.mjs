@@ -52,7 +52,7 @@ try {
   const runtimes = (ws.runtimes || []).map(r => r.id);
   let routes = ['sessions', 'inbox', 'more', 'more/jarvis', 'chat', 'models', 'cloud', 'local', 'engines', 'engines/library', 'engines/api', 'engines/install/' + remote.id, 'engine', 'local/engine', 'settings/engine', 'workspaces', 'terminals', 'local/hub', 'voice', 'jarvis',
     'machines', 'machines/local', 'machines/' + remote.id, 'machines/workspaces', 'machines/terminals', 'machines/environment',
-    'files', 'usage', 'quotas', 'market', 'agents', 'agents/overview', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections', 'tools', 'bots', 'harnesses',
+    'files', 'usage', 'quotas', 'market', 'agents', 'agents/overview', 'agents/s/fixture-session-0', 'agents/cron', 'agents/settings', 'connections', 'tools', 'harnesses',
     'settings', 'settings/general', 'settings/internet', 'settings/startup', 'settings/notifications', 'settings/policy', 'settings/doctor', 'settings/security', 'settings/about'];
   if (process.env.CRAWL_ROUTES) routes = routes.filter(r => new RegExp(process.env.CRAWL_ROUTES).test(r));
   const fixtureSessions = ['cloud'].map(kind => ({ id: 'fixture-' + kind, title: 'Synthetic ' + kind + ' discussion', runtime_id: kind === 'cloud' ? 'openai-compatible' : 'fixture-agent', provider_id: 'fixture', provider_name: kind === 'cloud' ? 'Fixture cloud' : 'Fixture agent', model: 'fixture-model', status: 'idle', messages: [], turns: [], message_count: 1 }));
@@ -374,7 +374,7 @@ try {
       }
       if (r === 'engines' && form === 'desktop') {
         const links = await page.locator('.side-rail a.rail-btn').evaluateAll(rows => rows.map(row => row.getAttribute('href')));
-        if (links.slice(0, 9).join(',') !== '#/machines,#/cloud,#/engines,#/tools,#/agents,#/files,#/connections,#/bots,#/quotas') throw new Error('Incorrect rail navigation order: ' + links.join(','));
+        if (links.slice(0, 8).join(',') !== '#/machines,#/cloud,#/engines,#/tools,#/agents,#/files,#/connections,#/quotas') throw new Error('Incorrect rail navigation order: ' + links.join(','));
       }
       if (scenario === 'phone-layout' && r === 'engines/install/' + remote.id) {
         await page.locator('.engine-deploy').getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();

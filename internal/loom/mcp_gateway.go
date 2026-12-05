@@ -243,12 +243,6 @@ func requireGatewayAuth(next http.HandlerFunc) http.HandlerFunc {
 	fallback := requireWebAuth(next)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/mcp/loom" || r.URL.Path == "/mcp/brain" {
-			// A bot's own key reaches Loom's tools only, under its access.
-			if b, ok := lookupBotBearer(r); ok && r.URL.Path == "/mcp/loom" {
-				noteGatewayUse("bot " + b.Name)
-				next(w, r.WithContext(withBotScope(r.Context(), b)))
-				return
-			}
 			if scope, ok := lookupScopedBearer(r); ok {
 				next(w, r.WithContext(withSessionScope(r.Context(), scope)))
 				return

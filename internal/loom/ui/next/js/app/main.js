@@ -80,7 +80,7 @@ function Main({ route, phone }) {
       ? group.label
       : route.section === 'settings' ? t('settings.page.reglages') : '')
     : '';
-  const ownHeader = ['chat', 'files', 'terminals', 'machines', 'more'].includes(route.section) || route.section === 'bots' && !!route.sub || route.section === 'agents' && ['s', 'grid', 'new'].includes(route.sub);
+  const ownHeader = ['chat', 'files', 'terminals', 'machines', 'more'].includes(route.section) || route.section === 'agents' && ['s', 'grid', 'new'].includes(route.sub);
   const showAmbient = !phone && !(route.section === 'agents' && ['s', 'grid', 'new'].includes(route.sub)) && !['chat', 'files', 'terminals'].includes(route.section);
   return html`<main class=${cls('main', managed && 'phone-management', showAmbient && 'with-ambient')}>
     ${showAmbient && html`<${AmbientField} variant="page" />`}

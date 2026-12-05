@@ -9,12 +9,11 @@ import { isPhone } from './viewport.js';
 
 // Le mode (Discussion ou Agents) choisit la liste de sessions de la barre
 // latérale. Ouvrir une page ne le change pas : seule une session le fait.
-export const WORKSPACE_MODES = ['chat', 'agents', 'bots'];
+export const WORKSPACE_MODES = ['chat', 'agents'];
 const validMode = m => (WORKSPACE_MODES.includes(m) ? m : 'chat');
 function modeForRoute(route, fallback) {
   const sec = route?.section || '';
   if (sec === 'chat') return 'chat';
-  if (sec === 'bots') return 'bots';
   if (sec === 'agents' && ['s', 'new', 'grid'].includes(route.sub)) return 'agents';
   return validMode(fallback);
 }
