@@ -456,6 +456,18 @@ func handleEngineConnections(w http.ResponseWriter, r *http.Request) {
 				fail(code, err)
 				return
 			}
+		case "unload":
+			if err := unloadEngineConnection(ctx, req.ID, strings.TrimSpace(req.Model)); err != nil {
+				code := http.StatusBadGateway
+				if errors.Is(err, errEngineConnectionNotFound) {
+					code = http.StatusNotFound
+				}
+				fail(code, err)
+				return
+			}
+		case "unload_all":
+			sendJSON(w, 200, map[string]any{"ok": true, "unloaded": unloadEveryEngine(r.Context())})
+			return
 		case "unlink":
 			n := currentEngineNode()
 			if n != nil && (n.Direct || n.ProfileID != "") && !stopManagedDirect(n) {

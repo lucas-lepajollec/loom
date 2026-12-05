@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Unload** reaches linked engines that are not Loom's active engine, such
+  as a Strata or Basalt server a discussion loaded: each one under Other
+  engines has Unload. The eject button of the sidebar engine card frees the
+  whole GPU (Loom's engine and every linked engine) and shows whenever the
+  GPU is in use; the Library's Unload does the same when no model is active.
 - **Unload** works with every engine: Loom's llama.cpp, a llama.cpp router,
   Ollama, LM Studio (0.4 and newer), Strata, Basalt, TabbyAPI, Lemonade,
   vLLM (sleep mode) and SGLang free the

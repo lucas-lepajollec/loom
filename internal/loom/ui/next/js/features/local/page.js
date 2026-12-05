@@ -16,7 +16,7 @@ import { Hub } from './hub.js';
 import { KIND_LABEL } from '../../core/engine-kinds.js';
 import { refreshEngineSelection, selectLibrary } from './engines.js';
 import { HardwareMeters } from '../engines/meters.js';
-import { unloadModel } from './unload.js';
+import { unloadAll, unloadModel } from './unload.js';
 import { backToLlama, buildName, kindLabel, linkedEngineActive, loadLinks, useLink } from '../engines/inventory.js';
 
 const modelName = name => (name || '').replace(/\.gguf$/i, '');
@@ -88,7 +88,7 @@ function LibraryStatus({ onUnload, phone }) {
     </div>
     <${HardwareMeters} />
     <div class="models-actions">
-      ${activeModel && status.health && !unavailable && html`<button class="btn" onClick=${onUnload}>${t('local.page.decharger')}</button>`}
+      ${!unavailable && html`<button class="btn" onClick=${activeModel && status.health ? onUnload : unloadAll}>${t('local.page.decharger')}</button>`}
       ${linked ? html`<a class="btn" href="#/engines">${t('engines.title')}</a>` : html`<button class=${cls('btn', !status?.active && 'primary')} disabled=${!!pending || unavailable || !status} onClick=${toggle}>
         ${status?.active ? t('local.page.arreter') : t('local.page.demarrer')}
       </button>`}
@@ -361,8 +361,9 @@ function OtherEngines({ links, query }) {
           <small>${[kindLabel(r.link.kind), r.link.name, r.link.host].filter((x, j, a) => x && a.indexOf(x) === j).join(' · ')}</small></div>
         <div class="models-actions">
           ${on ? html`<span class="engine-state">${t('engines.serving')}</span>
-            <button class="btn sm" onClick=${() => unloadModel(served.length > 1 ? r.model : '')}>${t('local.page.decharger')}</button>`
-            : html`<button class="btn sm" disabled=${!!busy} onClick=${() => use(r, key)}>${busy === key ? html`<span class="spinner"></span>` : t('local.page.utiliser')}</button>`}
+            <button class="btn sm" onClick=${() => unloadModel(served.length > 1 ? r.model : '', r.link.id)}>${t('local.page.decharger')}</button>`
+            : html`<button class="btn sm" disabled=${!!busy} onClick=${() => use(r, key)}>${busy === key ? html`<span class="spinner"></span>` : t('local.page.utiliser')}</button>
+              <${RowMenu} name=${modelName(baseName(r.model)) || r.link.name} items=${[{ label: t('local.page.decharger'), run: () => unloadModel('', r.link.id) }]} />`}
         </div>
       </div>`;
     })}</div>
