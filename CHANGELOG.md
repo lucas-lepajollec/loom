@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **Unload** works with every engine: Loom's llama.cpp, a llama.cpp router,
+  Ollama, LM Studio (0.4 and newer), Strata, Basalt, TabbyAPI, Lemonade,
+  vLLM (sleep mode) and SGLang free the
+  model through their own API and stay ready; an engine Loom started that
+  has no such API is stopped. **Unload** is a button on the Library's engine
+  card, on each serving model of the other engines, and in the corner of the
+  sidebar engine card. An engine that cannot unload says so instead of
+  unloading Loom's own engine.
 - **Agents**: a dialog answered from Loom no longer comes back while the CLI
   clears it from its screen (a second card, or one to answer in the
   terminal), and a new request from a session replaces the previous one in

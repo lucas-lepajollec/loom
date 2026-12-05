@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -1272,8 +1273,12 @@ func handleLoadModel(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleUnload(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model string `json:"model"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
 	clearOAIRuntime()
-	if err := localEngine().Unload(r.Context(), ""); err != nil {
+	if err := localEngine().Unload(r.Context(), strings.TrimSpace(req.Model)); err != nil {
 		sendJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}

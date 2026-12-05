@@ -1052,6 +1052,7 @@ export default {
   "local.page.chargement_de": "Chargement de ",
   "local.page.decharger_le_modele": "Décharger le modèle",
   "local.page.la_vram_est_liberee_le_moteur_reste_pret": "La VRAM est libérée. Le moteur reste prêt.",
+  "engines.unloaded": "Modèle déchargé.",
   "local.page.decharger": "Décharger",
   "local.page.supprimer_le_fichier": "Supprimer le fichier",
   "local.page.sera_supprime_du_disque": ") sera supprimé du disque.",

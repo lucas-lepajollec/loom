@@ -21,6 +21,7 @@ const P = {
   left: 'm15 6-6 6 6 6',
   arrowUp: 'M12 19V5M5 12l7-7 7 7',
   stop: 'M7 7h10v10H7z',
+  eject: 'M12 5l7 8H5ZM5 18h14',
   close: 'M6 6l12 12M18 6 6 18',
   check: 'm5 12 5 5L20 7',
   more: 'M5 12h.01M12 12h.01M19 12h.01',

@@ -467,7 +467,20 @@ func serveDirectEngineRoute(w http.ResponseWriter, r *http.Request, n *engineNod
 		if workspaceMethod(w, r, http.MethodGet) {
 			sendJSON(w, 200, probeEngineDetails(r.Context(), n))
 		}
-	case "/api/stop", "/api/unload":
+	case "/api/unload":
+		if !workspaceMethod(w, r, http.MethodPost) {
+			return
+		}
+		var req struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
+		if err := unloadCurrentDirect(r.Context(), n, strings.TrimSpace(req.Model)); err != nil {
+			sendJSON(w, 502, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		sendJSON(w, 200, map[string]any{"ok": true})
+	case "/api/stop":
 		if r.Method == http.MethodPost && stopManagedDirect(n) {
 			sendJSON(w, 200, map[string]any{"ok": true})
 			return
