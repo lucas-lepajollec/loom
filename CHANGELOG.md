@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **Bots** stay in sync: a conversation started elsewhere (a chat channel,
+  the bot's own app, a scheduled task) appears by itself, and the open
+  conversation shows new messages and when the bot is answering. The bot
+  sheet has tabs: **Profile** (engine, model, personality, channels, and what
+  the bot may do with Loom's tools), **Tasks**, **Activity** and **Sync**.
+  **Sync** gives the bot its own key to Loom's MCP gateway, written in its
+  MCP settings and revocable, with access set per area (second brain, Loom
+  memory, machines, connections, coding agents: read and write, ask, read,
+  or none). It can also copy the second brain (Git clones the bot pulls and
+  pushes, or read-only copies), Loom's skills and chosen connections to the
+  bot's machine, so the bot keeps working when Loom does not answer.
 - **Bots** connect fully to Hermes: Hermes's approval requests are answered
   in the conversation and **Stop** really interrupts the bot. The composer
   chooses the model of the next message. The bot sheet manages its scheduled

@@ -433,6 +433,7 @@ func deleteBot(id string) error {
 		return errors.New("unknown bot")
 	}
 	_ = deleteProviderSecret(botSecretID(id))
+	deleteBotSync(id) // its gateway key stops working
 	return putJSON(bkState, botsKey, out)
 }
 
@@ -454,6 +455,11 @@ func registerBotRoutes(api func(string, http.HandlerFunc)) {
 	api("/api/bots/{id}/runs/{run}/{action}", withBot(handleBotRunAction))
 	api("/api/bots/{id}/models", withBot(handleBotModels))
 	api("/api/bots/{id}/picture", withBot(handleBotPicture))
+	api("/api/bots/{id}/sync", withBot(handleBotSync))
+	api("/api/bots/{id}/sync/link", withBot(handleBotSyncLink))
+	api("/api/bots/{id}/sync/run", withBot(handleBotSyncRun))
+	api("/api/bots/{id}/soul", withBot(handleBotSoul))
+	startBotSyncLoop()
 }
 
 type botHandler func(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter)
@@ -556,6 +562,8 @@ type botOverview struct {
 	Time     botTime      `json:"time"`
 	Missing  []string     `json:"missing,omitempty"` // parts the bot could not give
 	Unlinked bool         `json:"unlinked,omitempty"`
+	// MachineName is the Loom machine running the bot, as the person named it.
+	MachineName string `json:"machine_name,omitempty"`
 }
 
 type botTime struct {
@@ -601,6 +609,11 @@ func handleBotOverview(w http.ResponseWriter, r *http.Request, b Bot, a botAdapt
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	out := botOverview{Recent: []botSession{}, Tasks: []botTask{}, Jobs: []botJob{}}
+	for _, m := range botScanMachines() {
+		if m.ID == b.Machine && b.Machine != "" {
+			out.MachineName = m.Name
+		}
+	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	miss := func(part string, err error) {

@@ -79,6 +79,11 @@ func gatewayPolicyMiddleware(subjects map[string]string) mcp.Middleware {
 			}
 			raw, _ := json.Marshal(req.GetParams())
 			_ = json.Unmarshal(raw, &params)
+			if b, ok := botFromContext(ctx); ok {
+				if err := authorizeBotTool(ctx, b, params.Name, params.Arguments); err != nil {
+					return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+				}
+			}
 			// These handlers authorize the real upstream subject or mcp.manage
 			// after validating the proposal. The wrapper name is not a capability.
 			if params.Name == mcpExecuteTool || params.Name == mcpCallTool || params.Name == mcpRegisterTool || isConnectionWriteTool(params.Name) {
