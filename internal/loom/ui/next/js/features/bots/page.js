@@ -16,7 +16,7 @@ import { useThreadScroll, useDockHeight } from '../conversation/scroll.js';
 import { bots, watchBots, watchSessions, refreshSessions, refreshOverview, loadMessages, sendToBot, toolLabel, runAction, loadModels, deleteBot, refreshBots, refreshFound } from './store.js';
 import { toast, confirm } from '../../ui/dialog.js';
 import { sessionTitle, sourceLabel, FoundRow, BotFace, since } from './side.js';
-import { BotSheet, TABS, tabLabel } from './sheet.js';
+import { BotSheet, tabLabel } from './sheet.js';
 import { BotDialog } from './edit.js';
 
 function Tools({ tools, live }) {
@@ -217,13 +217,12 @@ function BotChat({ bot, sid, phone }) {
   const title = session ? sessionTitle(session) : sid ? '' : t('bots.new_conversation');
   const online = bot.status?.online;
   return html`<div class="view chat-view bot-chat">
-    <div class="chat-col" ref=${col}>
+    <div class=${cls('chat-col', items !== null && !items.length && 'is-empty', !phone && 'with-ambient')} ref=${col}>
       <header class=${cls('topbar bot-top', phone && 'phone-session-head')}>
         ${phone && html`<${BackButton} />`}
         <a class="bot-top-id" href=${'#/bots/' + encodeURIComponent(bot.id)} title=${t('bots.new_conversation')}>
           <${BotFace} b=${bot} size=${28} off=${!online} />
           <span><b>${bot.name}</b><small>${title}${session?.source ? ' · ' + sourceLabel(session.source) : ''}</small></span></a>
-        ${!phone && html`<${BotTabs} bot=${bot} cur="" />`}
         <span class="grow"></span>
         ${sid && synced > 0 && !phone && html`<small class="muted bot-synced" title=${new Date(synced).toLocaleString()}>${t('bots.synced', { when: since(synced) })}</small>`}
         <button class=${cls('icon-btn', sheet && 'on')} aria-label=${t('bots.sheet')} title=${t('bots.sheet')} onClick=${toggleSheet}><${Icon} n=${phone ? 'more' : 'panel'} /></button>
@@ -246,32 +245,29 @@ function BotChat({ bot, sid, phone }) {
   </div>`;
 }
 
-// Les pages d'un bot : sa conversation, puis sa fiche, ses tâches, son
-// activité et sa synchro, chacune en pleine page (#/bots/<bot>/@<onglet>).
-const tabHref = (bot, tab) => '#/bots/' + encodeURIComponent(bot.id) + (tab ? '/@' + tab : '');
-function BotTabs({ bot, cur }) {
-  return html`<nav class="bot-page-tabs" aria-label=${bot.name}>
-    <a href=${tabHref(bot, '')} aria-current=${!cur ? 'page' : undefined}>${t('bots.tab_chat')}</a>
-    ${TABS.map(v => html`<a key=${v} href=${tabHref(bot, v)} aria-current=${cur === v ? 'page' : undefined}>${tabLabel(v)}</a>`)}
+// La page Bots a ses onglets : les bots, puis les tâches, l'activité et la
+// synchro de tous les bots (#/bots/@<onglet>).
+const HOME_TABS = ['', 'tasks', 'activity', 'sync'];
+const homeLabel = v => v ? tabLabel(v) : t('bots.title');
+function HomeTabs({ cur }) {
+  return html`<nav class="bot-page-tabs" aria-label=${t('bots.title')}>
+    ${HOME_TABS.map(v => html`<a key=${v || 'bots'} href=${'#/bots' + (v ? '/@' + v : '')} aria-current=${cur === v ? 'page' : undefined}>${homeLabel(v)}</a>`)}
   </nav>`;
 }
 
-function BotPage({ bot, tab, phone }) {
-  const st = bot.status || {};
-  const kind = bots.get().kinds.find(k => k.id === bot.kind);
-  return html`<div class="view page"><div class="page-in bot-page">
-    <header class="bot-page-h">
-      ${phone && html`<${BackButton} />`}
-      <${BotFace} b=${bot} size=${52} off=${!st.online} />
-      <div><h1>${bot.name}</h1><p class="muted">${[bot.role || kind?.label, st.online ? t('bots.online') : t('bots.offline')].filter(Boolean).join(' · ')}</p></div>
-    </header>
-    <${BotTabs} bot=${bot} cur=${tab} />
-    <${BotSheet} key=${bot.id} bot=${bot} page tab=${tab} />
-  </div></div>`;
+// Un onglet pour tous les bots : chacun sous son nom.
+function AllBots({ list, tab }) {
+  return html`<div class="bot-all">${list.map(b => html`<section key=${b.id} class="bot-all-one">
+    <a class="bot-all-h" href=${'#/bots/' + encodeURIComponent(b.id)}><${BotFace} b=${b} size=${28} off=${!b.status?.online} /><b>${b.name}</b></a>
+    <${BotSheet} bot=${b} page tab=${tab} />
+  </section>`)}</div>`;
 }
 
-// Ouvrir le bot sur un onglet de sa fiche, en pleine page.
-function openSheet(b, tab) { location.hash = tabHref(b, tab); }
+// Ouvrir le bot avec sa fiche à côté, sur l'onglet voulu.
+function openSheet(b, tab) {
+  try { localStorage.setItem('loom.bots.tab', tab); localStorage.setItem('loom.bots.sheet', '1'); } catch (_) {}
+  go('bots', b.id);
+}
 
 const syncLabel = s => !s?.own_key ? t('bots.home_shared_key') : s.mode === 'copy' ? t('bots.sync_tools_copy') : t('bots.home_tools');
 
@@ -307,7 +303,7 @@ function BotLine({ b, onEdit }) {
   </div>`;
 }
 
-function BotsHome({ phone }) {
+function BotsHome({ phone, tab = '' }) {
   const { list, loaded, kinds, adding, found, installs } = useStore(bots, s => ({ list: s.list, loaded: s.loaded, kinds: s.kinds, adding: s.adding, found: s.found, installs: s.installs }));
   const [editing, setEditing] = useState(null);
   useEffect(() => { refreshFound(); }, []);
@@ -315,6 +311,8 @@ function BotsHome({ phone }) {
   return html`<div class="view page"><div class="page-in bot-home">
     <div class="page-head"><div>${!phone && html`<h1>${t('bots.title')}</h1>`}<p>${t('bots.lead')}</p></div>
       <button class="btn primary" onClick=${() => setAdding(true)}><${Icon} n="plus" />${t('bots.add')}</button></div>
+    ${list.length > 0 && html`<${HomeTabs} cur=${tab} />`}
+    ${tab && list.length > 0 ? html`<${AllBots} list=${list} tab=${tab} />` : html`
     ${!loaded ? html`<div class="skeleton" style="height:72px"></div>`
       : list.length ? html`<section class="set-group"><h3>${t('bots.yours')}</h3><div class="card">${list.map(b => html`<${BotLine} key=${b.id} b=${b} onEdit=${setEditing} />`)}</div></section>`
       : html`<${Empty} icon="bot" title=${t('bots.empty_title')} text=${t('bots.empty_text')}><button class="btn primary" onClick=${() => setAdding(true)}><${Icon} n="plus" />${t('bots.add')}</button></${Empty}>`}
@@ -326,7 +324,7 @@ function BotsHome({ phone }) {
           <small>${here.length ? t('bots.installed_on', { machines: here.map(i => i.machine_name || i.machine).join(', ') }) : t('bots.kind_hint', { port: k.default_port })}</small></span></div>
         <div class="set-c">${here.length > 0 && html`<span class="muted">${t('bots.profiles_n', { n: here.reduce((n, i) => n + (i.profiles || 0), 0) })}</span>`}
           ${k.docs && html`<a class="btn sm" href=${k.docs} target="_blank" rel="noopener">${t('bots.docs')}</a>`}</div></div>`;
-    })}</div></section>`}
+    })}</div></section>`}`}
     ${adding && html`<${BotDialog} onClose=${b => { setAdding(false); if (b) go('bots', b.id); }} />`}
     ${editing && html`<${BotDialog} bot=${editing} onClose=${() => setEditing(null)} />`}
   </div></div>`;
@@ -337,12 +335,13 @@ export function BotsPage({ route }) {
   const { list, loaded } = useStore(bots, s => ({ list: s.list, loaded: s.loaded }));
   // Sur ordinateur, la barre latérale suit déjà les bots.
   useEffect(() => phone ? watchBots() : undefined, [phone]);
-  if (!route.sub) return html`<${BotsHome} phone=${phone} />`;
+  if (!route.sub || route.sub.startsWith('@')) {
+    const tab = (route.sub || '').slice(1);
+    return html`<${BotsHome} phone=${phone} tab=${HOME_TABS.includes(tab) ? tab : ''} />`;
+  }
   const bot = list.find(b => b.id === route.sub);
   if (!bot) return loaded ? html`<div class="view page"><div class="page-in"><${Empty} icon="bot" title=${t('bots.unknown')}><a class="btn" href="#/bots">${t('bots.title')}</a></${Empty}></div></div>`
     : html`<div class="view page"><div class="cm-blank"><span class="spinner"></span></div></div>`;
-  const tab = route.id?.startsWith('@') ? route.id.slice(1) : '';
-  if (TABS.includes(tab)) return html`<${BotPage} bot=${bot} tab=${tab} phone=${phone} />`;
   return html`<${BotChat} key=${bot.id} bot=${bot} sid=${route.id || ''} phone=${phone} />`;
 }
 
