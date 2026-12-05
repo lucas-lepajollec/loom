@@ -11,10 +11,10 @@ import { TabNav } from '../ui/tabnav.js';
 // puis la page propre au mode (Agents / Modèles, Fichiers / Moteurs,
 // Connexions / Outils), et l'Activité toujours en dernier.
 export const GROUPS = [
-  { id: 'machines', icon: 'server', mode: 'both', get label() { return t('settings.page.machines'); }, tabs: [['machines', () => t('settings.page.machines')]] },
-  { id: 'agents', icon: 'agent', mode: 'agents', get label() { return t('agents.title'); }, tabs: [['agents', () => t('agents.title')]] },
+  { id: 'machines', icon: 'server', mode: 'both', rail: 'top', get label() { return t('settings.page.machines'); }, tabs: [['machines', () => t('settings.page.machines')]] },
+  { id: 'agents', icon: 'agent', mode: 'agents', rail: 'agents', get label() { return t('agents.title'); }, tabs: [['agents', () => t('agents.title')]] },
   // Cloud d'abord, puis la bibliothèque locale, le hub et la voix.
-  { id: 'models', icon: 'chip', mode: 'chat', get label() { return t('models.title'); }, tabs: [
+  { id: 'models', icon: 'chip', mode: 'chat', rail: 'chat', get label() { return t('models.title'); }, tabs: [
     ['cloud', () => t('app.routes.cloud')],
     ['local', () => t('local.page.bibliotheque')],
     ['local/hub', () => t('local.page.hub')],
@@ -22,17 +22,17 @@ export const GROUPS = [
     ['harnesses', () => t('models.harnesses_tab')],
     ['jarvis'],
   ] },
-  { id: 'files', icon: 'folder', mode: 'agents', get label() { return t('files.title'); }, tabs: [['files', () => t('files.title')]] },
-  { id: 'engines', icon: 'gauge', mode: 'chat', get label() { return t('engines.title'); }, tabs: [
+  { id: 'files', icon: 'folder', mode: 'agents', rail: 'agents', get label() { return t('files.title'); }, tabs: [['files', () => t('files.title')]] },
+  { id: 'engines', icon: 'gauge', mode: 'chat', rail: 'chat', get label() { return t('engines.title'); }, tabs: [
     ['engines', () => t('engines.tabs.installed')],
     ['engines/library', () => t('engines.tabs.library')],
     ['engines/api', () => t('engines.tabs.api')],
   ] },
   // Skills et MCP communs à tous les agents de la machine, pas seulement à Codeman.
-  { id: 'connections', icon: 'plug', mode: 'agents', get label() { return t('agents.links.title'); }, tabs: [['connections', () => t('agents.links.title')]] },
+  { id: 'connections', icon: 'plug', mode: 'agents', rail: 'agents', get label() { return t('agents.links.title'); }, tabs: [['connections', () => t('agents.links.title')]] },
   // Ce que l'IA peut utiliser pendant une discussion.
-  { id: 'tools', icon: 'tool', mode: 'chat', get label() { return t('tools.title'); }, tabs: [['tools', () => t('tools.title')]] },
-  { id: 'activity', icon: 'chart', mode: 'both', home: { chat: 'usage' }, get label() { return t('app.groups.activity'); }, tabs: [['quotas', () => t('quotas.title')], ['usage', () => t('app.routes.usage')], ['market', () => t('market.title')]] },
+  { id: 'tools', icon: 'tool', mode: 'chat', rail: 'chat', get label() { return t('tools.title'); }, tabs: [['tools', () => t('tools.title')]] },
+  { id: 'activity', icon: 'chart', mode: 'both', rail: 'end', home: { chat: 'usage' }, get label() { return t('app.groups.activity'); }, tabs: [['quotas', () => t('quotas.title')], ['usage', () => t('app.routes.usage')], ['market', () => t('market.title')]] },
 ];
 
 export const groupOf = section => GROUPS.find(g => g.tabs.some(([id]) => id === section));

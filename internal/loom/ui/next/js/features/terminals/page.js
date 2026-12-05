@@ -216,14 +216,16 @@ export function TerminalsPage({ route }) {
     <h1 class="sr">${t("terminals.page.terminaux")}</h1>
     <header class="term-head">
       ${phone ? html`<${BackButton} />` : html`<a class="btn sm machine-back" href="#/machines"><${Icon} n="left" /><span>${t('settings.machines.machines')}</span></a>`}
-      <nav class="terminal-tabs" aria-label=${t('settings.machines.open_terminals')}>
+      ${phone ? html`<nav class="terminal-tabs" aria-label=${t('settings.machines.open_terminals')}>
         ${(list || []).map(term => html`<div class=${cls('terminal-tab', cur?.id === term.id && 'current')} key=${term.id}>
           <a href=${terminalHref(term.id)} aria-current=${cur?.id === term.id ? 'page' : undefined} title=${term.title + ' · ' + (names.get(term.target) || term.target)}>
             <i class=${cls('dot', term.running && 'green')}></i><b>${term.title}</b><small>${names.get(term.target) || term.target}</small>
           </a>
           <button class="icon-btn" aria-label=${t("terminals.page.fermer_2") + term.title} onClick=${() => close(term)}><${Icon} n="close" /></button>
         </div>`)}
-      </nav>
+      </nav>` : cur && html`<div class="term-current"><b>${cur.title}</b><small>${names.get(cur.target) || cur.target}</small>
+        <button class="icon-btn" aria-label=${t("terminals.page.fermer_2") + cur.title} title=${t("terminals.page.fermer_2") + cur.title} onClick=${() => close(cur)}><${Icon} n="close" /></button></div>`}
+      <span class="grow"></span>
       <div class="term-head-acts">
         <button class=${cls(phone ? 'icon-btn' : 'btn sm term-ghost-btn')} aria-label=${t('terminals.page.previews')} title=${t('terminals.page.previews')} onClick=${() => setPreviews(true)}><${Icon} n="globe" />${!phone && html`<span>${t('terminals.page.previews')}</span>`}</button>
         <button class=${cls(phone ? 'icon-btn phone-new' : 'btn sm primary')} disabled=${!supported} aria-label=${t("terminals.page.nouveau_terminal")} title=${t("terminals.page.nouveau_terminal")} onClick=${() => setDlg(true)}><${Icon} n="plus" />${!phone && html`<span>${t("terminals.page.nouveau_terminal")}</span>`}</button>

@@ -1,11 +1,12 @@
 import { shortVersion } from '../core/version.js';
 import { t, locale } from '../core/i18n.js';
-// Coquille : barre latérale avec bascule de mode Discussion / Agents (façon
-// Claude Desktop), recherche + nouvelle session côte à côte, navigation et sessions filtrées par mode.
-import { html, useStore, useEffect } from '../core/lib.js';
+// Coquille : barre d'icônes avec toutes les pages, puis un panneau dont le
+// titre choisit le mode (Discussion / Agents, façon Codex) et dont le contenu
+// suit la page : sessions, terminaux ou arbre des fichiers.
+import { html, useStore, useEffect, useState } from '../core/lib.js';
 import { Icon, LoomMark } from '../ui/icons.js';
-import { Seg } from '../ui/controls.js';
-import { app, go, engineState, setWorkspaceMode } from '../core/state.js';
+import { Menu } from '../ui/controls.js';
+import { app, go, engineState, setWorkspaceMode, WORKSPACE_MODES } from '../core/state.js';
 import { engineLabel } from '../core/engine-kinds.js';
 import { newDiscussion } from '../features/chat/engine.js';
 import { NAV_ITEMS } from './routes.js';
@@ -15,9 +16,9 @@ import { loomApprovals } from './approvals.js';
 import { openPalette } from './palette.js';
 import { Sessions } from './sessions.js';
 import { agents, blocking } from '../features/agents/store.js';
-
-const CHAT_ONLY = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines', 'tools', 'harnesses']);
-const AGENT_ONLY = new Set(['agents', 'files', 'connections', 'terminals']);
+import { openTerminalWith } from '../features/terminals/page.js';
+import { TerminalList } from './side-terminals.js';
+import { SLOT_ID } from './side-slot.js';
 
 // Carte du moteur en mode Discussion : ce qui sert les discussions, la
 // mémoire vidéo et la mémoire vive de la machine d'inférence.
@@ -55,54 +56,75 @@ export function useShortcuts(phone) {
   }, [phone]);
 }
 
+const RAIL_ORDER = ['top', 'chat', 'agents', 'end'];
+const MODE_ICON = { chat: 'chat', agents: 'agent' };
+const MODE_LABEL = { chat: () => t('side.mode_chat'), agents: () => t('side.mode_agents') };
+const modeLabel = m => MODE_LABEL[m]();
+
+// Barre d'icônes : toutes les pages, tout le temps, quel que soit le mode.
+function Rail({ route, waiting, serverInfo }) {
+  const isActive = r => r.id === 'agents'
+    ? route.section === 'agents' && !['s', 'new', 'grid'].includes(route.sub)
+    : r.id === 'machines' ? ['machines', 'terminals', 'workspaces'].includes(route.section)
+    : groupOf(route.section)?.id === r.id;
+  const groups = RAIL_ORDER.map(k => NAV_ITEMS.filter(r => r.rail === k)).filter(g => g.length);
+  const host = (serverInfo && serverInfo.hostname) || t('app.shell.cette_machine');
+  const version = serverInfo?.version || '';
+  const dev = /-dev|edge/.test(version);
+  return html`<nav class="side-rail" aria-label=${t('app.shell.navigation')}>
+    <a class="rail-brand" href="#/chat" aria-label=${t('app.shell.loom')}><${LoomMark} /></a>
+    ${groups.map((g, i) => html`${i > 0 && html`<i class="rail-sep" aria-hidden="true"></i>`}${g.map(r => html`<a class="rail-btn" href=${r.href} key=${r.id}
+      aria-current=${isActive(r) ? 'page' : undefined} aria-label=${r.nav.label} data-tip=${r.nav.label}><${Icon} n=${r.nav.icon} />
+      ${r.id === 'agents' && waiting > 0 && html`<em class="rail-n" title=${t('agents.cc.waiting')}>${waiting}</em>`}</a>`)}`)}
+    <span class="grow"></span>
+    ${waiting > 0 && html`<a class="rail-btn" href="#/inbox" aria-current=${route.section === 'inbox' ? 'page' : undefined} aria-label=${t('mobile.inbox')} data-tip=${t('mobile.inbox')}><${Icon} n="inbox" /><em class="rail-n">${waiting}</em></a>`}
+    <span class="rail-act"><${Activity} /></span>
+    <a class="rail-btn" href="#/settings" aria-label=${t('app.shell.reglages')} data-tip=${t('app.shell.reglages')} aria-current=${route.section === 'settings' ? 'page' : undefined}><${Icon} n="gear" /></a>
+    <span class="rail-me" title=${host + (version ? ' · Loom ' + shortVersion(version) + (dev ? ' · ' + t('side.channel_dev') : '') : '')}>${host.slice(0, 2).toUpperCase()}</span>
+  </nav>`;
+}
+
+// Ce que montre le panneau : la page d'abord (terminaux, fichiers), sinon les
+// sessions du mode choisi.
+const panelFor = (route, mode) => route.section === 'files' ? 'files'
+  : ['machines', 'terminals', 'workspaces'].includes(route.section) ? 'terminals'
+  : mode;
+const PANEL_TITLE = { files: () => t('files.title'), terminals: () => t('terminals.page.terminaux') };
+
 export function Sidebar() {
   const { route, serverInfo, mode } = useStore(app, s => ({ route: s.route, serverInfo: s.serverInfo, mode: s.workspaceMode }));
   const waiting = useStore(agents, s => s.approvals.filter(blocking).length + s.policy.length)
     + useStore(loomApprovals, s => s.items.length + s.discussions.length);
-  const dev = /-dev|edge/.test((serverInfo && serverInfo.version) || '');
-  const navItems = NAV_ITEMS.filter(r => r.mode === 'both' || r.mode === mode);
+  const [anchor, setAnchor] = useState(null);
+  const panel = panelFor(route, mode);
+  const own = PANEL_TITLE[panel];
   const switchMode = next => {
     setWorkspaceMode(next);
-    if (next === 'agents') {
-      if (CHAT_ONLY.has(route.section)) go('agents', 'new');
-    } else if (AGENT_ONLY.has(route.section)) {
-      go('chat');
-    }
+    // Depuis une page qui a son propre panneau, choisir un mode y emmène.
+    if (own) next === 'agents' ? go('agents', 'new') : go('chat');
   };
   const startNew = () => {
-    if (mode === 'agents') go('agents', 'new');
+    if (panel === 'terminals') openTerminalWith({});
+    else if (mode === 'agents') go('agents', 'new');
     else newDiscussion();
   };
-  const isNavActive = r => r.id === 'agents'
-    ? route.section === 'agents' && !['s', 'new', 'grid'].includes(route.sub)
-    : groupOf(route.section)?.id === r.id;
-  return html`<aside class="side" aria-label="${t("app.shell.navigation")}">
-    <div class="brand"><b><${LoomMark} />${t("app.shell.loom")}</b>
-      <span class="brand-acts"><${Activity} /></span></div>
-    <div class="side-mode">
-      <${Seg} value=${mode} size="sm" onChange=${switchMode} label=${t('side.mode_label')} options=${[
-        { value: 'chat', label: html`<${Icon} n="chat" /><span>${t('side.mode_chat')}</span>` },
-        { value: 'agents', label: html`<${Icon} n="agent" /><span>${t('side.mode_agents')}</span>` },
-      ]} />
-    </div>
-    <div class="side-search-row">
-      <button type="button" class="side-search" aria-label="${t("app.shell.rechercher")}" title="${t("app.shell.rechercher_ctrl_k")}" onClick=${openPalette}>
-        <${Icon} n="search" /><span>${t("app.shell.rechercher")}…</span>
-      </button>
-      <button type="button" class="icon-btn side-new-btn" aria-label="${t("side.new_session")}" title="${t("side.new_session")}" onClick=${startNew}>
-        <${Icon} n="compose" />
-      </button>
-    </div>
-    <nav class="nav" key=${mode}>${navItems.map(r => html`<a href=${r.home?.[mode] ? '#/' + r.home[mode] : r.href} aria-current=${isNavActive(r) ? 'page' : undefined}><${Icon} n=${r.nav.icon} /><span>${r.nav.label}</span>${r.id === 'agents' && waiting > 0 && html`<em class="nav-n" title=${t('agents.cc.waiting')}>${waiting}</em>`}</a>`)}
-      ${mode === 'chat' && waiting > 0 && html`<a href="#/inbox" aria-current=${route.section === 'inbox' ? 'page' : undefined}><${Icon} n="inbox" /><span>${t('mobile.inbox')}</span><em class="nav-n">${waiting}</em></a>`}
-    </nav>
-    <${Sessions} mode=${mode} />
-    <div class="side-foot">
-      ${mode === 'chat' && html`<${EngineCard} />`}
-      <div class="me">
-        <span class="who"><b>${(serverInfo && serverInfo.hostname) || t("app.shell.cette_machine")}</b><small title=${serverInfo && serverInfo.version || ''}>${serverInfo && serverInfo.version ? 'Loom ' + shortVersion(serverInfo.version) + (dev ? ' · ' + t('side.channel_dev') : '') : 'Loom'}</small></span>
-        <a class="icon-btn" href="#/settings" aria-label="${t("app.shell.reglages")}" title="${t("app.shell.reglages")}" aria-current=${route.section === 'settings' ? 'page' : undefined}><${Icon} n="gear" /></a>
+  const newLabel = panel === 'terminals' ? t('terminals.page.nouveau_terminal') : mode === 'agents' ? t('side.new_session') : t('app.shell.nouvelle_discussion');
+  return html`<div class="side-wrap">
+    <${Rail} route=${route} waiting=${waiting} serverInfo=${serverInfo} />
+    <aside class="side" aria-label=${own ? own() : modeLabel(mode)}>
+      <div class="side-title-row">
+        <button type="button" class="side-title" aria-haspopup="menu" aria-expanded=${anchor ? 'true' : 'false'} onClick=${e => setAnchor(e.currentTarget)}>
+          <span>${own ? own() : modeLabel(mode)}</span><${Icon} n="chevron" /></button>
+        <span class="grow"></span>
+        <button type="button" class="icon-btn" aria-label=${t('app.shell.rechercher')} title=${t('app.shell.rechercher_ctrl_k')} onClick=${openPalette}><${Icon} n="search" /></button>
+        ${anchor && html`<${Menu} anchor=${anchor} label=${t('side.mode_label')} onClose=${() => setAnchor(null)}
+          items=${WORKSPACE_MODES.map(m => ({ label: modeLabel(m), icon: MODE_ICON[m], selected: !own && m === mode, run: () => switchMode(m) }))} />`}
       </div>
-    </div>
-  </aside>`;
+      ${panel !== 'files' && html`<button type="button" class="side-new-row" onClick=${startNew}><${Icon} n=${panel === 'terminals' ? 'plus' : 'compose'} /><span>${newLabel}</span></button>`}
+      ${panel === 'files' ? html`<div class="side-slot" id=${SLOT_ID} key="slot"></div>`
+        : panel === 'terminals' ? html`<${TerminalList} />`
+        : html`<${Sessions} mode=${mode} />`}
+      ${panel === 'chat' && html`<div class="side-foot"><${EngineCard} /></div>`}
+    </aside>
+  </div>`;
 }
