@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **Bots** is a new mode and page for always-on assistants such as Hermes
+  Agent. The sidebar lists bots like a messaging app with their
+  conversations from every channel; a conversation streams the bot's answer
+  and tools. The bot sheet shows what it is doing, its objectives (tasks it
+  pursues on its own), the time it spent working, its scheduled tasks and
+  channels. Each bot gets a woven avatar that can be changed. Loom keeps the
+  bot's key on the server and leaves its memory and settings to the bot. See
+  [Bots](docs/bots.md).
+- The message ruler of a conversation uses short ticks of one size and hides
+  when the conversation leaves no room for it.
 - **Sidebar.** Both modes share one order: Machines first, then Agents or
   Models, Files or Engines, Connections or Tools, and Activity last.
   Machines is now available in Discussion mode, and Activity opens on Usage

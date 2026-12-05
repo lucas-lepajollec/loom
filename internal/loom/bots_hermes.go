@@ -1,0 +1,503 @@
+package loom
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// hermesBot maps the Hermes Agent API server (gateway platform api_server,
+// default port 8642) onto Loom's bot shapes. The board of objectives (Hermes
+// Kanban) has no HTTP API: when the bot's machine is a Loom machine, Loom runs
+// the hermes command there, under the same policy as any machine command.
+type hermesBot struct {
+	bot    Bot
+	key    string
+	client *http.Client
+}
+
+func newHermesBot(b Bot, key string) botAdapter {
+	return &hermesBot{bot: b, key: key, client: &http.Client{Timeout: 0}}
+}
+
+func (h *hermesBot) do(ctx context.Context, method, path string, body any, out any) error {
+	var rd io.Reader
+	if body != nil {
+		data, _ := json.Marshal(body)
+		rd = bytes.NewReader(data)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, h.bot.URL+path, rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if h.key != "" {
+		req.Header.Set("Authorization", "Bearer "+h.key)
+	}
+	res, err := h.client.Do(req)
+	if err != nil {
+		return errors.New("the bot does not answer at " + h.bot.URL)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	if res.StatusCode == 401 || res.StatusCode == 403 {
+		return errors.New("the bot refused the key")
+	}
+	if res.StatusCode == 404 || res.StatusCode == 501 {
+		return errBotUnsupported
+	}
+	if res.StatusCode >= 300 {
+		var e struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		if e.Error.Message != "" {
+			return errors.New(e.Error.Message)
+		}
+		return fmt.Errorf("the bot answered %d", res.StatusCode)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+func (h *hermesBot) Status(ctx context.Context) botStatus {
+	var d struct {
+		Status    string `json:"status"`
+		Version   string `json:"version"`
+		Readiness struct {
+			Checks map[string]struct {
+				Status     string `json:"status"`
+				ActiveRuns int    `json:"active_api_runs"`
+				Delegs     int    `json:"active_delegations"`
+			} `json:"checks"`
+		} `json:"readiness"`
+		GatewayState string `json:"gateway_state"`
+		Platforms    map[string]struct {
+			State string `json:"state"`
+		} `json:"platforms"`
+	}
+	st := botStatus{Channels: []botChannel{}}
+	if err := h.do(ctx, "GET", "/health/detailed", nil, &d); err != nil {
+		st.Error = err.Error()
+		return st
+	}
+	st.Online = true
+	st.Version = d.Version
+	st.State = d.GatewayState
+	st.Checks = map[string]string{}
+	for name, c := range d.Readiness.Checks {
+		st.Checks[name] = c.Status
+		if name == "background_queues" {
+			st.ActiveRuns = c.ActiveRuns + c.Delegs
+		}
+	}
+	for name, p := range d.Platforms {
+		if name == "api_server" {
+			continue // the link Loom itself uses
+		}
+		st.Channels = append(st.Channels, botChannel{Name: name, State: p.State})
+	}
+	return st
+}
+
+type hermesSession struct {
+	ID         string   `json:"id"`
+	Source     string   `json:"source"`
+	Model      string   `json:"model"`
+	Title      *string  `json:"title"`
+	Preview    string   `json:"preview"`
+	Started    float64  `json:"started_at"`
+	Ended      *float64 `json:"ended_at"`
+	LastActive *float64 `json:"last_active"`
+	Messages   int      `json:"message_count"`
+	Tools      int      `json:"tool_call_count"`
+	In         int64    `json:"input_tokens"`
+	Out        int64    `json:"output_tokens"`
+	Hidden     bool     `json:"hidden"`
+	Internal   bool     `json:"is_internal_child"`
+}
+
+func (s hermesSession) toBot() botSession {
+	b := botSession{ID: s.ID, Source: s.Source, Model: s.Model, Preview: s.Preview, Started: s.Started,
+		Messages: s.Messages, Tools: s.Tools, Tokens: s.In + s.Out}
+	if s.Title != nil {
+		b.Title = *s.Title
+	}
+	b.LastActive = s.Started
+	if s.LastActive != nil {
+		b.LastActive = *s.LastActive
+	}
+	if s.Ended != nil {
+		b.Ended = *s.Ended
+	}
+	return b
+}
+
+func (h *hermesBot) Sessions(ctx context.Context, limit int) ([]botSession, error) {
+	var d struct {
+		Data []hermesSession `json:"data"`
+	}
+	if err := h.do(ctx, "GET", fmt.Sprintf("/api/sessions?limit=%d", limit), nil, &d); err != nil {
+		return nil, err
+	}
+	out := []botSession{}
+	for _, s := range d.Data {
+		if s.Hidden || s.Internal {
+			continue
+		}
+		out = append(out, s.toBot())
+	}
+	return out, nil
+}
+
+func (h *hermesBot) CreateSession(ctx context.Context, title string) (string, error) {
+	body := map[string]any{}
+	if title != "" {
+		body["title"] = title
+	}
+	var d struct {
+		Session hermesSession `json:"session"`
+	}
+	if err := h.do(ctx, "POST", "/api/sessions", body, &d); err != nil {
+		return "", err
+	}
+	return d.Session.ID, nil
+}
+
+func (h *hermesBot) Messages(ctx context.Context, session string) ([]botMessage, error) {
+	var d struct {
+		Data []struct {
+			Role      string  `json:"role"`
+			Content   any     `json:"content"`
+			Timestamp float64 `json:"timestamp"`
+			ToolName  string  `json:"tool_name"`
+			ToolCalls []struct {
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+			Display string `json:"display_kind"`
+		} `json:"data"`
+	}
+	if err := h.do(ctx, "GET", "/api/sessions/"+url.PathEscape(session)+"/messages?inline_images=false", nil, &d); err != nil {
+		return nil, err
+	}
+	out := []botMessage{}
+	for _, m := range d.Data {
+		text := strings.TrimSpace(hermesText(m.Content))
+		switch m.Role {
+		case "user":
+			if text != "" {
+				out = append(out, botMessage{Role: "user", Text: text, At: m.Timestamp})
+			}
+		case "assistant":
+			// Tool calls and the answer that follows them form one reply.
+			var cur *botMessage
+			if n := len(out); n > 0 && out[n-1].Role == "assistant" && out[n-1].Text == "" {
+				cur = &out[n-1]
+			} else {
+				out = append(out, botMessage{Role: "assistant", At: m.Timestamp})
+				cur = &out[len(out)-1]
+			}
+			for _, c := range m.ToolCalls {
+				cur.Tools = append(cur.Tools, botToolUse{Name: hermesToolName(c.Function.Name, c.Function.Arguments), Preview: hermesToolPreview(c.Function.Arguments)})
+			}
+			if text != "" {
+				cur.Text = text
+			}
+		}
+	}
+	// A reply that only called tools and never answered stays visible.
+	return out, nil
+}
+
+func hermesText(c any) string {
+	switch v := c.(type) {
+	case string:
+		return v
+	case []any:
+		var b strings.Builder
+		for _, part := range v {
+			if p, ok := part.(map[string]any); ok {
+				if s, ok := p["text"].(string); ok {
+					b.WriteString(s)
+				}
+			}
+		}
+		return b.String()
+	}
+	return ""
+}
+
+// hermesToolName unwraps Hermes's tool search wrappers so the page shows the
+// tool that really ran (an MCP server's tool, for example).
+func hermesToolName(name, args string) string {
+	if name != "tool_call" && name != "tool_describe" {
+		return name
+	}
+	var a struct {
+		Calls []struct {
+			Name string `json:"name"`
+		} `json:"calls"`
+		Names []string `json:"names"`
+	}
+	_ = json.Unmarshal([]byte(args), &a)
+	if len(a.Calls) > 0 {
+		return a.Calls[0].Name
+	}
+	if len(a.Names) > 0 && name == "tool_describe" {
+		return "tool_describe"
+	}
+	return name
+}
+
+func hermesToolPreview(args string) string {
+	var a map[string]any
+	if json.Unmarshal([]byte(args), &a) != nil {
+		return ""
+	}
+	for _, k := range []string{"command", "query", "path", "url", "name"} {
+		if s, ok := a[k].(string); ok && s != "" {
+			return truncateRunes(s, 120)
+		}
+	}
+	return ""
+}
+
+func (h *hermesBot) Send(ctx context.Context, session, text string, emit func(botStreamEvent) error) error {
+	if session == "" || session == "new" {
+		id, err := h.CreateSession(ctx, "")
+		if err != nil {
+			return err
+		}
+		session = id
+		if err := emit(botStreamEvent{Type: "session", Session: id}); err != nil {
+			return err
+		}
+	}
+	data, _ := json.Marshal(map[string]any{"message": text})
+	req, err := http.NewRequestWithContext(ctx, "POST", h.bot.URL+"/api/sessions/"+url.PathEscape(session)+"/chat/stream", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	if h.key != "" {
+		req.Header.Set("Authorization", "Bearer "+h.key)
+	}
+	res, err := h.client.Do(req)
+	if err != nil {
+		return errors.New("the bot does not answer at " + h.bot.URL)
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return fmt.Errorf("the bot answered %d", res.StatusCode)
+	}
+	return hermesRelayStream(res.Body, session, emit)
+}
+
+// hermesRelayStream turns Hermes's session stream into botStreamEvents.
+func hermesRelayStream(body io.Reader, session string, emit func(botStreamEvent) error) error {
+	sc := bufio.NewScanner(body)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	event := ""
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "event:") {
+			event = strings.TrimSpace(line[6:])
+			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		var d struct {
+			Delta    string         `json:"delta"`
+			ToolName string         `json:"tool_name"`
+			Preview  *string        `json:"preview"`
+			Args     map[string]any `json:"args"`
+			Error    any            `json:"error"`
+			Message  any            `json:"message"`
+		}
+		_ = json.Unmarshal([]byte(strings.TrimSpace(line[5:])), &d)
+		var ev botStreamEvent
+		switch event {
+		case "assistant.delta":
+			ev = botStreamEvent{Type: "delta", Text: d.Delta}
+		case "tool.started":
+			name := d.ToolName
+			if name == "tool_call" || name == "tool_describe" {
+				args, _ := json.Marshal(d.Args)
+				name = hermesToolName(name, string(args))
+			}
+			prev := ""
+			if d.Preview != nil {
+				prev = truncateRunes(*d.Preview, 120)
+			}
+			ev = botStreamEvent{Type: "tool", Name: name, Preview: prev}
+		case "tool.completed":
+			ev = botStreamEvent{Type: "tool_done", Name: d.ToolName}
+		case "tool.failed":
+			ev = botStreamEvent{Type: "tool_done", Name: d.ToolName, Failed: true}
+		case "run.completed":
+			return emit(botStreamEvent{Type: "done", Session: session})
+		case "run.failed", "run.cancelled":
+			msg := "the bot stopped"
+			if s, ok := d.Error.(string); ok && s != "" {
+				msg = s
+			} else if m, ok := d.Error.(map[string]any); ok {
+				if s, ok := m["message"].(string); ok {
+					msg = s
+				}
+			}
+			return emit(botStreamEvent{Type: "error", Text: msg, Session: session})
+		default:
+			continue
+		}
+		if err := emit(ev); err != nil {
+			return err
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	return emit(botStreamEvent{Type: "done", Session: session})
+}
+
+func (h *hermesBot) Jobs(ctx context.Context) ([]botJob, error) {
+	var d struct {
+		Jobs []map[string]any `json:"jobs"`
+	}
+	if err := h.do(ctx, "GET", "/api/jobs", nil, &d); err != nil {
+		return nil, err
+	}
+	str := func(m map[string]any, k string) string { s, _ := m[k].(string); return s }
+	out := []botJob{}
+	for _, j := range d.Jobs {
+		name := str(j, "name")
+		if name == "" {
+			name = str(j, "id")
+		}
+		out = append(out, botJob{ID: str(j, "id"), Name: name, Schedule: str(j, "schedule_display"),
+			Next: str(j, "next_run_at"), Last: str(j, "last_run_at"), Paused: str(j, "state") == "paused"})
+	}
+	return out, nil
+}
+
+func (h *hermesBot) RunJob(ctx context.Context, id string) error {
+	return h.do(ctx, "POST", "/api/jobs/"+url.PathEscape(id)+"/run", map[string]any{}, nil)
+}
+
+func (h *hermesBot) Skills(ctx context.Context) ([]botSkill, error) {
+	var d struct {
+		Data []botSkill `json:"data"`
+	}
+	if err := h.do(ctx, "GET", "/v1/skills", nil, &d); err != nil {
+		return nil, err
+	}
+	return d.Data, nil
+}
+
+// The hermes command, found in the usual install places of the bot's user.
+const hermesCmd = `H=$(command -v hermes || ls "$HOME/.local/bin/hermes" "$HOME/.hermes/hermes-agent/.hermes/bin/hermes" 2>/dev/null | head -1); [ -n "$H" ] || { echo "hermes command not found" >&2; exit 127; }; "$H" kanban`
+
+func (h *hermesBot) kanban(ctx context.Context, args string, out any) error {
+	if h.bot.Machine == "" {
+		return errBotUnsupported
+	}
+	res, err := runMachineCommand(ctx, machineRunArgs{Machine: h.bot.Machine, Command: hermesCmd + " " + args, TimeoutSeconds: 30})
+	if err != nil {
+		return err
+	}
+	if res.ExitCode == nil || *res.ExitCode != 0 {
+		return errors.New(lastLine(res.Output))
+	}
+	text := res.Output
+	if i := strings.IndexAny(text, "[{"); i > 0 {
+		text = text[i:]
+	}
+	return json.Unmarshal([]byte(text), out)
+}
+
+type hermesTask struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Body      *string  `json:"body"`
+	Assignee  *string  `json:"assignee"`
+	Status    string   `json:"status"`
+	Created   float64  `json:"created_at"`
+	Started   *float64 `json:"started_at"`
+	Completed *float64 `json:"completed_at"`
+	Result    *string  `json:"result"`
+	Error     *string  `json:"last_failure_error"`
+	Session   *string  `json:"session_id"`
+}
+
+func (t hermesTask) toBot() botTask {
+	s := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	f := func(p *float64) float64 {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+	return botTask{ID: t.ID, Title: t.Title, Body: s(t.Body), Status: t.Status, Created: t.Created,
+		Started: f(t.Started), Completed: f(t.Completed), Result: truncateRunes(s(t.Result), 600), Error: s(t.Error), Session: s(t.Session)}
+}
+
+func (h *hermesBot) profile() string {
+	if h.bot.Profile != "" {
+		return h.bot.Profile
+	}
+	return "default"
+}
+
+func (h *hermesBot) Tasks(ctx context.Context) ([]botTask, error) {
+	var list []hermesTask
+	if err := h.kanban(ctx, "list --json", &list); err != nil {
+		return nil, err
+	}
+	out := []botTask{}
+	for _, t := range list {
+		if t.Assignee != nil && *t.Assignee != h.profile() {
+			continue
+		}
+		out = append(out, t.toBot())
+	}
+	return out, nil
+}
+
+// AddTask puts an objective on the board for the bot's profile, in goal mode:
+// Hermes keeps working on it until its judge says it is done.
+func (h *hermesBot) AddTask(ctx context.Context, title, body string) (botTask, error) {
+	args := "create " + shellQuote(title) + " --assignee " + shellQuote(h.profile()) + " --goal --json"
+	if body != "" {
+		args += " --body " + shellQuote(body)
+	}
+	var t hermesTask
+	if err := h.kanban(ctx, args, &t); err != nil {
+		return botTask{}, err
+	}
+	return t.toBot(), nil
+}
