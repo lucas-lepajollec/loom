@@ -285,13 +285,13 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 	styled := bottom(text, 40)
 	text = anyEscRe.ReplaceAllString(text, "")
 	tail := bottom(text, 40)
-	found := ""
+	found, at := "", 0
 	for _, re := range p.Dialogs {
 		// The words of a dialog can also sit in the history above the
 		// composer (a command's output, a quoted file): only a dialog with
 		// no composer below it waits for an answer.
 		if loc := re.FindStringIndex(tail); loc != nil && !composerBelow(p, tail[loc[1]:]) {
-			found = tail
+			found, at = tail, loc[0]
 			break
 		}
 	}
@@ -359,7 +359,7 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 			title = menuHeading(found, list.Options)
 		}
 		it := &Approval{SessionID: id, Kind: kind, Message: title, ToolSummary: dialogSubject(found), Options: list.Options,
-			AnswerInTerminal: !answerable, Context: clip(found, 4000), Source: "screen", SessionScope: sessionScopeHint.MatchString(found)}
+			AnswerInTerminal: !answerable, Context: clip(dialogExcerpt(found, at), 4000), Source: "screen", SessionScope: sessionScopeHint.MatchString(found)}
 		if kind == "menu" {
 			if list.Cursor >= 0 {
 				c := list.Cursor
@@ -401,6 +401,23 @@ func (rs *runtimeSession) detectDialog(p *Profile, text string) {
 			rs.e.approval.resolve(id, "answered")
 		}
 	}
+}
+
+// dialogExcerpt is the part of the screen a card shows: the dialog and the
+// few lines above it (its tool, its command), not the whole screen.
+func dialogExcerpt(screen string, at int) string {
+	if at <= 0 || at > len(screen) {
+		return screen
+	}
+	start := at
+	for n := 0; n < 8 && start > 0; n++ {
+		if i := strings.LastIndexByte(screen[:start-1], '\n'); i >= 0 {
+			start = i + 1
+		} else {
+			start = 0
+		}
+	}
+	return strings.TrimLeft(screen[start:], "\n")
 }
 
 // optionsHeading returns the line printed above a list's first option

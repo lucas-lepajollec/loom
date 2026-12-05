@@ -562,27 +562,26 @@ func parseHermesProfiles(out string) []botFound {
 }
 
 // Connect gives the profile an API key when it has none (Hermes refuses a
-// profile without its own key) and returns its address and key. The key goes
+// profile without its own key) and returns it. The key goes
 // from the bot's machine to the Loom server only.
-func (h *hermesBot) Connect(ctx context.Context, profile string) (string, string, error) {
+func (h *hermesBot) Connect(ctx context.Context, profile string) (string, error) {
 	if !hermesProfileName.MatchString(profile) {
-		return "", "", errors.New("invalid profile name")
+		return "", errors.New("invalid profile name")
 	}
 	env := `"$R/profiles/` + profile + `/.env"`
-	url := h.baseURL() + "/p/" + profile
 	if profile == "default" {
-		env, url = `"$R/.env"`, h.baseURL()
+		env = `"$R/.env"`
 	}
 	out, err := h.run(ctx, hermesHome+`E=`+env+`; [ -d "$(dirname "$E")" ] || { echo "profile not found" >&2; exit 1; }; touch "$E"; chmod 600 "$E"; K=$(grep -E '^API_SERVER_KEY=' "$E" | tail -1 | cut -d= -f2- | tr -d "\"' "); if [ -z "$K" ]; then K=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-40); printf '\n# Loom bots\nAPI_SERVER_KEY=%s\n' "$K" >> "$E"; fi; printf 'KEY=%s\n' "$K"`)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	for _, line := range strings.Split(out, "\n") {
 		if k, ok := strings.CutPrefix(strings.TrimSpace(line), "KEY="); ok && k != "" {
-			return url, k, nil
+			return k, nil
 		}
 	}
-	return "", "", errors.New("the bot's key could not be read")
+	return "", errors.New("the bot's key could not be read")
 }
 
 func (h *hermesBot) Tasks(ctx context.Context) ([]botTask, error) {

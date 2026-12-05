@@ -189,8 +189,13 @@ func applyCLIModelConfig(req *codemanCreateSessionReq, mode, model, effort strin
 	if model != "" {
 		cfg["model"] = model
 	}
-	if mode == "codex" && effort != "" {
-		cfg["reasoningEffort"] = effort
+	if effort != "" {
+		// Codex names it reasoningEffort; the engine reads either key.
+		if mode == "codex" {
+			cfg["reasoningEffort"] = effort
+		} else {
+			cfg["effort"] = effort
+		}
 	}
 	if len(cfg) == 0 {
 		return
@@ -456,6 +461,13 @@ func spawnLoomSubagent(ctx context.Context, caller SessionScope, args subagentSp
 
 var codemanSpawnPermMu sync.Mutex
 
+// autoApproveSetting is the engine setting that starts a CLI without its
+// permission prompts (Claude uses its claudeMode instead).
+var autoApproveSetting = map[string]string{
+	"codex":       "codexDangerouslyBypassApprovals",
+	"antigravity": "antigravitySkipPermissions",
+}
+
 // startSubagentWithPermissions starts the Codeman PTY, temporarily applying
 // autonomous permissions ONLY when the user explicitly configured Loom's
 // SubagentPermissions ceiling ("full_access", or "worktree_auto" inside an
@@ -464,7 +476,7 @@ func startSubagentWithPermissions(ctx context.Context, sessionID, cli, workspace
 	wantAuto := settings.SubagentPermissions == "full_access" ||
 		(settings.SubagentPermissions == "worktree_auto" && workspaceMode == "worktree")
 	cliLow := strings.ToLower(strings.TrimSpace(cli))
-	if !wantAuto || (cliLow != "claude" && cliLow != "codex") {
+	if !wantAuto || (cliLow != "claude" && cliLow != "codex" && cliLow != "antigravity") {
 		return codemanStartSession(ctx, sessionID, cliLow == "shell")
 	}
 
@@ -479,10 +491,10 @@ func startSubagentWithPermissions(ctx context.Context, sessionID, cli, workspace
 					restorePatch = map[string]any{"claudeMode": prev}
 				}
 			}
-		} else if cliLow == "codex" {
-			if prev, _ := cur["codexDangerouslyBypassApprovals"].(bool); !prev {
-				if codemanPutSettings(ctx, map[string]any{"codexDangerouslyBypassApprovals": true}) == nil {
-					restorePatch = map[string]any{"codexDangerouslyBypassApprovals": false}
+		} else if key := autoApproveSetting[cliLow]; key != "" {
+			if prev, _ := cur[key].(bool); !prev {
+				if codemanPutSettings(ctx, map[string]any{key: true}) == nil {
+					restorePatch = map[string]any{key: false}
 				}
 			}
 		}
