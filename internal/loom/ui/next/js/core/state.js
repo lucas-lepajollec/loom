@@ -7,16 +7,18 @@ import { visibleRefresh, singleFlight } from './poll.js';
 import { validShape, validData } from './shape.js';
 import { isPhone } from './viewport.js';
 
-const CHAT_MODE_SECTIONS = new Set(['chat', 'local', 'cloud', 'voice', 'jarvis', 'engines', 'tools', 'harnesses']);
-const AGENT_MODE_SECTIONS = new Set(['agents', 'files', 'connections', 'terminals']);
+// Le mode (Discussion ou Agents) choisit la liste de sessions de la barre
+// latérale. Ouvrir une page ne le change pas : seule une session le fait.
+export const WORKSPACE_MODES = ['chat', 'agents'];
+const validMode = m => (WORKSPACE_MODES.includes(m) ? m : 'chat');
 function modeForRoute(route, fallback) {
   const sec = route?.section || '';
-  if (AGENT_MODE_SECTIONS.has(sec)) return 'agents';
-  if (CHAT_MODE_SECTIONS.has(sec)) return 'chat';
-  return fallback === 'agents' ? 'agents' : 'chat';
+  if (sec === 'chat') return 'chat';
+  if (sec === 'agents' && ['s', 'new', 'grid'].includes(route.sub)) return 'agents';
+  return validMode(fallback);
 }
 function savedWorkspaceMode() {
-  try { return localStorage.getItem('loom.workspaceMode') === 'agents' ? 'agents' : 'chat'; } catch (_) { return 'chat'; }
+  try { return validMode(localStorage.getItem('loom.workspaceMode')); } catch (_) { return 'chat'; }
 }
 
 const initialRoute = parseRoute();
@@ -33,7 +35,7 @@ export const app = createStore({
   workspace: observation('/api/workspace'), nav: { conversations: [], projects: [], active: '' }, unavailable: {}, voiceMode: value => value === null || validShape(value, { discussion: '', internet: false }), welcome: false, newPreset: false });
 
 export function setWorkspaceMode(mode) {
-  const next = mode === 'agents' ? 'agents' : 'chat';
+  const next = validMode(mode);
   try { localStorage.setItem('loom.workspaceMode', next); } catch (_) {}
   if (app.get().workspaceMode !== next) app.set({ workspaceMode: next });
 }

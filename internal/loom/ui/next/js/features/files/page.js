@@ -13,6 +13,7 @@ import { prompt, confirm, toast } from '../../ui/dialog.js';
 import { get, post } from '../../core/api.js';
 import { app, go } from '../../core/state.js';
 import { NoteEditor, isNote } from './editor.js';
+import { SidePortal } from '../../app/side-slot.js';
 import { usePhone } from '../../core/viewport.js';
 import { BurgerButton } from '../../app/phone-nav.js';
 import { usePullRefresh } from '../../app/touch.js';
@@ -435,12 +436,15 @@ export function FilesPage({ route }) {
   </header>`;
 
   const ready = brain?.exists && !setup;
+  // Sur ordinateur, l'arbre vit dans le panneau de la barre latérale.
+  const tree = browsing
+    ? html`<${MachineTree} key=${machine} current=${current} onSetBrain=${setBrain} header=${header} />`
+    : ready ? html`<${Tree} key=${machine} data=${brain} current=${current} refresh=${reload} header=${header} phone=${narrow} />`
+    : html`<nav class="fl-tree fl-source-only" aria-label=${t('files.title')}>${header(null)}</nav>`;
   return preactH(FileLocation.Provider, { value: location }, html`<div class=${cls('view files', narrow && 'narrow')}>
     ${phoneHeader}
-    ${(!narrow || !current || (!browsing && !ready)) && (browsing
-      ? html`<${MachineTree} key=${machine} current=${current} onSetBrain=${setBrain} header=${header} />`
-      : ready ? html`<${Tree} key=${machine} data=${brain} current=${current} refresh=${reload} header=${header} phone=${narrow} />`
-      : html`<nav class="fl-tree fl-source-only" aria-label=${t('files.title')}>${header(null)}</nav>`)}
+    ${narrow ? (!current || (!browsing && !ready)) && tree
+      : html`<${SidePortal} owner="files">${preactH(FileLocation.Provider, { value: location }, tree)}</${SidePortal}>`}
     ${browsing || ready ? current
       ? html`<${Viewer} key=${scopeNow + ':' + machine + ':' + current} path=${current} refresh=${reload} narrow=${narrow} />`
       : !narrow && (browsing ? html`<${Empty} icon="folder" title=${t('files.pick')} />` : html`<${FilesHome} data=${brain} refresh=${reload} />`)

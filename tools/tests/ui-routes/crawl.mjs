@@ -373,8 +373,8 @@ try {
         throw new Error('Old engine route did not redirect to #/engines');
       }
       if (r === 'engines' && form === 'desktop') {
-        const links = await page.locator('.side .nav a').evaluateAll(rows => rows.map(row => row.getAttribute('href')));
-        if (links.slice(0, 5).join(',') !== '#/machines,#/cloud,#/engines,#/tools,#/usage') throw new Error('Incorrect discussion navigation order');
+        const links = await page.locator('.side-rail a.rail-btn').evaluateAll(rows => rows.map(row => row.getAttribute('href')));
+        if (links.slice(0, 8).join(',') !== '#/machines,#/cloud,#/engines,#/tools,#/agents,#/files,#/connections,#/quotas') throw new Error('Incorrect rail navigation order: ' + links.join(','));
       }
       if (scenario === 'phone-layout' && r === 'engines/install/' + remote.id) {
         await page.locator('.engine-deploy').getByText(dictionary['engines.deploy.recommended'].replace('{model}', 'qwen2.5-3b-instruct-q4_k_m.gguf')).waitFor();
