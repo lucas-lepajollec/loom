@@ -140,3 +140,43 @@ func TestBotSaveChecksTheBotAndKeepsTheKeyPrivate(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 }
+
+func TestHermesProfiles(t *testing.T) {
+	got := parseHermesProfiles("noise\nP\tdefault\t\nP\torchestrator\tCoordonne les autres bots.\r\nP\tBad Name\tx\n")
+	if len(got) != 2 || got[0].Profile != "default" || got[1].Profile != "orchestrator" || got[1].Role != "Coordonne les autres bots." {
+		t.Fatalf("profiles = %+v", got)
+	}
+	for in, want := range map[string]string{
+		"http://h:8642":                "http://h:8642",
+		"http://h:8642/p/orchestrator": "http://h:8642",
+	} {
+		h := &hermesBot{bot: Bot{URL: in}}
+		if got := h.baseURL(); got != want {
+			t.Fatalf("baseURL(%s) = %s", in, got)
+		}
+	}
+	if _, _, err := (&hermesBot{bot: Bot{Machine: "m"}}).Connect(context.Background(), "../x"); err == nil {
+		t.Fatal("a profile name must not reach the shell unchecked")
+	}
+}
+
+func TestBotMachineFromAddress(t *testing.T) {
+	testHome(t)
+	if err := putStoreJSON(bkState, remoteMachinesState, []RemoteMachine{{ID: "node-1", Name: "bots", Host: "192.0.2.7"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := botMachineFor("http://192.0.2.7:8642/p/x"); got != "node-1" {
+		t.Fatalf("machine = %q", got)
+	}
+	if got := botMachineFor("http://192.0.2.8:8642"); got != "" {
+		t.Fatalf("unknown host gave %q", got)
+	}
+}
+
+func TestHermesSlug(t *testing.T) {
+	for in, want := range map[string]string{"Veilleur": "veilleur", "Rédacteur  Pro!": "redacteur-pro", "  ": "", "Bot 2": "bot-2"} {
+		if got := hermesSlug(in); got != want {
+			t.Fatalf("hermesSlug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

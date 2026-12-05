@@ -137,17 +137,40 @@ type botAdapter interface {
 	AddTask(ctx context.Context, title, body string) (botTask, error)
 }
 
+// botDiscoverer is an engine that hosts several bots in one install (Hermes
+// profiles): Loom finds the ones not connected yet and connects them.
+type botDiscoverer interface {
+	Discover(ctx context.Context) ([]botFound, error)
+	Connect(ctx context.Context, profile string) (url, key string, err error)
+}
+
+// botCreator is an engine that can make a new bot in its own install. The
+// engine owns the new bot; Loom connects to it afterwards.
+type botCreator interface {
+	Create(ctx context.Context, name, role string) (profile string, err error)
+}
+
+// botFound is a bot of a connected install that Loom does not show yet.
+type botFound struct {
+	Via     string `json:"via"` // connected bot of the same install
+	Kind    string `json:"kind"`
+	Profile string `json:"profile"`
+	Role    string `json:"role,omitempty"`
+	Machine string `json:"machine,omitempty"`
+}
+
 // botKind describes one kind of bot engine Loom can connect.
 type botKind struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	DefaultPort int    `json:"default_port"`
 	Docs        string `json:"docs,omitempty"`
+	CanCreate   bool   `json:"can_create"` // new bots are made by the engine itself
 	open        func(b Bot, key string) botAdapter
 }
 
 var botKinds = []botKind{
-	{ID: "hermes", Label: "Hermes Agent", DefaultPort: 8642, Docs: "https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server", open: newHermesBot},
+	{ID: "hermes", Label: "Hermes Agent", DefaultPort: 8642, Docs: "https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server", CanCreate: true, open: newHermesBot},
 }
 
 func findBotKind(id string) (botKind, bool) {
@@ -187,6 +210,9 @@ func openBot(b Bot) (botAdapter, error) {
 		return nil, errors.New("unknown bot kind " + b.Kind)
 	}
 	key, _ := readProviderSecret(botSecretID(b.ID))
+	if b.Machine == "" {
+		b.Machine = botMachineFor(b.URL)
+	}
 	return kind.open(b, key), nil
 }
 
@@ -262,6 +288,9 @@ func saveBot(ctx context.Context, req botSaveRequest) (Bot, error) {
 		b.URL = u
 	}
 	b.Machine = strings.TrimSpace(req.Machine)
+	if b.Machine == "" {
+		b.Machine = botMachineFor(b.URL)
+	}
 	b.Profile = strings.TrimSpace(req.Profile)
 	b.Role = truncateRunes(strings.TrimSpace(req.Role), 200)
 	if req.Avatar.Seed != 0 || req.Avatar.Glyph != "" {
@@ -320,6 +349,9 @@ func registerBotRoutes(api func(string, http.HandlerFunc)) {
 	api("/api/bots", handleBots)
 	api("/api/bots/save", handleBotSave)
 	api("/api/bots/delete", handleBotDelete)
+	api("/api/bots/discover", handleBotDiscover)
+	api("/api/bots/connect", handleBotConnect)
+	api("/api/bots/create", handleBotCreate)
 	api("/api/bots/{id}/overview", withBot(handleBotOverview))
 	api("/api/bots/{id}/sessions", withBot(handleBotSessions))
 	api("/api/bots/{id}/sessions/{sid}/messages", withBot(handleBotMessages))
@@ -632,4 +664,194 @@ func handleBotJobRun(w http.ResponseWriter, r *http.Request, b Bot, a botAdapter
 		return
 	}
 	sendJSON(w, 200, map[string]any{"ok": true})
+}
+
+func botProfile(b Bot) string {
+	if b.Profile == "" {
+		return "default"
+	}
+	return b.Profile
+}
+
+// discoverBots lists the bots of every connected install that Loom does not
+// show yet. One look per install, even when several of its bots are connected.
+func discoverBots(ctx context.Context) []botFound {
+	bots := loadBots()
+	have := map[string]bool{}
+	for i, b := range bots {
+		if b.Machine == "" {
+			bots[i].Machine = botMachineFor(b.URL)
+		}
+		have[b.Kind+"|"+bots[i].Machine+"|"+botProfile(b)] = true
+	}
+	seen := map[string]bool{}
+	out := []botFound{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, b := range bots {
+		if b.Machine == "" || seen[b.Kind+"|"+b.Machine] {
+			continue
+		}
+		seen[b.Kind+"|"+b.Machine] = true
+		a, err := openBot(b)
+		if err != nil {
+			continue
+		}
+		d, ok := a.(botDiscoverer)
+		if !ok {
+			continue
+		}
+		wg.Add(1)
+		go func(b Bot, d botDiscoverer) {
+			defer wg.Done()
+			found, err := d.Discover(ctx)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, f := range found {
+				if have[b.Kind+"|"+b.Machine+"|"+f.Profile] {
+					continue
+				}
+				f.Via, f.Kind, f.Machine = b.ID, b.Kind, b.Machine
+				out = append(out, f)
+			}
+		}(b, d)
+	}
+	wg.Wait()
+	sort.Slice(out, func(i, j int) bool { return out[i].Profile < out[j].Profile })
+	return out
+}
+
+func handleBotDiscover(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	sendJSON(w, 200, map[string]any{"ok": true, "found": discoverBots(ctx)})
+}
+
+// POST {via, profile} connects a bot found in the install of bot via.
+func handleBotConnect(w http.ResponseWriter, r *http.Request) {
+	if !workspaceMethod(w, r, http.MethodPost) {
+		return
+	}
+	var req struct {
+		Via     string `json:"via"`
+		Profile string `json:"profile"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	via, ok := findBot(req.Via)
+	if !ok {
+		sendJSON(w, 404, map[string]any{"ok": false, "error": "unknown bot"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	var found *botFound
+	for _, f := range discoverBots(ctx) {
+		if f.Via == via.ID && f.Profile == req.Profile {
+			found = &f
+			break
+		}
+	}
+	if found == nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "this bot is no longer available on its machine"})
+		return
+	}
+	a, err := openBot(via)
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	url, key, err := a.(botDiscoverer).Connect(ctx, found.Profile)
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	name := strings.ToUpper(found.Profile[:1]) + found.Profile[1:]
+	b, err := saveBot(ctx, botSaveRequest{Bot: Bot{Kind: via.Kind, Name: name, URL: url, Machine: via.Machine, Profile: found.Profile, Role: found.Role}, Key: key})
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "bot": b})
+}
+
+// botMachineFor finds the Loom machine at the bot's address, so a bot added
+// without choosing its machine still gets its objectives and siblings.
+func botMachineFor(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	host := u.Hostname()
+	for _, m := range loadRemoteMachines() {
+		if host != "" && strings.EqualFold(m.Host, host) {
+			return m.ID
+		}
+	}
+	return ""
+}
+
+// POST {via, name, role, avatar} creates a bot in the install of bot via (a
+// Hermes profile, made by Hermes), then connects it.
+func handleBotCreate(w http.ResponseWriter, r *http.Request) {
+	if !workspaceMethod(w, r, http.MethodPost) {
+		return
+	}
+	var req struct {
+		Via    string    `json:"via"`
+		Name   string    `json:"name"`
+		Role   string    `json:"role"`
+		Avatar BotAvatar `json:"avatar"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	name := truncateRunes(strings.TrimSpace(req.Name), 60)
+	role := truncateRunes(strings.TrimSpace(req.Role), 1000)
+	via, ok := findBot(req.Via)
+	if !ok || name == "" {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "choose the engine and a name"})
+		return
+	}
+	a, err := openBot(via)
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	c, ok := a.(botCreator)
+	d, ok2 := a.(botDiscoverer)
+	if !ok || !ok2 {
+		botError(w, errBotUnsupported)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	profile, err := c.Create(ctx, name, role)
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	url, key, err := d.Connect(ctx, profile)
+	if err != nil {
+		botError(w, err)
+		return
+	}
+	machine := via.Machine
+	if machine == "" {
+		machine = botMachineFor(via.URL)
+	}
+	// The new profile is served once the gateway sees it: give it a moment.
+	var b Bot
+	for try := 0; ; try++ {
+		b, err = saveBot(ctx, botSaveRequest{Bot: Bot{Kind: via.Kind, Name: name, URL: url, Machine: machine, Profile: profile, Role: role, Avatar: req.Avatar}, Key: key})
+		if err == nil || try >= 5 || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(3 * time.Second)
+	}
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "bot": b})
 }

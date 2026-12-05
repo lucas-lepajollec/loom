@@ -21,6 +21,24 @@ API_SERVER_KEY=<a long random value>
 
 then restart its gateway. The API listens on port 8642 by default.
 
+### Several bots in one install
+
+One Hermes install can run several bots: each profile has its own
+personality, memory and key, and the gateway serves profile `p` at
+`<address>/p/<p>/`. When a connected bot runs on a Loom machine (chosen when
+adding it, or recognised from its address), Loom lists the install's other
+profiles under **Found on your machines**. **Connect** gives the profile its
+own `API_SERVER_KEY` in its `.env` when it has none, then adds it as a bot;
+the key goes from the bot's machine to the Loom server only.
+
+### Creating a bot
+
+A bot in Loom is always a bot of its engine. **Add a bot > New bot** asks the
+connected Hermes install to create it: `hermes profile create` clones the
+default profile (model, keys, skills; not its chat channels) and the
+personality becomes the new profile's `SOUL.md`. Hermes owns the bot and shows
+it in its own apps; Loom then connects to it like any other profile.
+
 ## What Loom shows
 
 - **Bots mode** in the sidebar lists the bots like a messaging app, and the
