@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Bots**: connecting a bot found on a machine uses its API port; it failed
+  before ("the bot does not answer").
+- **Agents**: a CLI dialog first seen while it was still drawing can now be
+  answered from Loom (its card no longer stays "answer in the terminal"), and
+  the card's excerpt shows the dialog rather than the top of the screen.
+  Antigravity sub-agents started with full access no longer ask before each
+  tool, and get the effort they were started with.
 - **Bots** finds Hermes bots on Loom's machines, each profile as a bot, with
   nothing to connect first, and connects one in a click. A bot added without choosing its
   machine is matched to the Loom machine at its address. **New bot** asks

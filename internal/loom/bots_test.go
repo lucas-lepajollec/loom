@@ -155,7 +155,7 @@ func TestHermesProfiles(t *testing.T) {
 			t.Fatalf("baseURL(%s) = %s", in, got)
 		}
 	}
-	if _, _, err := (&hermesBot{bot: Bot{Machine: "m"}}).Connect(context.Background(), "../x"); err == nil {
+	if _, err := (&hermesBot{bot: Bot{Machine: "m"}}).Connect(context.Background(), "../x"); err == nil {
 		t.Fatal("a profile name must not reach the shell unchecked")
 	}
 }

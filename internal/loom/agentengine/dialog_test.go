@@ -149,3 +149,25 @@ func TestDialogWordsInHistory(t *testing.T) {
 		}
 	}
 }
+
+// A dialog first caught mid-draw has no options yet; once they appear the
+// card must be answerable from Loom instead of staying terminal-only.
+func TestDialogCaughtMidDrawBecomesAnswerable(t *testing.T) {
+	e := newTestEngine(t)
+	e.approval.raiseScreen(&Approval{SessionID: "s1", Kind: "permission", Message: "Allow calling this tool?", Source: "screen", AnswerInTerminal: true})
+	e.approval.raiseScreen(&Approval{SessionID: "s1", Kind: "permission", Message: "Allow calling this tool?", Source: "screen",
+		Options: []ApprovalOption{{N: 1, Label: "Yes, allow tool call"}, {N: 2, Label: "No, deny tool call"}}})
+	it := e.approval.forSession("s1")
+	if it == nil || it.AnswerInTerminal || len(it.Options) != 2 {
+		t.Fatalf("approval = %+v", it)
+	}
+}
+
+func TestDialogExcerptShowsTheDialog(t *testing.T) {
+	head := strings.Repeat("prompt line\n", 30)
+	screen := head + "MCP\n\nloom/loom_machine_run\n\nAllow calling this tool?\n> 1. Yes\n  2. No\n"
+	got := dialogExcerpt(screen, strings.Index(screen, "Allow calling"))
+	if strings.Count(got, "prompt line") > 4 || !strings.Contains(got, "loom/loom_machine_run") || !strings.HasSuffix(got, "2. No\n") {
+		t.Fatalf("excerpt = %q", got)
+	}
+}

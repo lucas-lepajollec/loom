@@ -141,7 +141,8 @@ type botAdapter interface {
 // profiles): Loom finds the ones not connected yet and connects them.
 type botDiscoverer interface {
 	Discover(ctx context.Context) ([]botFound, error)
-	Connect(ctx context.Context, profile string) (url, key string, err error)
+	// Connect returns the bot's API key, giving it one when it has none.
+	Connect(ctx context.Context, profile string) (key string, err error)
 }
 
 // botCreator is an engine that can make a new bot in its own install. The
@@ -833,7 +834,7 @@ func handleBotConnect(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	url, key, err := d.Connect(ctx, f.Profile)
+	key, err := d.Connect(ctx, f.Profile)
 	if err != nil {
 		botError(w, err)
 		return
@@ -842,7 +843,7 @@ func handleBotConnect(w http.ResponseWriter, r *http.Request) {
 	if f.Profile == "default" {
 		name = botKindLabel(req.Kind)
 	}
-	b, err := saveBot(ctx, botSaveRequest{Bot: Bot{Kind: req.Kind, Name: name, URL: url, Machine: m.ID, Profile: f.Profile, Role: f.Role}, Key: key})
+	b, err := saveBot(ctx, botSaveRequest{Bot: Bot{Kind: req.Kind, Name: name, URL: f.URL, Machine: m.ID, Profile: f.Profile, Role: f.Role}, Key: key})
 	if err != nil {
 		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -920,9 +921,21 @@ func handleBotCreate(w http.ResponseWriter, r *http.Request) {
 		botError(w, err)
 		return
 	}
-	url, key, err := d.Connect(ctx, profile)
+	key, err := d.Connect(ctx, profile)
 	if err != nil {
 		botError(w, err)
+		return
+	}
+	// Its address comes from the install's API settings, like a found bot.
+	url := ""
+	_, found := scanBots(ctx, true)
+	for _, f := range found {
+		if f.Kind == req.Kind && f.Machine == m.ID && f.Profile == profile {
+			url = f.URL
+		}
+	}
+	if url == "" {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "the new bot was created but Loom cannot see it yet: connect it from the list in a minute"})
 		return
 	}
 	// The new profile is served once the gateway sees it: give it a moment.

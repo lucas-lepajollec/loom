@@ -110,9 +110,14 @@ func (a *approvals) put(it *Approval) {
 	}
 	if prev != nil && prev.Kind == it.Kind && prev.Source == it.Source && prev.Message == it.Message && prev.ToolSummary == it.ToolSummary {
 		// Same dialog seen again: refresh what was parsed, keep the identity.
+		// A dialog first caught mid-draw had no options yet: once they are
+		// on screen, it can be answered from Loom.
 		changed := len(it.Options) > 0 && !sameOptions(prev.Options, it.Options)
 		if len(it.Options) > 0 {
 			prev.Options = it.Options
+			if prev.AnswerInTerminal && !it.AnswerInTerminal {
+				prev.AnswerInTerminal, changed = false, true
+			}
 		}
 		if len(it.Questions) > 0 && len(prev.Questions) == 0 {
 			prev.Questions, changed = it.Questions, true
