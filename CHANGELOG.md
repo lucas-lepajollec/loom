@@ -6,9 +6,10 @@
   clears it from its screen (a second card, or one to answer in the
   terminal), and a new request from a session replaces the previous one in
   the interface. Files attached in a conversation stay when you change page.
-- **Bots** have their own pages: Conversation, Profile, Tasks, Activity and
-  Sync open full width from the bot's header; the side panel stays next to
-  the conversation.
+- **Bots**: the Bots page has tabs (Bots, Tasks, Activity, Sync) showing
+  every bot's tasks, activity and sync settings on one page. A bot's
+  conversation has the same faded header as the other conversations, and
+  the conversation fades no longer cover the first messages.
 - **Bots** relay the questions a bot asks during its turn: answer with one of
   its choices or your own words, or skip. Approvals now name the exact
   request, which recent Hermes versions require. The Bots page lists your
