@@ -18,7 +18,10 @@ import { usePhone } from '../../core/viewport.js';
 import { BurgerButton } from '../../app/phone-nav.js';
 import { usePullRefresh } from '../../app/touch.js';
 import { ago } from '../agents/rail.js';
-import { FileLocation, fileQuery, machineFilesRoute, useFileLocation } from './location.js';
+import {
+  FileLocation, fileQuery, machineFilesRoute, useFileLocation,
+  filesCache, listCacheKey, loadSession, saveSession, loadMachineState, saveMachineState,
+} from './location.js';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
 const parentOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
@@ -114,19 +117,35 @@ function Source({ sources, scopeNow, onBrain, onMachine, onRoot, refresh, action
   </div>`;
 }
 
-// Toute la machine : chaque dossier se charge quand on l'ouvre.
-function LazyRow({ n, depth, current, refreshAll, onSetBrain, onSetHome, onBrowse }) {
+// Toute la machine : chaque dossier se charge quand on l'ouvre, et son état
+// (dossier ouvert + sous-dossiers dépliés) survit aux changements de page.
+function LazyRow({ n, depth, current, expanded, toggleExpand, stamp, refreshAll, onSetBrain, onSetHome, onBrowse }) {
   const location = useFileLocation();
-  const [open, setOpen] = useState(false);
-  const [kids, setKids] = useState(null);
+  const key = listCacheKey(location.machine, n.path);
+  const open = n.dir && expanded.has(n.path);
+  const [kids, setKids] = useState(() => (n.dir ? filesCache.lists.get(key)?.entries ?? null : null));
   const [menu, setMenu] = useState(null);
-  const expand = async () => {
-    if (open) return setOpen(false);
-    setOpen(true);
-    try { const r = await get('/api/files/list?path=' + encodeURIComponent(n.path) + fileQuery(location, '&')); setKids(r.entries || []); }
-    catch (e) { setKids([]); toast(e.message, 'err'); }
-  };
-  useEffect(() => { if (n.dir && current && current.startsWith(n.path + '/') && !open) expand(); }, [current]);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    get('/api/files/list?path=' + encodeURIComponent(n.path) + fileQuery(location, '&'), { signal: controller.signal })
+      .then(r => {
+        if (controller.signal.aborted) return;
+        const entries = r.entries || [];
+        filesCache.lists.set(key, { entries, root: r.root || '/' });
+        setKids(entries);
+      })
+      .catch(e => {
+        if (controller.signal.aborted) return;
+        if (kids === null) setKids([]);
+        toast(e.message, 'err');
+      });
+    return () => controller.abort();
+  }, [open, n.path, location.machine, stamp]);
+  useEffect(() => {
+    if (n.dir && current && current.startsWith(n.path + '/') && !expanded.has(n.path)) toggleExpand(n.path, true);
+  }, [current, n.path]);
+  const activate = () => (n.dir ? toggleExpand(n.path) : openPath(location, n.path));
   const items = n.dir ? [
     { label: t('files.open_folder'), icon: 'folder', run: () => onBrowse(n.path) },
     { label: t('files.set_home'), icon: 'star', run: () => onSetHome(n.path) },
@@ -136,14 +155,14 @@ function LazyRow({ n, depth, current, refreshAll, onSetBrain, onSetHome, onBrows
     : [{ label: t('files.rename'), icon: 'edit', run: () => renameEntry(location, n, refreshAll, current) }, { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry(location, n, refreshAll, current) }];
   return html`<div class="fl-node">
     <div class=${cls('fl-row', current === n.path && 'on', n.dir && 'dir')} role="treeitem" aria-expanded=${n.dir ? String(open) : undefined} tabindex="0"
-        style=${`padding-left:${8 + depth * 14}px`} onClick=${() => (n.dir ? expand() : openPath(location, n.path))} onKeyDown=${e => e.key === 'Enter' && (n.dir ? expand() : openPath(location, n.path))}>
+        style=${`padding-left:${8 + depth * 14}px`} onClick=${activate} onKeyDown=${e => e.key === 'Enter' && activate()}>
       ${n.dir ? html`<${Icon} n=${open ? 'chevron' : 'right'} class="fl-caret" />` : html`<i class="fl-caret"></i>`}
       <span class="fl-name">${n.name}</span>
       <button class="icon-btn fl-more" aria-label=${t('files.actions')} onClick=${e => { e.stopPropagation(); setMenu(e.currentTarget); }}><${Icon} n="more" /></button>
     </div>
     ${menu && html`<${Menu} anchor=${menu} onClose=${() => setMenu(null)} items=${items} />`}
     ${open && (kids === null ? html`<div class="fl-row" style=${`padding-left:${22 + depth * 14}px`}><span class="spinner"></span></div>`
-      : kids.map(c => html`<${LazyRow} key=${c.path} n=${c} depth=${depth + 1} current=${current} refreshAll=${refreshAll} onSetBrain=${onSetBrain} onSetHome=${onSetHome} onBrowse=${onBrowse} />`))}
+      : kids.map(c => html`<${LazyRow} key=${c.path} n=${c} depth=${depth + 1} current=${current} expanded=${expanded} toggleExpand=${toggleExpand} stamp=${stamp} refreshAll=${refreshAll} onSetBrain=${onSetBrain} onSetHome=${onSetHome} onBrowse=${onBrowse} />`))}
   </div>`;
 }
 
@@ -151,32 +170,86 @@ function MachineTree({ current, onSetBrain, header }) {
   const location = useFileLocation();
   const { machine } = location;
   const homeAPI = '/api/files/home?machine=' + encodeURIComponent(machine);
+  const savedInit = useRef(null);
+  if (!savedInit.current || savedInit.current.machine !== machine) {
+    savedInit.current = { machine, state: loadMachineState(machine) };
+  }
+  const initialDir = savedInit.current.state.dir || null;
+  const initialCache = initialDir ? filesCache.lists.get(listCacheKey(machine, initialDir)) : null;
+
   const [home, setHome] = useState('.');
-  const [dir, setDir] = useState(null);
-  const [top, setTop] = useState(null);
-  const [rootDir, setRootDir] = useState('');
+  const [dir, setDir] = useState(initialDir);
+  const [expanded, setExpanded] = useState(() => new Set(savedInit.current.state.open));
+  const [top, setTop] = useState(() => initialCache?.entries ?? null);
+  const [rootDir, setRootDir] = useState(() => initialCache?.root ?? '');
   const [error, setError] = useState('');
   const [stamp, setStamp] = useState(0);
+
+  const toggleExpand = (path, forceOpen) => {
+    setExpanded(prev => {
+      const next = new Set(prev);
+      const shouldOpen = forceOpen === undefined ? !next.has(path) : !!forceOpen;
+      if (shouldOpen) next.add(path); else next.delete(path);
+      saveMachineState(machine, { open: [...next] });
+      return next;
+    });
+  };
+
   useEffect(() => {
     const controller = new AbortController();
     get(homeAPI, { signal: controller.signal }).catch(() => null).then(result => {
       if (controller.signal.aborted) return;
       const start = result?.path || '.';
       setHome(start);
-      setDir(current && start !== '.' && !current.startsWith(start + '/') ? '.' : start);
+      setDir(prev => {
+        if (prev !== null) return prev;
+        const chosen = current && start !== '.' && !current.startsWith(start + '/') ? '.' : start;
+        saveMachineState(machine, { dir: chosen });
+        return chosen;
+      });
     });
     return () => controller.abort();
   }, [homeAPI]);
+
   useEffect(() => {
     if (dir === null) return;
+    const key = listCacheKey(machine, dir);
+    const cached = filesCache.lists.get(key);
+    if (cached) { setTop(cached.entries); setRootDir(cached.root); }
     const controller = new AbortController();
     setError('');
     get('/api/files/list?path=' + encodeURIComponent(dir) + fileQuery(location, '&'), { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) { setTop(result.entries || []); setRootDir(result.root || '/'); } })
-      .catch(e => { if (!controller.signal.aborted) { setTop([]); setError(e.message); } });
+      .then(result => {
+        if (controller.signal.aborted) return;
+        const entries = result.entries || [];
+        const root = result.root || '/';
+        filesCache.lists.set(key, { entries, root });
+        setTop(entries);
+        setRootDir(root);
+      })
+      .catch(e => {
+        if (controller.signal.aborted) return;
+        // Si le dossier mémorisé n'existe plus, revenir proprement au dossier d'accueil.
+        if (dir !== '.' && dir !== home) {
+          const fallback = home || '.';
+          saveMachineState(machine, { dir: fallback });
+          setDir(fallback);
+          return;
+        }
+        setTop([]);
+        setError(e.message);
+      });
     return () => controller.abort();
   }, [dir, stamp, machine]);
-  const browse = path => { setTop(null); setDir(path || '.'); setStamp(n => n + 1); };
+
+  const browse = path => {
+    const next = path || '.';
+    const cached = filesCache.lists.get(listCacheKey(machine, next));
+    setTop(cached ? cached.entries : null);
+    setDir(next);
+    saveMachineState(machine, { dir: next });
+    setStamp(n => n + 1);
+  };
   const setMachineHome = async path => {
     const r = await post(homeAPI, { path });
     if (!r.ok) return toast(r.error || t('files.failed'), 'err');
@@ -194,10 +267,10 @@ function MachineTree({ current, onSetBrain, header }) {
       ${dir !== null && dir !== home && !error && top !== null && html`<button type="button" class="icon-btn" title=${t('files.set_home')} aria-label=${t('files.set_home')} onClick=${() => setMachineHome(dir)}><${Icon} n="star" /></button>`}
       ${home !== '.' && html`<button type="button" class="btn sm" onClick=${() => browse(home)}>${t('files.home_folder')}</button>`}
     </div>
-    <div class="fl-list" role="tree" key=${dir + ':' + stamp} ...${pull}>
+    <div class="fl-list" role="tree" key=${dir || '.'} ...${pull}>
       ${error ? html`<p class="fl-empty" role="status">${error}</p>`
         : top === null ? html`<span class="spinner"></span>`
-        : top.length ? top.map(n => html`<${LazyRow} key=${n.path} n=${n} depth=${0} current=${current} refreshAll=${refreshAll}
+        : top.length ? top.map(n => html`<${LazyRow} key=${n.path} n=${n} depth=${0} current=${current} expanded=${expanded} toggleExpand=${toggleExpand} stamp=${stamp} refreshAll=${refreshAll}
           onSetBrain=${p => onSetBrain(rootDir, p)} onSetHome=${setMachineHome} onBrowse=${browse} />`) : html`<p class="fl-empty">${t('files.empty_folder')}</p>`}
     </div>
     <p class="fl-root-path mono">${dir && dir !== '.' ? rootDir.replace(/[\\/]+$/, '') + '/' + dir : rootDir}</p>
@@ -209,7 +282,8 @@ const recentlyModified = (nodes, since) => nodes.flatMap(n => n.dir ? recentlyMo
 function Tree({ data, current, refresh, header, phone }) {
   const location = useFileLocation();
   const [open, setOpen] = useState(() => new Set(load('loom.files.open', [])));
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => filesCache.searchQ || '');
+  const onQuery = v => { filesCache.searchQ = v; setQ(v); };
   // La note ouverte reste visible : ses dossiers parents s'ouvrent.
   useEffect(() => {
     if (!current) return;
@@ -226,7 +300,7 @@ function Tree({ data, current, refresh, header, phone }) {
     ${header(!phone && html`
       <button class="icon-btn" aria-label=${t('files.new_note')} title=${t('files.new_note')} onClick=${() => newNote(location, current ? parentOf(current) : '', refresh)}><${Icon} n="edit" /></button>
       <button class="icon-btn" aria-label=${t('files.new_folder')} title=${t('files.new_folder')} onClick=${() => newFolder(location, current ? parentOf(current) : '', refresh)}><${Icon} n="folder" /></button>`)}
-    <label class="search fl-search"><${Icon} n="search" /><input placeholder=${t('files.search')} value=${q} onInput=${e => setQ(e.target.value)} aria-label=${t('files.search')} /></label>
+    <label class="search fl-search"><${Icon} n="search" /><input placeholder=${t('files.search')} value=${q} onInput=${e => onQuery(e.target.value)} aria-label=${t('files.search')} /></label>
     <div class="fl-list" role="tree" ...${pull}>
       ${recent.length > 0 && html`<section class="fl-recent">
         <h2>${t('mobile.files_recent')}</h2>
@@ -327,9 +401,19 @@ function Viewer({ path, refresh, narrow }) {
     '-',
     { label: t('files.delete'), icon: 'trash', danger: true, run: () => deleteEntry(location, { path, name: baseOf(path) }, refresh, path) },
   ];
+  const closeFile = () => {
+    if (location.scope === 'brain') {
+      save('loom.files.last.brain', '');
+      saveSession({ scope: 'brain', machine: '', path: '' });
+    } else {
+      saveMachineState(location.machine, { file: '' });
+      saveSession({ scope: 'machine', machine: location.machine, path: '' });
+    }
+    openPath(location);
+  };
   return html`<section class="fl-view" aria-label=${path}>
     <header class="fl-head">
-      ${narrow ? html`<button type="button" class="icon-btn phone-back" aria-label=${t('files.back')} onClick=${() => openPath(location)}><${Icon} n="left" /></button>` : html`<button type="button" class="icon-btn fl-home-btn" aria-label=${t('files.back')} title=${t('files.back')} onClick=${() => { if (location.scope === 'brain') save('loom.files.last.brain', ''); openPath(location); }}><${Icon} n="folder" /></button>`}
+      ${narrow ? html`<button type="button" class="icon-btn phone-back" aria-label=${t('files.back')} onClick=${closeFile}><${Icon} n="left" /></button>` : html`<button type="button" class="icon-btn fl-home-btn" aria-label=${t('files.back')} title=${t('files.back')} onClick=${closeFile}><${Icon} n="folder" /></button>`}
       <span class="fl-crumbs">${crumbs.map((c, i) => html`${i > 0 && html`<i>/</i>`}<span class=${i === crumbs.length - 1 ? 'here' : ''}>${i === crumbs.length - 1 ? c.replace(/\.md$/i, '') : c}</span>`)}</span>
       <span class="grow"></span>
       <span class=${cls('fl-state', state)}>${state === 'saving' ? t('files.saving') : state === 'dirty' ? t('files.unsaved') : state === 'conflict' ? t('files.conflict_short') : file && file.modified ? t('files.saved') : ''}</span>
@@ -346,12 +430,13 @@ function Viewer({ path, refresh, narrow }) {
 
 export function FilesPage({ route }) {
   const narrow = usePhone();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => filesCache.brain);
   const [setup, setSetup] = useState(false);
-  const [machines, setMachines] = useState([]);
-  const [brainMachine, setBrainMachine] = useState('');
+  const [machines, setMachines] = useState(() => filesCache.machines || []);
+  const [brainMachine, setBrainMachine] = useState(() => filesCache.brainMachine || '');
   const [failed, setFailed] = useState('');
   const sourceRead = useRef(0);
+  const restored = useRef(false);
 
   const browsing = route.sub === 'm' || route.sub.startsWith('m:');
   const scopeNow = browsing ? 'machine' : 'brain';
@@ -366,10 +451,18 @@ export function FilesPage({ route }) {
     const revision = ++sourceRead.current;
     const [list, roles] = await Promise.all([get('/api/machines').catch(() => null), get('/api/machines/roles').catch(() => null)]);
     if (revision !== sourceRead.current) return;
-    if (list) setMachines((list.machines || []).map(m => ({
-      id: m.id, name: m.name || m.hostname || m.id, available: (m.modules || []).includes('files'),
-    })));
-    if (roles) setBrainMachine(roles.roles?.files || 'local');
+    if (list) {
+      const next = (list.machines || []).map(m => ({
+        id: m.id, name: m.name || m.hostname || m.id, available: (m.modules || []).includes('files'),
+      }));
+      filesCache.machines = next;
+      setMachines(next);
+    }
+    if (roles) {
+      const nextBrain = roles.roles?.files || 'local';
+      filesCache.brainMachine = nextBrain;
+      setBrainMachine(nextBrain);
+    }
     else setFailed(t('files.failed'));
   };
   useEffect(() => {
@@ -381,7 +474,12 @@ export function FilesPage({ route }) {
     if (!target) return;
     try {
       const result = await get('/api/files/tree' + fileQuery({ machine: target }), { signal });
-      if (!signal?.aborted) { setData({ ...result, machine: target }); setFailed(''); }
+      if (!signal?.aborted) {
+        const next = { ...result, machine: target };
+        filesCache.brain = next;
+        setData(next);
+        setFailed('');
+      }
     } catch (e) {
       if (!signal?.aborted) setFailed(e.message || t('files.failed'));
     }
@@ -396,15 +494,44 @@ export function FilesPage({ route }) {
   }, [browsing, brainMachine]);
   const brain = data?.machine === brainMachine ? data : null;
   useEffect(() => {
-    if (!browsing && current) save('loom.files.last.brain', current);
-    else if (!browsing && !narrow && route.sub === '' && brain?.tree) {
-      const last = load('loom.files.last.brain', '');
+    if (browsing) {
+      restored.current = true;
+      saveSession({ scope: 'machine', machine, path: current });
+      saveMachineState(machine, { file: current });
+      return;
+    }
+    if (route.sub === 'n' || current) {
+      restored.current = true;
+      saveSession({ scope: 'brain', machine: '', path: current });
+      if (current) save('loom.files.last.brain', current);
+      return;
+    }
+    if (restored.current) return;
+    const session = loadSession();
+    if (session?.scope === 'machine' && session.machine) {
+      restored.current = true;
+      go('files', machineFilesRoute(session.machine), session.path || '');
+      return;
+    }
+    if (!narrow && brain?.tree) {
+      restored.current = true;
+      const last = session?.scope === 'brain' ? session.path : load('loom.files.last.brain', '');
       if (last && hasFile(brain.tree, last)) openPath(location, last);
     }
-  }, [current, browsing, route.sub, !!brain]);
+  }, [current, browsing, machine, route.sub, !!brain]);
 
-  const openBrain = () => { setSetup(false); go('files', 'n'); };
-  const openMachine = id => { setSetup(false); go('files', machineFilesRoute(id)); };
+  const openBrain = () => {
+    setSetup(false);
+    const last = load('loom.files.last.brain', '');
+    saveSession({ scope: 'brain', machine: '', path: last && brain?.tree && hasFile(brain.tree, last) ? last : '' });
+    go('files', 'n', last && brain?.tree && hasFile(brain.tree, last) ? last : '');
+  };
+  const openMachine = id => {
+    setSetup(false);
+    const saved = loadMachineState(id);
+    saveSession({ scope: 'machine', machine: id, path: saved.file || '' });
+    go('files', machineFilesRoute(id), saved.file || '');
+  };
   const chooseBrain = async (target, path, create = false) => {
     const root = await post('/api/files/root' + fileQuery({ machine: target }), { path, create });
     if (!root.ok) return toast(root.error || t('files.failed'), 'err');
