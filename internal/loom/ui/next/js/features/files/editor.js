@@ -9,6 +9,7 @@ import { DropdownButton, Menu } from '../../ui/controls.js';
 import { prompt } from '../../ui/dialog.js';
 import { post } from '../../core/api.js';
 import { fileQuery, useFileLocation } from './location.js';
+import { CodeEditor } from './code-editor.js';
 
 export const isNote = p => /\.(md|markdown)$/i.test(p);
 let lib = null;
@@ -236,8 +237,8 @@ export function NoteEditor({ path, file, raw, onState, onSaved, onReload, narrow
   }, [raw]);
 
   const conflictBar = conflict && html`<${Conflict} onReload=${onReload} onKeep=${() => saver.flush(true)} />`;
-  if (raw) return html`<div class="fl-body fl-raw">${conflictBar}
-    <textarea class="fl-raw-in mono" spellcheck="false" aria-label=${path} defaultValue=${file.content} onInput=${e => saver.change(e.target.value)}></textarea></div>`;
+  if (raw) return html`<${CodeEditor} path=${path} content=${file.content} conflictBar=${conflictBar}
+    onChange=${v => saver.change(v)} onSave=${() => saver.flush(false)} />`;
   return html`<div class="fl-body">
     ${conflictBar}
     ${editor && html`<${Toolbar} editor=${editor} narrow=${narrow} />`}
