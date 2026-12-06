@@ -43,7 +43,7 @@ async function upload(file) {
 }
 
 const EMPTY_RUNTIMES = [];
-export function Composer({ phone, dock } = {}) {
+export function Composer({ phone, dock, picker } = {}) {
   const c = useStore(chat, s => ({ busy: s.busy, mode: s.mode, ctx: s.ctxUsed, session: s.session, context: s.context, notice: s.notice, starting: s.starting, engineError: s.engineError, localTarget: s.localTarget }));
   const status = useStore(app, s => s.status);
   const runtimes = useStore(app, s => s.workspace?.runtimes || EMPTY_RUNTIMES);
@@ -135,42 +135,46 @@ export function Composer({ phone, dock } = {}) {
   const sendBtn = c.busy ? html`<button class="send stop" aria-label=${t('chat.composer.arreter')} onClick=${stop}><${Icon} n="stop" /></button>`
     : html`<button class="send" aria-label=${t('chat.composer.envoyer')} disabled=${disabled} onClick=${submit}><${Icon} n="arrowUp" /></button>`;
 
-  return html`<div class=${cls('composer-wrap', phone && 'phone-composer')}>
-    <div class="composer">
-      ${files.length ? html`<div class="attach-row">${files.map((f, i) => html`<span class="file-pill"><${Icon} n="file" />${f.name}${typeof f.content === 'string' && html`<button title=${t('chat.composer.download_text')} aria-label=${t('chat.composer.download_text')} onClick=${() => downloadPaste(f)}><${Icon} n="download" /></button>`}<button aria-label="${t("chat.composer.retirer")}" onClick=${() => setFiles(files.filter((_, j) => j !== i))}><${Icon} n="close" /></button></span>`)}</div>` : ''}
-      <textarea ref=${ta} rows="1" value=${text} onInput=${e => setText(e.target.value)} onKeyDown=${onKey} onPaste=${onPaste} enterkeyhint=${phone ? 'send' : undefined}
-        placeholder=${exec.name ? t("chat.composer.ecrire_a") + exec.name + '…' : t('chat.composer.placeholder')} aria-label="${t("chat.composer.message")}"></textarea>
-      ${canAttach && html`<input type="file" multiple hidden ref=${fileIn} onChange=${pick} />`}
-      ${phone ? html`<div class="composer-bar">
-        ${canAdd && html`<button type="button" class=${cls('icon-btn composer-add', activeTools.length && 'on')} aria-label=${t('mobile.add_tools')}
-          aria-haspopup="dialog" aria-expanded=${String(!!menu)} onClick=${e => setMenu(e.currentTarget)}><${Icon} n="plus" /></button>`}
-        <span class="grow"></span>
-        <button type="button" class=${cls('icon-btn', dictation.phase && 'on')} aria-label=${dictation.phase ? t('mobile.dictation_stop') : t('mobile.dictation')}
-          aria-pressed=${String(!!dictation.phase)} disabled=${dictation.phase === 'finishing'} onClick=${dictation.toggle}>
-          <${Icon} n=${dictation.phase === 'listening' ? 'stop' : 'mic'} />
-        </button>
-        ${c.busy || c.starting || hasDraft ? sendBtn : html`<button class="send" aria-label=${t('vm.open')} disabled=${!!dictation.phase} onClick=${talk}><${Icon} n="waveform" /></button>`}
-      </div>` : html`<div class="composer-bar">
-        ${canAttach && html`<button class="icon-btn" aria-label="${t("chat.composer.joindre_un_fichier")}" title=${t("chat.composer.joindre")} onClick=${() => fileIn.current.click()}><${Icon} n="plus" /></button>`}
-        ${toolList.length > 0 && html`<button class=${cls('cv-ctl', (activeTools.length || menu) && 'on')} aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${e => setMenu(e.currentTarget)}><span class="trunc">${t("chat.composer.outils")}${activeTools.length ? ' · ' + activeTools.length : ''}</span><${Icon} n="chevron" class="cv-ctl-caret" /></button>`}
-        ${workdir && html`<button class="cv-ctl" title=${workdir} onClick=${() => app.set({ inspector: true })}><span class="trunc">${workdir.split('/').pop()}</span></button>`}
-        <span class="grow"></span>
-        <button class="icon-btn vm-open" aria-label=${t('vm.open')} title=${t('vm.open')} onClick=${talk}><${Icon} n="mic" /></button>
-        ${size ? html`<button class=${cls('ctx', pct >= 85 && 'hot')} title=${t("chat.composer.contexte_utilise") + used + ' / ' + size + ' tokens'} onClick=${native ? compact : compactSession}>
-          <span class="ctx-ring" style=${`--p:${pct}`}></span><span>${fmtTok(used)} / ${fmtTok(size)}</span></button>` : ''}
-        ${sendBtn}
-      </div>`}
+  return html`<div class=${cls('composer-wrap cv-comp', phone && 'phone-composer')}>
+    <div class="cv-stack">
+      <div class="composer">
+        ${files.length ? html`<div class="attach-row">${files.map((f, i) => html`<span class="file-pill"><${Icon} n="file" />${f.name}${typeof f.content === 'string' && html`<button title=${t('chat.composer.download_text')} aria-label=${t('chat.composer.download_text')} onClick=${() => downloadPaste(f)}><${Icon} n="download" /></button>`}<button aria-label="${t("chat.composer.retirer")}" onClick=${() => setFiles(files.filter((_, j) => j !== i))}><${Icon} n="close" /></button></span>`)}</div>` : ''}
+        <textarea ref=${ta} rows="1" value=${text} onInput=${e => setText(e.target.value)} onKeyDown=${onKey} onPaste=${onPaste} enterkeyhint=${phone ? 'send' : undefined}
+          placeholder=${exec.name ? t("chat.composer.ecrire_a") + exec.name + '…' : t('chat.composer.placeholder')} aria-label="${t("chat.composer.message")}"></textarea>
+        ${canAttach && html`<input type="file" multiple hidden ref=${fileIn} onChange=${pick} />`}
+        ${phone ? html`<div class="composer-bar">
+          ${canAdd && html`<button type="button" class=${cls('icon-btn composer-add', activeTools.length && 'on')} aria-label=${t('mobile.add_tools')}
+            aria-haspopup="dialog" aria-expanded=${String(!!menu)} onClick=${e => setMenu(e.currentTarget)}><${Icon} n="plus" /></button>`}
+          <span class="grow"></span>
+          <button type="button" class=${cls('icon-btn', dictation.phase && 'on')} aria-label=${dictation.phase ? t('mobile.dictation_stop') : t('mobile.dictation')}
+            aria-pressed=${String(!!dictation.phase)} disabled=${dictation.phase === 'finishing'} onClick=${dictation.toggle}>
+            <${Icon} n=${dictation.phase === 'listening' ? 'stop' : 'mic'} />
+          </button>
+          ${c.busy || c.starting || hasDraft ? sendBtn : html`<button class="send" aria-label=${t('vm.open')} disabled=${!!dictation.phase} onClick=${talk}><${Icon} n="waveform" /></button>`}
+        </div>` : html`<div class="composer-bar">
+          ${canAttach && html`<button type="button" class="icon-btn" aria-label="${t("chat.composer.joindre_un_fichier")}" title=${t("chat.composer.joindre")} onClick=${() => fileIn.current.click()}><${Icon} n="plus" /></button>`}
+          ${toolList.length > 0 && html`<button type="button" class=${cls('cv-ctl', (activeTools.length || menu) && 'on')} aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${e => setMenu(e.currentTarget)}><span class="trunc">${t("chat.composer.outils")}${activeTools.length ? ' · ' + activeTools.length : ''}</span><${Icon} n="chevron" class="cv-ctl-caret" /></button>`}
+          ${workdir && html`<button type="button" class="cv-ctl" title=${workdir} onClick=${() => app.set({ inspector: true })}><span class="trunc">${workdir.split('/').pop()}</span></button>`}
+          <span class="grow"></span>
+          ${picker}
+          <button type="button" class="icon-btn vm-open" aria-label=${t('vm.open')} title=${t('vm.open')} onClick=${talk}><${Icon} n="mic" /></button>
+          ${size ? html`<button type="button" class=${cls('ctx', pct >= 85 && 'hot')} title=${t("chat.composer.contexte_utilise") + used + ' / ' + size + ' tokens'} onClick=${native ? compact : compactSession}>
+            <span class="ctx-ring" style=${`--p:${pct}`}></span><span>${fmtTok(used)} / ${fmtTok(size)}</span></button>` : ''}
+          ${sendBtn}
+        </div>`}
+      </div>
+      ${dock && html`<div class="composer-dock">${dock}</div>`}
+      ${draft?.failed ? html`<div class="composer-hint err" role="alert">${blocked}<button class="btn sm" onClick=${() => startPhoneDiscussion(draft.folder, text, false)}>${t('agents.retry')}</button></div>`
+        : c.starting ? null
+        : c.engineError ? html`<div class="composer-hint err" role="alert">${c.engineError}<button class="btn sm" onClick=${submit}>${t('agents.retry')}</button></div>`
+        : hint ? html`<div class="composer-hint warn">${hint}</div>`
+        : !phone && html`<div class="cv-hint"><span><kbd>${t('conv.key_enter')}</kbd> ${t('conv.send')}</span><span><kbd>${t('conv.key_shift_enter')}</kbd> ${t('conv.newline')}</span></div>`}
     </div>
-    ${dock && html`<div class="composer-dock">${dock}</div>`}
-    ${draft?.failed ? html`<div class="composer-hint err" role="alert">${blocked}<button class="btn sm" onClick=${() => startPhoneDiscussion(draft.folder, text, false)}>${t('agents.retry')}</button></div>`
-      : c.starting ? null
-      : c.engineError ? html`<div class="composer-hint err" role="alert">${c.engineError}<button class="btn sm" onClick=${submit}>${t('agents.retry')}</button></div>`
-      : hint && html`<div class="composer-hint warn">${hint}</div>`}
-    ${menu && html`<${Popover} sheet label=${t('mobile.add_tools')} anchor=${menu} onClose=${() => setMenu(null)} place="above" width=${240} class=${phone ? 'composer-sheet' : undefined}>
-      ${phone && canAttach && html`<button class="item" onClick=${() => { setMenu(null); fileIn.current?.click(); }}><${Icon} n="paperclip" />${t('chat.composer.joindre_un_fichier')}</button>`}
-      ${toolList.includes('internet') && html`<button class="item" disabled=${webOn === false} onClick=${() => toggleTool('internet')}><${Icon} n="globe" />${t("chat.composer.recherche_web")}<${Tip} text=${webOn === false ? t('chat.tools.web_off') : t('chat.tools.web_tip')} /><span class="grow"></span>${tools.internet && webOn !== false && html`<${Icon} n="check" />`}</button>`}
-      ${toolList.includes('mcp') && html`<button class="item" onClick=${() => toggleTool('mcp')}><${Icon} n="plug" />${t("chat.composer.outils_mcp")}<${Tip} text=${t('chat.tools.mcp_tip')} /><span class="grow"></span>${tools.mcp && html`<${Icon} n="check" />`}</button>`}
-      ${toolList.length > 0 && html`<a class="item sub" href="#/settings/internet" onClick=${() => setMenu(null)}><${Icon} n="gear" />${t('chat.tools.settings')}</a>`}
+    ${menu && html`<${Popover} sheet label=${t('mobile.add_tools')} anchor=${menu} onClose=${() => setMenu(null)} place="above" width=${260} class=${cls('chat-tools-pop', phone && 'composer-sheet')}>
+      ${phone && canAttach && html`<button type="button" class="item" onClick=${() => { setMenu(null); fileIn.current?.click(); }}><${Icon} n="paperclip" />${t('chat.composer.joindre_un_fichier')}</button>`}
+      ${toolList.includes('internet') && html`<button type="button" class=${cls('item', tools.internet && webOn !== false && 'active')} disabled=${webOn === false} onClick=${() => toggleTool('internet')}><${Icon} n="globe" /><span>${t("chat.composer.recherche_web")}</span><${Tip} text=${webOn === false ? t('chat.tools.web_off') : t('chat.tools.web_tip')} /><span class="grow"></span>${tools.internet && webOn !== false && html`<${Icon} n="check" class="item-check" />`}</button>`}
+      ${toolList.includes('mcp') && html`<button type="button" class=${cls('item', tools.mcp && 'active')} onClick=${() => toggleTool('mcp')}><${Icon} n="plug" /><span>${t("chat.composer.outils_mcp")}</span><${Tip} text=${t('chat.tools.mcp_tip')} /><span class="grow"></span>${tools.mcp && html`<${Icon} n="check" class="item-check" />`}</button>`}
+      ${toolList.length > 0 && html`<hr /><a class="item sub" href="#/settings/internet" onClick=${() => setMenu(null)}><${Icon} n="gear" /><span>${t('chat.tools.settings')}</span></a>`}
     </${Popover}>`}
   </div>`;
 }

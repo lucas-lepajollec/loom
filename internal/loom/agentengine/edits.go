@@ -65,7 +65,7 @@ func (p *editsParser) line(l []byte) {
 		// Codex
 		Payload json.RawMessage `json:"payload"`
 	}
-	if json.Unmarshal(l, &e) != nil {
+	if json.Unmarshal(l, &e) != nil || e.IsSidechain {
 		return
 	}
 	switch e.Type {

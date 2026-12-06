@@ -63,6 +63,9 @@ func (e *Engine) BackgroundTasks(id string) ([]BackgroundTask, error) {
 			e.trackAntigravity(rs)
 			s = rs.snapshot()
 		}
+		if s.TranscriptPath == "" {
+			return empty, nil
+		}
 		blocks, _, err := readAntigravity(s.TranscriptPath)
 		if err != nil {
 			return empty, nil

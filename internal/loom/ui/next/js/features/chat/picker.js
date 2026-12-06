@@ -57,7 +57,7 @@ function Row({ title, sub, right, active, loaded, nested, onPick }) {
   </button>`;
 }
 
-export function Picker({ phone, place } = {}) {
+export function Picker({ phone, place, inline } = {}) {
   const [anchor, setAnchor] = useState(null);
   const { status, workspace, models, presets, unavailable } = useStore(app, s => ({ status: s.status, workspace: s.workspace, models: s.models, presets: s.presets, unavailable: s.unavailable }));
   const route = useStore(chat, executionKey);
@@ -118,9 +118,16 @@ export function Picker({ phone, place } = {}) {
   const engineGroups = lists.engines.map(e => ({ ...e, rows: e.rows.filter(r => shownIds.has(r.id)) })).filter(e => e.rows.length);
 
   const extra = cur.kind === 'local' ? (linkedEngineActive(status) ? kindLabel(status.engine_kind) : quantOf(status && (status.model_name || status.model))) : cur.sub;
-  return html`<${DropdownButton} class="exec-btn" popup="dialog" open=${anchor} onClick=${open}>
-      ${cur.name ? html`<${Icon} n=${cur.kind === 'cloud' ? 'cloud' : 'chip'} class="exec-ico" /><b>${cur.name}</b><span class="exec-sub"><span class="exec-route">${tag}</span>${extra ? ' · ' + extra : ''}</span>` : html`<${Icon} n="chip" class="exec-ico" /><b>${t("chat.picker.choisir_un_modele")}</b>`}
-    </${DropdownButton}>
+  const trigger = inline
+    ? html`<button type="button" class=${cls('cv-ctl exec-ctl exec-btn', anchor && 'on')} aria-haspopup="dialog" aria-expanded=${String(!!anchor)} title=${cur.name ? [cur.name, tag, extra].filter(Boolean).join(' · ') : t('chat.picker.choisir_un_modele')} onClick=${open}>
+        <span class="trunc">${cur.name || t("chat.picker.choisir_un_modele")}</span>
+        ${cur.name && extra && html`<small class="exec-ctl-sub">${extra}</small>`}
+        <${Icon} n="chevron" class="cv-ctl-caret" />
+      </button>`
+    : html`<${DropdownButton} class="exec-btn" popup="dialog" open=${anchor} onClick=${open}>
+        ${cur.name ? html`<${Icon} n=${cur.kind === 'cloud' ? 'cloud' : 'chip'} class="exec-ico" /><b>${cur.name}</b><span class="exec-sub"><span class="exec-route">${tag}</span>${extra ? ' · ' + extra : ''}</span>` : html`<${Icon} n="chip" class="exec-ico" /><b>${t("chat.picker.choisir_un_modele")}</b>`}
+      </${DropdownButton}>`;
+  return html`${trigger}
     ${anchor && html`<${Popover} sheet anchor=${anchor} place=${place} onClose=${close} label=${t('chat.picker.choisir_un_modele')} width=${468} heightLimit=${560} heightRatio=${0.76} class="picker">
       <div class="pick-top">
         <label class="search pick-q"><${Icon} n="search" /><input autofocus=${!phone} aria-label=${t('mobile.search_models')} placeholder="${t("chat.picker.rechercher_un_modele_un_preset_un_harness")}" value=${q} onInput=${e => setQ(e.target.value)} /></label>

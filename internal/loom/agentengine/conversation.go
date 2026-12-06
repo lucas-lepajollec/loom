@@ -229,7 +229,7 @@ func (e *Engine) codexDetails(rs *runtimeSession, path string) {
 	}
 	rs.mu.Lock()
 	changed := false
-	if model != "" && (rs.s.DisplayModel == nil || rs.s.DisplayModel.Model != model) {
+	if model != "" && (rs.s.DisplayModel == nil || (rs.s.DisplayModel.Source != "screen" && rs.s.DisplayModel.Model != model)) {
 		rs.s.DisplayModel = &DisplayModel{Model: model, Source: "transcript"}
 		changed = true
 	}

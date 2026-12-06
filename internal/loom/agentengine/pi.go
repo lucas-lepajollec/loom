@@ -366,12 +366,13 @@ func (p *piParser) message(raw json.RawMessage, entryTS string) {
 		}
 	case "toolResult":
 		if i, ok := p.toolIndex[m.ToolCallID]; ok && i < len(p.out) && p.out[i].Tool != nil {
-			t := p.out[i].Tool
+			t := *p.out[i].Tool
 			t.Status = "done"
 			if m.IsError {
 				t.Status = "error"
 			}
 			t.Output = clip(piContentText(m.Content), 4000)
+			p.out[i].Tool = &t
 		}
 	}
 }

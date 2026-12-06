@@ -78,7 +78,7 @@ export function ChatView({ route }) {
         <button class=${cls('icon-btn', insp && pane === 'settings' && 'on')} aria-label="${t("chat.view.panneau")}" title="${t("chat.view.parametres_et_contexte")}" onClick=${() => show('settings')}><${Icon} n=${phone ? 'more' : 'panel'} /></button>
       </header>
       <${Thread} phone=${phone} onPreview=${showItem} />
-      <${Composer} phone=${phone} dock=${!phone && html`<${Picker} place="above" />`} key=${phone ? route?.sub + '/' + phoneRevision : undefined} />
+      <${Composer} phone=${phone} picker=${!phone && html`<${Picker} place="above" inline />`} key=${phone ? route?.sub + '/' + phoneRevision : undefined} />
     </div>
     <${Inspector} open=${insp} onClose=${() => setOpen(false)} phone=${phone} mode=${pane} request=${request} />
   </div>`;

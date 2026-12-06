@@ -452,6 +452,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
   const onPreview = useCallback(path => openPreview(id, path), [id]);
   const onReview = useCallback(() => openPanelTab('changes'), []);
   const onThreadClick = useCallback(e => {
+    if (window.getSelection?.()?.toString()) return;
     const item = previewFromClick(e, session.workingDir);
     if (item?.kind === 'file') { openPreview(id, item.path); return; }
     if (item) { openPreviewItem(id, item); return; }

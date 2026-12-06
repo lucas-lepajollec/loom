@@ -558,7 +558,9 @@ func closeRunningTools(blocks []Block, turn int, status string) {
 			break
 		}
 		if blocks[i].Tool != nil && blocks[i].Tool.Status == "running" {
-			blocks[i].Tool.Status = status
+			t := *blocks[i].Tool
+			t.Status = status
+			blocks[i].Tool = &t
 		}
 	}
 }

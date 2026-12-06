@@ -1,10 +1,10 @@
 {
   "note": "CLI versions whose launch flags, hooks, transcripts and screen markers this build of Loom was verified against. tools/check-agent-clis.sh compares the installed CLIs with this file.",
   "verified": {
-    "claude": { "version": "2.1.334", "verified": "2026-12-02", "transcript": "claude-jsonl", "hooks": ["SessionStart", "UserPromptSubmit", "Stop", "SubagentStop", "PermissionRequest", "Notification"] },
-    "codex": { "version": "0.172.0", "verified": "2026-12-02", "transcript": "codex-rollout item_completed" },
-    "antigravity": { "version": "1.5.22", "verified": "2026-12-02", "transcript": "antigravity sqlite steps" },
-    "opencode": { "version": "2.4.2", "verified": "2026-12-04", "transcript": "opencode-db" },
+    "claude": { "version": "2.1.337", "verified": "2026-12-06", "transcript": "claude-jsonl", "hooks": ["SessionStart", "UserPromptSubmit", "Stop", "SubagentStop", "PermissionRequest", "Notification"] },
+    "codex": { "version": "0.172.0", "verified": "2026-12-06", "transcript": "codex-rollout item_completed" },
+    "antigravity": { "version": "1.5.25", "verified": "2026-12-06", "transcript": "antigravity sqlite steps" },
+    "opencode": { "version": "2.4.2", "verified": "2026-12-06", "transcript": "opencode-db" },
     "pi": { "version": "1.8.0", "verified": "2026-12-04", "transcript": "pi-jsonl" }
   }
 }

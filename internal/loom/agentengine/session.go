@@ -451,7 +451,7 @@ func composerHolds(screen, probe string, p *Profile) bool {
 	}
 	for _, l := range lines[start:] {
 		t := strings.TrimSpace(l)
-		if strings.Contains(t, probe) && (strings.HasPrefix(t, "❯") || strings.HasPrefix(t, ">") || strings.HasPrefix(t, "›") || strings.HasPrefix(t, "│")) {
+		if strings.Contains(t, probe) && (strings.HasPrefix(t, "❯") || strings.HasPrefix(t, ">") || strings.HasPrefix(t, "›") || strings.HasPrefix(t, "│") || strings.HasPrefix(t, "┃")) {
 			return true
 		}
 	}
