@@ -15,7 +15,7 @@
 /* Barre à traits : un trait par message, centrée sur la hauteur du fil
    (le composeur qui grandit ne la déplace pas). Au survol, les traits
    s'allongent autour du pointeur comme un dock et l'aperçu du message suit. */
-.minimap{position:absolute;left:14px;top:50%;transform:translateY(-50%);z-index:2;display:flex;flex-direction:column;align-items:flex-start;max-height:min(62%,420px);padding:10px 14px 10px 4px;animation:in-fade var(--mid) var(--ease)}
+.minimap{position:absolute;left:14px;top:calc(var(--head-h,48px) + (100% - var(--head-h,48px) - var(--cv-dock,130px)) / 2);transform:translateY(-50%);z-index:7;display:flex;flex-direction:column;align-items:flex-start;max-height:min(54%,calc(100% - var(--head-h,48px) - var(--cv-dock,130px) - 24px));padding:10px 14px 10px 4px;animation:in-fade var(--mid) var(--ease)}
 .mm-tick{flex:0 1 8px;min-height:5px;width:30px;display:flex;align-items:center;justify-content:flex-start;padding:0;border:0;background:none;cursor:pointer}
 .mm-tick i{display:block;width:10px;height:2px;border-radius:2px;background:var(--text-4);opacity:.55;transition:width 220ms cubic-bezier(.2,.8,.2,1),background-color 160ms,opacity 160ms}
 .mm-tick.on i{background:var(--text-2);opacity:1}
@@ -90,14 +90,23 @@
 /* Composeur : la demande de l'agent se pose au-dessus du champ */
 .cv-comp .cv-stack{width:100%;max-width:780px;display:flex;flex-direction:column;gap:8px}
 .cv-comp .cv-stack>.composer{max-width:none}
-.cv-background{min-width:0;margin:0 6px 6px;padding:2px 12px;border-radius:12px;background:color-mix(in srgb,var(--surface) 88%,transparent);color:var(--text-2);font-size:12px}
-.cv-background>summary{width:fit-content;padding:5px 0;cursor:pointer}
-.cv-background>summary>.spinner{display:inline-block;width:10px;height:10px;margin:0 6px;vertical-align:-1px}
-.cv-background-list{display:grid;gap:4px;max-height:30dvh;overflow:auto;overscroll-behavior:contain;margin:0;padding:3px 0 4px;list-style:none}
-.cv-background-list>li{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;overflow-wrap:anywhere}
-.cv-background-list code{font:12px/1.45 var(--mono);white-space:pre-wrap}
-.cv-background-meta{display:inline-flex;gap:8px;color:var(--text-3);font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){.cv-background .spinner{animation:none}}
+.cv-background{min-width:0;margin:0;border:1px solid var(--line-soft);border-radius:12px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(8px);color:var(--text-2);font-size:12px;overflow:hidden}
+.cv-background>summary{display:flex;align-items:center;gap:8px;padding:7px 12px;list-style:none;cursor:pointer;user-select:none;transition:background-color var(--fast),color var(--fast)}
+.cv-background>summary::-webkit-details-marker{display:none}
+.cv-background>summary:hover{background:var(--hover);color:var(--text)}
+.cv-bg-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px var(--amber-bg);animation:cv-bg-pulse 1.8s ease-in-out infinite}
+.cv-bg-title{font-weight:500;color:var(--text-2)}
+.cv-bg-caret{width:6px;height:6px;flex:none;margin-right:2px;border-right:1.5px solid var(--text-4);border-bottom:1.5px solid var(--text-4);transform:rotate(45deg);transition:transform var(--mid) var(--out)}
+.cv-background[open] .cv-bg-caret{transform:rotate(-135deg) translateY(-1px)}
+.cv-background-list{display:flex;flex-direction:column;max-height:28dvh;overflow:auto;overscroll-behavior:contain;margin:0;padding:0;list-style:none;border-top:1px solid var(--line-soft)}
+.cv-background-list>li{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 12px;border-top:1px solid var(--line-soft)}
+.cv-background-list>li:first-child{border-top:0}
+.cv-bg-kind{flex:none;padding:1px 6px;border-radius:5px;background:var(--surface-2);color:var(--text-3);font-size:10.5px;font-weight:500;letter-spacing:.01em}
+.cv-background-list code{flex:1;min-width:0;font:11.5px/1.4 var(--mono);color:var(--text-2)}
+.cv-background-list>li>span:not(.cv-bg-kind):not(.cv-background-meta){flex:1;min-width:0;color:var(--text-2)}
+.cv-background-meta{flex:none;color:var(--text-4);font-size:11px;font-variant-numeric:tabular-nums}
+@keyframes cv-bg-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+@media (prefers-reduced-motion:reduce){.cv-bg-dot{animation:none}}
 .cv-approval-stack{display:grid;gap:8px;min-width:0;max-height:min(460px,50dvh);overflow:auto;overscroll-behavior:contain;flex:none}
 .cv-approval-count{font-size:12px;font-weight:500;color:var(--text-3);padding:2px 4px 0}
 .cv-tray{display:flex;flex-direction:column;min-width:0;gap:10px;padding:12px;border:1px solid var(--line);border-radius:var(--r-xl);background:var(--surface)}
@@ -254,9 +263,8 @@
    jusqu'en bas et la place du dernier message est réservée (--cv-dock). */
 @media (min-width:761px){
   .cm-conv:not(.compact),.chat-col:not(.is-empty){position:relative}
-  .cm-conv:not(.compact)>.cm-composer,.chat-col:not(.is-empty)>.composer-wrap{position:absolute;left:0;right:0;bottom:0;z-index:4;pointer-events:none}
+  .cm-conv:not(.compact)>.cm-composer,.chat-col:not(.is-empty)>.composer-wrap{position:absolute;left:0;right:14px;bottom:0;z-index:4;padding-right:calc(16px - 14px);pointer-events:none;background:linear-gradient(to bottom,transparent 0px,color-mix(in srgb,var(--panel) 84%,transparent) 22px,color-mix(in srgb,var(--panel) 95%,transparent) 42px,color-mix(in srgb,var(--panel) 95%,transparent) 100%)}
   .cm-conv:not(.compact)>.cm-composer>*,.chat-col:not(.is-empty)>.composer-wrap>*{pointer-events:auto}
-  .cm-conv:not(.compact)>.cm-composer{background:linear-gradient(to bottom,transparent 0%,color-mix(in srgb,var(--panel) 82%,transparent) 26%,var(--panel) 62%)}
   .cm-conv:not(.compact) .thread-in,.chat-col:not(.is-empty) .thread-in{padding-bottom:calc(var(--cv-dock,150px) + 20px)}
   .cm-conv:not(.compact) .cv-jump,.chat-col:not(.is-empty) .cv-jump{bottom:calc(var(--cv-dock,150px) + 10px)}
 }

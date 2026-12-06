@@ -564,8 +564,14 @@ func (p *codexParser) line(l []byte) {
 			}
 			if msg = strings.TrimSpace(msg); msg != "" {
 				b := Block{Kind: "response", Label: "Error", Role: "assistant", Text: "⚠️ " + msg, Timestamp: ts, Phase: "error"}
-				b.Turn = p.mTurn
-				p.modern = append(p.modern, b)
+				if len(p.modern) > 0 || len(p.resp) == 0 {
+					b.Turn = p.mTurn
+					p.modern = append(p.modern, b)
+				}
+				if len(p.resp) > 0 {
+					b.Turn = p.rTurn
+					p.resp = append(p.resp, b)
+				}
 				b.Turn = p.lTurn
 				p.legacy = append(p.legacy, b)
 			}

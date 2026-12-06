@@ -31,14 +31,17 @@ function SessionBackgroundTasks({ sessionId, live }) {
 
   if (!tasks.length) return null;
   return html`<details class="cv-background">
-    <summary><span class="spinner" aria-hidden="true"></span>${t('conv.background.count', { n: tasks.length })}</summary>
+    <summary>
+      <span class="cv-bg-dot" aria-hidden="true"></span>
+      <span class="cv-bg-title">${t('conv.background.count', { n: tasks.length })}</span>
+      <span class="grow"></span>
+      <span class="cv-bg-caret" aria-hidden="true"></span>
+    </summary>
     <ul class="cv-background-list">
       ${tasks.map(task => html`<li key=${task.id}>
-        ${task.command ? html`<code>${task.command}</code>` : html`<span>${task.description}</span>`}
-        <span class="cv-background-meta">
-          ${task.kind === 'shell' ? t('conv.background.shell') : task.kind === 'agent' ? t('conv.background.agent') : t('conv.background.other')}
-          ${task.startedAt > 0 && html`<span>${duration(Date.now() - task.startedAt)}</span>`}
-        </span>
+        <span class="cv-bg-kind">${task.kind === 'shell' ? t('conv.background.shell') : task.kind === 'agent' ? t('conv.background.agent') : t('conv.background.other')}</span>
+        ${task.command ? html`<code class="trunc" title=${task.command}>${task.command}</code>` : html`<span class="trunc" title=${task.description}>${task.description}</span>`}
+        ${task.startedAt > 0 && html`<span class="cv-background-meta">${duration(Date.now() - task.startedAt)}</span>`}
       </li>`)}
     </ul>
   </details>`;

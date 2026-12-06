@@ -4,6 +4,7 @@
 # (internal/loom/agentengine/compatibility.json). Reads only: no prompt is
 # sent and no account is used. Exit status 1 when something needs attention.
 set -u
+export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.cargo/bin:/usr/local/bin:$PATH"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 baseline="$here/internal/loom/agentengine/compatibility.json"
 status=0
@@ -69,6 +70,23 @@ if f:
         if unknown: print(f"{'antigravity':<12} {'note':<9} step types not read yet: {unknown}")
     except Exception as e:
         report('antigravity', False, f'conversation database unreadable: {e}')
+f = os.path.expanduser('~/.local/share/opencode/opencode.db')
+if os.path.isfile(f):
+    try:
+        c = sqlite3.connect('file:' + f + '?mode=ro', uri=True)
+        tables = {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
+        ok_v2 = {'session_v2', 'session_message', 'session_part'} <= tables
+        ok_v1 = {'session', 'message', 'part'} <= tables
+        report('opencode', ok_v2 or ok_v1, 'opencode.db session/message/part tables')
+    except Exception as e:
+        report('opencode', False, f'opencode.db unreadable: {e}')
+f = newest('~/.pi/agent/sessions/**/*.jsonl')
+if f:
+    types = set()
+    for line in open(f, errors='replace'):
+        try: types.add(json.loads(line).get('type'))
+        except Exception: pass
+    report('pi', 'session' in types and 'message' in types, 'JSONL rows session/message in newest transcript')
 sys.exit(1 if bad else 0)
 PY
 exit $status

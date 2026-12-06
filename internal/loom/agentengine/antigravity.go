@@ -226,9 +226,17 @@ func decodeAntigravity(path string) ([]Block, map[int]int, error) {
 		return nil, nil, err
 	}
 	defer closeDB()
-	root, err := db.tableRoot("steps")
+	root, cols, err := db.tableInfo("steps")
 	if err != nil {
 		return nil, nil, err
+	}
+	typeCol, okType := cols["step_type"]
+	if !okType {
+		typeCol = 1
+	}
+	payloadCol, okPayload := cols["step_payload"]
+	if !okPayload {
+		payloadCol = 9
 	}
 	type step struct {
 		idx     int64
@@ -237,11 +245,11 @@ func decodeAntigravity(path string) ([]Block, map[int]int, error) {
 	}
 	var steps []step
 	err = db.walk(root, func(r sqliteRow) bool {
-		if len(r.Cols) < 10 {
+		if typeCol >= len(r.Cols) || payloadCol >= len(r.Cols) {
 			return true
 		}
-		typ, _ := r.Cols[1].(int64)
-		payload, _ := r.Cols[9].([]byte)
+		typ, _ := r.Cols[typeCol].(int64)
+		payload, _ := r.Cols[payloadCol].([]byte)
 		steps = append(steps, step{r.RowID, typ, payload})
 		return true
 	})
@@ -485,7 +493,7 @@ func (e *Engine) trackAntigravity(rs *runtimeSession) {
 		lp, lpAt := rs.lastPrompt, rs.lastPromptAt
 		rs.mu.Unlock()
 		stale := false
-		if lp != "" && time.Since(lpAt) > 8*time.Second {
+		if lp != "" && !strings.HasPrefix(lp, "/") && !strings.HasPrefix(lp, "!") && time.Since(lpAt) > 8*time.Second {
 			// The CLI may have moved to another conversation (/clear, /resume).
 			if b, _, err := readAntigravity(p); err == nil && !holdsPrompt(b, lp) {
 				stale = true

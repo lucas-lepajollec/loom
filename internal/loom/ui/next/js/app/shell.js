@@ -1,4 +1,3 @@
-import { shortVersion } from '../core/version.js';
 import { t, locale } from '../core/i18n.js';
 // Coquille : barre d'icônes avec toutes les pages, puis un panneau dont le
 // titre choisit le mode (Discussion / Agents, façon Codex) et dont le contenu
@@ -74,9 +73,6 @@ function Rail({ route, waiting, serverInfo }) {
     : r.id === 'machines' ? ['machines', 'terminals', 'workspaces'].includes(route.section)
     : groupOf(route.section)?.id === r.id;
   const groups = RAIL_ORDER.map(k => NAV_ITEMS.filter(r => r.rail === k)).filter(g => g.length);
-  const host = (serverInfo && serverInfo.hostname) || t('app.shell.cette_machine');
-  const version = serverInfo?.version || '';
-  const dev = /-dev|edge/.test(version);
   return html`<nav class="side-rail" aria-label=${t('app.shell.navigation')}>
     <a class="rail-brand" href="#/chat" aria-label=${t('app.shell.loom')}><${LoomMark} /></a>
     ${groups.map((g, i) => html`${i > 0 && html`<i class="rail-sep" aria-hidden="true"></i>`}${g.map(r => html`<a class="rail-btn" href=${r.href} key=${r.id}
@@ -86,7 +82,6 @@ function Rail({ route, waiting, serverInfo }) {
     ${waiting > 0 && html`<a class="rail-btn" href="#/inbox" aria-current=${route.section === 'inbox' ? 'page' : undefined} aria-label=${t('mobile.inbox')} data-tip=${t('mobile.inbox')}><${Icon} n="inbox" /><em class="rail-n">${waiting}</em></a>`}
     <span class="rail-act"><${Activity} /></span>
     <a class="rail-btn" href="#/settings" aria-label=${t('app.shell.reglages')} data-tip=${t('app.shell.reglages')} aria-current=${route.section === 'settings' ? 'page' : undefined}><${Icon} n="gear" /></a>
-    <span class="rail-me" title=${host + (version ? ' · Loom ' + shortVersion(version) + (dev ? ' · ' + t('side.channel_dev') : '') : '')}>${host.slice(0, 2).toUpperCase()}</span>
   </nav>`;
 }
 
@@ -116,7 +111,7 @@ export function Sidebar() {
   };
   const newLabel = panel === 'terminals' ? t('terminals.page.nouveau_terminal') : mode === 'agents' ? t('side.new_session') : t('app.shell.nouvelle_discussion');
   return html`<div class="side-wrap">
-    <${Rail} route=${route} waiting=${waiting} serverInfo=${serverInfo} />
+    <${Rail} route=${route} waiting=${waiting} />
     <aside class="side" aria-label=${own ? own() : modeLabel(mode)}>
       <div class="side-title-row">
         <button type="button" class="side-title" aria-haspopup="menu" aria-expanded=${anchor ? 'true' : 'false'} onClick=${e => setAnchor(e.currentTarget)}>

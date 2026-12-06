@@ -127,7 +127,7 @@ func (e *Engine) signalsFor(mode string) map[string]bool {
 		ok["stop"] = true
 		ok["blocked"] = true
 	}
-	if p != nil && len(p.Dialogs) > 0 {
+	if p != nil && (len(p.Dialogs) > 0 || p.ScreenAnswers) {
 		ok["blocked"] = true
 	}
 	if mode == "shell" {

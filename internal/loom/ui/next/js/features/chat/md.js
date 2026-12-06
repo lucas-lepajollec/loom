@@ -1,4 +1,5 @@
 import { t } from '../../core/i18n.js';
+import { copyText } from '../../ui/clipboard.js';
 import { formatOf, webPageItem } from '../previews/artifacts.js';
 // Markdown des réponses. Le HTML brut écrit par un modèle est ÉCHAPPÉ : une
 // réponse ne peut pas injecter de balises ou de scripts dans l'interface.
@@ -82,6 +83,10 @@ export const plain = src => '<p>' + esc(src || '').replace(/\n/g, '<br>') + '</p
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-copy]');
   if (!b) return;
-  const code = b.closest('.code').querySelector('code').textContent;
-  navigator.clipboard && navigator.clipboard.writeText(code).then(() => { b.textContent = t("chat.md.copie"); setTimeout(() => { b.textContent = t("chat.md.copier"); }, 1400); });
+  const code = b.closest('.code')?.querySelector('code')?.textContent ?? '';
+  copyText(code).then(ok => {
+    if (!ok) return;
+    b.textContent = t("chat.md.copie");
+    setTimeout(() => { if (b.isConnected) b.textContent = t("chat.md.copier"); }, 1400);
+  });
 });

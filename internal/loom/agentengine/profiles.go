@@ -102,7 +102,7 @@ var profiles = []*Profile{
 		PromptMarker: regexp.MustCompile(`(?m)^\s*›`),
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "codexConfig",
 		Efforts:     []string{"low", "medium", "high", "xhigh"},
-		ActiveTools: true, Edits: true, CaptureSlash: true,
+		ActiveTools: true, Edits: true, Interrupt: true, CaptureSlash: true,
 		Dialogs: []*regexp.Regexp{
 			// Pickers and questions: the cursor can sit on any option.
 			regexp.MustCompile(`(?m)^\s*(?:› )?1\. \S.*\n(?:.*\n){0,14}?.*(?:enter (?:to )?(?:select|confirm|continue|submit|default)|esc (?:to )?(?:cancel|back|skip))`),
@@ -125,7 +125,7 @@ var profiles = []*Profile{
 		PromptMarker: regexp.MustCompile(`(?m)^\s*[>❯›]\s`),
 		Resume:       "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "antigravityConfig",
 		Efforts:     []string{"low", "medium", "high", "xhigh", "max"},
-		ActiveTools: true, CaptureSlash: true,
+		ActiveTools: true, Interrupt: true, CaptureSlash: true,
 		Dialogs: []*regexp.Regexp{
 			regexp.MustCompile(`(?i)Run this command\?|Allow access to this URL\?|Allow calling this tool\?|Allow (?:editing|writing)`),
 			// Questions and menus: numbered or a plain list with a cursor.
@@ -162,6 +162,7 @@ var profiles = []*Profile{
 		WorkingLine: regexp.MustCompile(`(?im)^─+ [⠀-⣿] (?:Working|Retrying)\b|working(?:\.\.\.|…)|esc(?:ape)? to (?:interrupt|abort|cancel)`),
 		Resume:      "exact", ModelFlag: true, EffortFlag: true, ConfigKey: "piConfig",
 		ContinueArg: []string{"--continue"}, ResumeFlag: "--session", EffortArg: "--thinking",
+		Efforts:       []string{"off", "minimal", "low", "medium", "high", "xhigh"},
 		NativePickers: piPickers, ScreenAnswers: true,
 		ActiveTools: true, Edits: true, Interrupt: true, CaptureSlash: true,
 		PromptMarker: piFooterRe,

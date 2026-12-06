@@ -312,6 +312,9 @@ func (db *sqliteDB) walkMatch(page uint32, matchCol int, matchVal string, fn fun
 		case 0x05: // table interior
 			cells := h + 12
 			for i := 0; i < n; i++ {
+				if cells+2*i+2 > len(p) {
+					return false, errSQLite
+				}
 				off := int(binary.BigEndian.Uint16(p[cells+2*i:]))
 				if off+4 > len(p) {
 					return false, errSQLite
