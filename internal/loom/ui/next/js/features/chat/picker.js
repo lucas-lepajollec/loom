@@ -119,7 +119,7 @@ export function Picker({ phone, place, inline } = {}) {
 
   const extra = cur.kind === 'local' ? (linkedEngineActive(status) ? kindLabel(status.engine_kind) : quantOf(status && (status.model_name || status.model))) : cur.sub;
   const trigger = inline
-    ? html`<button type="button" class=${cls('cv-ctl exec-ctl', anchor && 'on')} aria-haspopup="dialog" aria-expanded=${String(!!anchor)} title=${cur.name ? [cur.name, tag, extra].filter(Boolean).join(' · ') : t('chat.picker.choisir_un_modele')} onClick=${open}>
+    ? html`<button type="button" class=${cls('cv-ctl exec-ctl exec-btn', anchor && 'on')} aria-haspopup="dialog" aria-expanded=${String(!!anchor)} title=${cur.name ? [cur.name, tag, extra].filter(Boolean).join(' · ') : t('chat.picker.choisir_un_modele')} onClick=${open}>
         <span class="trunc">${cur.name || t("chat.picker.choisir_un_modele")}</span>
         ${cur.name && extra && html`<small class="exec-ctl-sub">${extra}</small>`}
         <${Icon} n="chevron" class="cv-ctl-caret" />
