@@ -1,6 +1,6 @@
 # Add a machine with Loom Node
 
-1. In Loom, open **Machines › Add a machine**. On the other Linux machine,
+1. In Loom, open **Machines › Add a machine**. On the other Linux or macOS machine,
    run the copyable command as its normal user:
 
    ```sh
@@ -8,7 +8,7 @@
    ```
 
    This installs one Loom Node user service, without sudo. It installs no
-   engines, models or agents. macOS and Windows nodes are not available yet.
+   engines, models or agents. Windows nodes are not available yet.
 2. Enter the address and pairing code printed by the installer, or choose the
    node from Loom's live network discovery list and enter its code. Codes expire
    after ten minutes and work once. Both machines must be able to reach the
@@ -56,7 +56,7 @@ inference credential.
 
 ## Install from a release
 
-The node ships in the **same repository and release binary as Loom**. Starting with **v0.1.4**, run on Linux without sudo:
+The node ships in the **same repository and release binary as Loom**. Run on Linux or macOS without sudo:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/lucas-lepajollec/loom/main/install.sh | sh -s -- --node
