@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -33,15 +34,70 @@ func nodeLANAddress(route, addresses string) (string, error) {
 	}
 	return "", errors.New("no private LAN address found; use loom node listen ADDR:PORT or local")
 }
+func localInterfacePrivateIPv4() string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok || ipNet.IP == nil || ipNet.IP.IsLoopback() {
+			continue
+		}
+		if ip4 := ipNet.IP.To4(); ip4 != nil && privateNodeIPv4(ip4.String()) {
+			return ip4.String()
+		}
+	}
+	return ""
+}
+
+func darwinDefaultLANAddress() string {
+	if out, err := exec.Command("route", "-n", "get", "1.1.1.1").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "interface:") {
+				iface := strings.TrimSpace(strings.TrimPrefix(line, "interface:"))
+				if iface != "" {
+					if ipOut, err := exec.Command("ipconfig", "getifaddr", iface).Output(); err == nil {
+						ip := strings.TrimSpace(string(ipOut))
+						if privateNodeIPv4(ip) {
+							return ip
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, iface := range []string{"en0", "en1"} {
+		if ipOut, err := exec.Command("ipconfig", "getifaddr", iface).Output(); err == nil {
+			ip := strings.TrimSpace(string(ipOut))
+			if privateNodeIPv4(ip) {
+				return ip
+			}
+		}
+	}
+	return localInterfacePrivateIPv4()
+}
+
 func resolveNodeListener(listen string) (string, error) {
 	switch listen {
 	case "local":
 		return defaultNodeListen, nil
 	case "lan":
+		if runtime.GOOS == "darwin" {
+			address := darwinDefaultLANAddress()
+			if address == "" {
+				return "", errors.New("no private LAN address found; use loom node listen ADDR:PORT or local")
+			}
+			return net.JoinHostPort(address, "2511"), nil
+		}
 		route, _ := exec.Command("ip", "route", "get", "1.1.1.1").Output()
 		addresses, _ := exec.Command("hostname", "-I").Output()
 		address, err := nodeLANAddress(string(route), string(addresses))
 		if err != nil {
+			if fallback := localInterfacePrivateIPv4(); fallback != "" {
+				return net.JoinHostPort(fallback, "2511"), nil
+			}
 			return "", err
 		}
 		return net.JoinHostPort(address, "2511"), nil
@@ -61,8 +117,74 @@ func resolveNodeListener(listen string) (string, error) {
 }
 
 var nodeUnitListenRe = regexp.MustCompile(`--listen "(?:[^"\\]|\\.)*"`)
+var nodePlistListenRe = regexp.MustCompile(`<string>--listen</string>\s*<string>([^<]+)</string>`)
+
+func changeDarwinNodeListener(home, listen string) error {
+	path, err := nodeLaunchdPlistPath()
+	if err != nil {
+		return err
+	}
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	old := getStr(bkState, "node_listener")
+	if old == "" {
+		old = defaultNodeListen
+	}
+	homeEsc, err := nodePlistEscape(home)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(string(previous), "<string>--home</string>\n\t\t<string>"+homeEsc+"</string>") {
+		return errors.New("existing node launchd plist does not match this home; use its configured --home or reinstall the node")
+	}
+	m := nodePlistListenRe.FindStringSubmatch(string(previous))
+	if len(m) < 2 {
+		return errors.New("existing node launchd plist has no listener; reinstall the node")
+	}
+	if strings.HasPrefix(listen, ":") {
+		host, _, err := net.SplitHostPort(strings.TrimSpace(m[1]))
+		if err != nil {
+			return errors.New("installed node listener has no explicit host and port")
+		}
+		listen, err = resolveNodeListener(net.JoinHostPort(host, strings.TrimPrefix(listen, ":")))
+		if err != nil {
+			return err
+		}
+	}
+	listenEsc, err := nodePlistEscape(listen)
+	if err != nil {
+		return err
+	}
+	body := nodePlistListenRe.ReplaceAllString(string(previous), "<string>--listen</string>\n\t\t<string>"+listenEsc+"</string>")
+	restore := func() {
+		_ = os.WriteFile(path, previous, 0644)
+		_ = putStr(bkState, "node_listener", old)
+		_ = exec.Command("launchctl", "unload", "-w", path).Run()
+		_ = exec.Command("launchctl", "load", "-w", path).Run()
+	}
+	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+		restore()
+		return err
+	}
+	if err := putStr(bkState, "node_listener", listen); err != nil {
+		restore()
+		return err
+	}
+	_ = exec.Command("launchctl", "unload", "-w", path).Run()
+	if out, err := exec.Command("launchctl", "load", "-w", path).CombinedOutput(); err != nil {
+		restore()
+		return fmt.Errorf("restart loom-node: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	fmt.Println("Node address: http://" + listen)
+	return nil
+}
 
 func changeNodeListener(home, listen string) error {
+	if runtime.GOOS == "darwin" {
+		return changeDarwinNodeListener(home, listen)
+	}
 	config, err := os.UserConfigDir()
 	if err != nil {
 		return err

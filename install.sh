@@ -9,7 +9,7 @@ set -e
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/lucas-lepajollec/loom/main/install.sh | sh
 #
-# Node (Linux, without sudo): add sh -s -- --node [--listen lan|ADDR:PORT|local]
+# Node (Linux & macOS, without sudo): add sh -s -- --node [--listen lan|ADDR:PORT|local]
 # Node binaries default to ~/.local/lib/loom-node; full Loom is separate.
 # Options (via environment variables):
 #   LOOM_INSTALL_DIR   Target directory for binary (default: /usr/local/bin)
@@ -47,8 +47,9 @@ while [ "$#" -gt 0 ]; do
     *) echo "Error: unknown option $1" >&2; exit 1 ;;
   esac
 done
+NODE_OS="$(uname -s)"
 if [ "$MODE" = "node" ]; then
-  [ "$(uname -s)" = "Linux" ] && [ "$(id -u)" != "0" ] || { echo "Error: node installation requires a Linux user, without sudo." >&2; exit 1; }
+  { [ "$NODE_OS" = "Linux" ] || [ "$NODE_OS" = "Darwin" ]; } && [ "$(id -u)" != "0" ] || { echo "Error: node installation requires a Linux or macOS user, without sudo." >&2; exit 1; }
   INSTALL_DIR="${LOOM_INSTALL_DIR:-$HOME/.local/lib/loom-node}"
 else
   [ "$NODE_START" = 1 ] && [ "$NODE_SERVICE" = 1 ] && [ -z "$NODE_BIN$NODE_MODELS$NODE_HOME" ] && [ -z "$NODE_LISTEN" ] || { echo "Error: node options require --node." >&2; exit 1; }
@@ -62,10 +63,22 @@ if [ "$MODE" = node ]; then
     case "$reach" in n|N|no|NO) NODE_LISTEN=127.0.0.1:2511 ;; *) NODE_LISTEN=lan ;; esac
   fi
   if [ "$NODE_LISTEN" = lan ]; then
-    ROUTE_ADDRESS=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')
-    NODE_ADDRESS=$(printf '%s\n' "$ROUTE_ADDRESS" "$(hostname -I 2>/dev/null || true)" | awk '
-      {for(i=1;i<=NF;i++) {n=split($i,a,"."); valid=(n==4); for(j=1;j<=n;j++) if(a[j] !~ /^[0-9]+$/ || a[j]>255) valid=0;
-       if(valid && (a[1]==10 || (a[1]==172 && a[2]>=16 && a[2]<=31) || (a[1]==192 && a[2]==168) || (a[1]==100 && a[2]>=64 && a[2]<=127))) {print $i; exit}}}')
+    if [ "$NODE_OS" = "Darwin" ]; then
+      DEFAULT_IFACE=$(route -n get 1.1.1.1 2>/dev/null | awk '/interface:/ {print $2; exit}')
+      ROUTE_ADDRESS=""
+      if [ -n "$DEFAULT_IFACE" ]; then
+        ROUTE_ADDRESS=$(ipconfig getifaddr "$DEFAULT_IFACE" 2>/dev/null || true)
+      fi
+      IF_ADDRESSES=$(ifconfig 2>/dev/null | awk '$1 == "inet" {print $2}')
+      NODE_ADDRESS=$(printf '%s\n%s\n' "$ROUTE_ADDRESS" "$IF_ADDRESSES" | awk '
+        {for(i=1;i<=NF;i++) {n=split($i,a,"."); valid=(n==4); for(j=1;j<=n;j++) if(a[j] !~ /^[0-9]+$/ || a[j]>255) valid=0;
+         if(valid && (a[1]==10 || (a[1]==172 && a[2]>=16 && a[2]<=31) || (a[1]==192 && a[2]==168) || (a[1]==100 && a[2]>=64 && a[2]<=127))) {print $i; exit}}}')
+    else
+      ROUTE_ADDRESS=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')
+      NODE_ADDRESS=$(printf '%s\n' "$ROUTE_ADDRESS" "$(hostname -I 2>/dev/null || true)" | awk '
+        {for(i=1;i<=NF;i++) {n=split($i,a,"."); valid=(n==4); for(j=1;j<=n;j++) if(a[j] !~ /^[0-9]+$/ || a[j]>255) valid=0;
+         if(valid && (a[1]==10 || (a[1]==172 && a[2]>=16 && a[2]<=31) || (a[1]==192 && a[2]==168) || (a[1]==100 && a[2]>=64 && a[2]<=127))) {print $i; exit}}}')
+    fi
     [ -n "$NODE_ADDRESS" ] || { echo 'Error: no private LAN address found; choose --listen ADDR:PORT or local.' >&2; exit 1; }
     NODE_LISTEN="$NODE_ADDRESS:2511"
   fi
@@ -163,7 +176,11 @@ if [ "$MODE" = "node" ]; then
     echo "Error: this release does not support engine nodes. Nothing was installed; select a release with node support." >&2
     exit 1
   fi
-  [ "$NODE_SERVICE" = 0 ] || command -v systemctl >/dev/null 2>&1 || { echo "Error: systemctl missing; use --no-service for foreground mode." >&2; exit 1; }
+  if [ "$NODE_OS" = "Darwin" ]; then
+    [ "$NODE_SERVICE" = 0 ] || command -v launchctl >/dev/null 2>&1 || { echo "Error: launchctl missing; use --no-service for foreground mode." >&2; exit 1; }
+  else
+    [ "$NODE_SERVICE" = 0 ] || command -v systemctl >/dev/null 2>&1 || { echo "Error: systemctl missing; use --no-service for foreground mode." >&2; exit 1; }
+  fi
   mkdir -p "$INSTALL_DIR"
   INSTALL_DIR="$(cd "$INSTALL_DIR" && pwd -P)"
   TARGET="$INSTALL_DIR/$BIN_NAME"
@@ -172,14 +189,26 @@ if [ "$MODE" = "node" ]; then
   if [ -n "$NODE_HOME" ]; then
     case "$NODE_HOME" in /*) ;; *) NODE_HOME="$PWD/$NODE_HOME" ;; esac
   fi
-  UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  if [ "$NODE_OS" = "Darwin" ]; then
+    UNIT_DIR="$HOME/Library/LaunchAgents"
+    UNIT_FILE="$UNIT_DIR/com.loom.node.plist"
+  else
+    UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    UNIT_FILE="$UNIT_DIR/loom-node.service"
+  fi
   HAD_BINARY=0
   HAD_UNIT=0
   WAS_ACTIVE=0
   [ ! -f "$TARGET" ] || { cp "$TARGET" "$TMP_DIR/previous"; HAD_BINARY=1; }
-  [ ! -f "$UNIT_DIR/loom-node.service" ] || { cp "$UNIT_DIR/loom-node.service" "$TMP_DIR/previous-unit"; HAD_UNIT=1; }
+  [ ! -f "$UNIT_FILE" ] || { cp "$UNIT_FILE" "$TMP_DIR/previous-unit"; HAD_UNIT=1; }
   rollback_node() {
-    [ "$NODE_SERVICE" = 0 ] || systemctl --user stop loom-node 2>/dev/null || true
+    if [ "$NODE_SERVICE" = 1 ]; then
+      if [ "$NODE_OS" = "Darwin" ]; then
+        launchctl unload -w "$UNIT_FILE" 2>/dev/null || true
+      else
+        systemctl --user stop loom-node 2>/dev/null || true
+      fi
+    fi
     if [ "$HAD_BINARY" = 1 ]; then
       cp "$TMP_DIR/previous" "$INSTALL_DIR/.loom.restore"
       mv -f "$INSTALL_DIR/.loom.restore" "$TARGET"
@@ -187,17 +216,28 @@ if [ "$MODE" = "node" ]; then
       rm -f "$TARGET"
     fi
     if [ "$NODE_SERVICE" = 1 ]; then
-      if [ "$HAD_UNIT" = 1 ]; then cp "$TMP_DIR/previous-unit" "$UNIT_DIR/loom-node.service"; else rm -f "$UNIT_DIR/loom-node.service"; fi
-      systemctl --user daemon-reload || true
-      [ "$WAS_ACTIVE" = 0 ] || systemctl --user start loom-node || true
+      if [ "$HAD_UNIT" = 1 ]; then cp "$TMP_DIR/previous-unit" "$UNIT_FILE"; else rm -f "$UNIT_FILE"; fi
+      if [ "$NODE_OS" = "Darwin" ]; then
+        [ "$WAS_ACTIVE" = 0 ] || launchctl load -w "$UNIT_FILE" 2>/dev/null || true
+      else
+        systemctl --user daemon-reload || true
+        [ "$WAS_ACTIVE" = 0 ] || systemctl --user start loom-node || true
+      fi
     fi
     rm -rf "$TMP_DIR"
   }
   trap rollback_node EXIT
   trap 'exit 1' INT TERM
-  if [ "$NODE_SERVICE" = 1 ] && systemctl --user is-active --quiet loom-node 2>/dev/null; then
-    WAS_ACTIVE=1
-    systemctl --user stop loom-node
+  if [ "$NODE_SERVICE" = 1 ]; then
+    if [ "$NODE_OS" = "Darwin" ]; then
+      if launchctl list com.loom.node >/dev/null 2>&1; then
+        WAS_ACTIVE=1
+        launchctl unload -w "$UNIT_FILE" 2>/dev/null || true
+      fi
+    elif systemctl --user is-active --quiet loom-node 2>/dev/null; then
+      WAS_ACTIVE=1
+      systemctl --user stop loom-node
+    fi
   fi
   # init cannot hold the running node's database lock. Explicitly stop first.
   set -- node init
@@ -214,8 +254,14 @@ if [ "$MODE" = "node" ]; then
     [ -z "$NODE_HOME" ] || set -- "$@" --home "$NODE_HOME"
     "$TARGET" "$@"
     if [ "$NODE_START" = 1 ]; then
-      systemctl --user enable --now loom-node
-      systemctl --user is-active --quiet loom-node
+      if [ "$NODE_OS" = "Darwin" ]; then
+        launchctl unload -w "$UNIT_FILE" 2>/dev/null || true
+        launchctl load -w "$UNIT_FILE"
+        launchctl list com.loom.node >/dev/null 2>&1
+      else
+        systemctl --user enable --now loom-node
+        systemctl --user is-active --quiet loom-node
+      fi
     fi
   fi
   [ "$HAD_BINARY" = 0 ] || cp "$TMP_DIR/previous" "$TARGET.previous"
@@ -225,10 +271,19 @@ if [ "$MODE" = "node" ]; then
   echo "Listener: ${NODE_LISTEN:-saved listener or 127.0.0.1:2511} (choose --listen for LAN/VPN)"
   case "${NODE_LISTEN:-}" in
     ""|127.*|localhost:*|"[::1]":*) ;;
-    *) echo "Other machines must reach port ${NODE_LISTEN##*:}/tcp: if a firewall is active (ufw), an administrator can run: sudo ufw allow ${NODE_LISTEN##*:}/tcp" ;;
+    *)
+      if [ "$NODE_OS" = "Darwin" ]; then
+        echo "Other machines must reach port ${NODE_LISTEN##*:}/tcp: allow incoming connections for loom in macOS Firewall if enabled."
+      else
+        echo "Other machines must reach port ${NODE_LISTEN##*:}/tcp: if a firewall is active (ufw), an administrator can run: sudo ufw allow ${NODE_LISTEN##*:}/tcp"
+      fi
+      ;;
   esac
   if [ "$NODE_SERVICE" = 0 ]; then
     echo "Start: $TARGET node serve --listen '${NODE_LISTEN:-127.0.0.1:2511}' (add --home if configured). Stop a foreground node before reinstalling."
+  elif [ "$NODE_OS" = "Darwin" ]; then
+    echo "Service: launchctl list com.loom.node"
+    echo "Logs: tail -f \"${NODE_HOME:-$HOME/.local/share/loom}/loom-node.log\""
   else
     echo "Service: systemctl --user status loom-node"
     echo "Logs: journalctl --user -u loom-node"

@@ -162,3 +162,27 @@ func TestNodeListenFollowsTheUnitWhenStoredListenerIsStale(t *testing.T) {
 		t.Fatal("another home accepted")
 	}
 }
+
+func TestEngineWorkerLaunchdPlist(t *testing.T) {
+	plist, err := engineWorkerLaunchdPlist("/Users/alice/A & B/loom", "/Users/alice/.local/share/loom", "192.168.1.10:2511")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"<string>com.loom.node</string>",
+		"<string>/Users/alice/A &amp; B/loom</string>",
+		"<string>--home</string>",
+		"<string>/Users/alice/.local/share/loom</string>",
+		"<string>--listen</string>",
+		"<string>192.168.1.10:2511</string>",
+		"<key>RunAtLoad</key>",
+		"<string>/Users/alice/.local/share/loom/loom-node.log</string>",
+	} {
+		if !strings.Contains(plist, want) {
+			t.Fatalf("plist missing %q:\n%s", want, plist)
+		}
+	}
+	if _, err := engineWorkerLaunchdPlist("/bin/loom\n", "/tmp", "127.0.0.1:2511"); err == nil {
+		t.Fatal("control character accepted in plist")
+	}
+}

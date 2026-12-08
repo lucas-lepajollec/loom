@@ -124,7 +124,7 @@ export default {
   "machines.add.install": "Install Loom Node on the machine",
   "machines.add.code": "Enter the code it shows",
   "machines.add.done": "Machine paired · modules detected",
-  "machines.add.linux": "Linux only for now. macOS and Windows: not yet.",
+  "machines.add.linux": "Linux and macOS without sudo. Windows: not yet.",
   "machines.add.installs": "Installs remote engine control, terminals and observations. Discussions and Brain stay on the main Loom.",
   "machines.add.fresh": "Expired code? Run ~/.local/lib/loom-node/loom node pair on the machine.",
   "machines.add.next": "Continue",
