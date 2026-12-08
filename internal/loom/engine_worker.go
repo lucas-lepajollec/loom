@@ -31,8 +31,8 @@ const defaultNodeListen = "127.0.0.1:2511"
 // node runs before dotenv, owner adoption and runtime shutdown registration. Its
 // data root deliberately ignores LOOM_HOME and /etc/default/loom.
 func cmdNode(args []string) error {
-	if runtime.GOOS != "linux" {
-		return errors.New("loom node currently supports Linux; other platforms can link an inference server directly")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return errors.New("loom node currently supports Linux and macOS; other platforms can link an inference server directly")
 	}
 	if os.Geteuid() == 0 {
 		return errors.New("run loom node as the engine user, without sudo")
