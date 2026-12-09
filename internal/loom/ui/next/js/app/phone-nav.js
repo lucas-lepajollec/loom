@@ -1,4 +1,4 @@
-import { html, useStore, useEffect, useState, cls, baseName, createStore } from '../core/lib.js';
+import { html, useStore, useEffect, useState, useRef, cls, baseName, createStore } from '../core/lib.js';
 import { t } from '../core/i18n.js';
 import { app, engineState, phoneBack, phoneTab, go } from '../core/state.js';
 import { agents, attentionOf, sessionList } from '../features/agents/store.js';
@@ -13,10 +13,24 @@ export const closePhoneDrawer = () => phoneDrawer.set({ open: false });
 
 // En-tête commun des pages du téléphone : boutons ronds flottants en haut
 // (menu à gauche, actions groupées en capsule à droite), grand titre dessous.
+// Le grand titre se replie dans la barre dès que la page défile.
 export function PhoneHeader({ title, actions, lead, children }) {
-  return html`<header class="phone-title">
-    <div class="phone-bar">${lead || html`<${BurgerButton} />`}<span class="grow"></span>${actions && html`<div class="phone-capsule">${actions}</div>`}</div>
-    ${title && html`<h1>${title}</h1>`}${children}
+  const [small, setSmall] = useState(false);
+  const head = useRef();
+  useEffect(() => {
+    if (!title) return;
+    const page = head.current?.parentElement;
+    const onScroll = e => {
+      const el = e.target;
+      if (!(el instanceof Element) || !page?.contains(el) || el.closest('.dialog, .phone-title')) return;
+      setSmall(was => el.scrollTop > (was ? 8 : 28));
+    };
+    document.addEventListener('scroll', onScroll, true);
+    return () => document.removeEventListener('scroll', onScroll, true);
+  }, [title]);
+  return html`<header class=${cls('phone-title', small && 'is-small')} ref=${head}>
+    <div class="phone-bar">${lead || html`<${BurgerButton} />`}<span class="grow"></span><span class="phone-bar-title" aria-hidden="true">${title}</span>${actions && html`<div class="phone-capsule">${actions}</div>`}</div>
+    ${title && html`<div class="phone-big"><h1>${title}</h1></div>`}${children}
   </header>`;
 }
 

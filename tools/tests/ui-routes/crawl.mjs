@@ -469,6 +469,7 @@ try {
         await page.locator('.phone-tabs').waitFor();
         // The screen slides back from the side menu before it is measured.
         await page.locator('.phone-drawer').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.app')).transform === 'none');
       }
       if (scenario === 'phone-layout' && r === 'agents') {
         await page.locator('.cm-admin-top a[href="#/agents"][aria-current=page]').waitFor();
@@ -563,6 +564,7 @@ try {
         await page.locator('.phone-drawer a[href="#/sessions"]').click();
         await page.locator('.phone-tabs a[href="#/sessions"][aria-current=page]').waitFor();
         await page.locator('.phone-drawer').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.app')).transform === 'none');
       }
       if (scenario === 'phone-layout' && r === 'agents/settings') {
         await page.locator('.cm-cfg-body .set-group').first().waitFor();

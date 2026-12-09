@@ -45,8 +45,8 @@ export function SectionTabs() {
   if (tabs.length < 2) return null;
   // Un onglet peut viser une sous-page (« local/hub ») : il l'emporte alors.
   const exact = section === 'engines' && sub === 'install' ? 'engines/library' : section + (sub ? '/' + sub : '');
-  const phoneChips = phone && group.id === 'models';
-  const here = tabs.some(([id]) => id === exact) ? exact : phoneChips && section === 'jarvis' ? 'voice' : section;
+  const phoneChips = phone;
+  const here = tabs.some(([id]) => id === exact) ? exact : phoneChips && group.id === 'models' && section === 'jarvis' ? 'voice' : section;
   return html`<${TabNav} id=${group.id} label=${group.label} phoneChips=${phoneChips}
     tabs=${tabs.map(([id, label]) => ({ href: '#/' + id, label: label(), current: id === here }))} />`;
 }

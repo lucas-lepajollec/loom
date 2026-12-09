@@ -9,6 +9,10 @@
   Sheets float above the bottom edge. Filters and section tabs are pills. The
   status dot is neutral and turns red only when something is down. Pages and
   lists enter with short spring animations, which respect reduced motion.
+- **Phone**: the large title folds into the bar when a page scrolls. Every
+  page section uses pill tabs, cards are borderless groups, conversations get
+  a floating composer, and the terminal page and sheet close buttons use the
+  same round buttons.
 - **Agents**: what an agent showed with `loom_show` is saved in Loom's data
   folder, so it stays under older answers after Loom restarts or updates.
 - **3D previews**: horizontal drag and the Left/Right keys follow the pointer
