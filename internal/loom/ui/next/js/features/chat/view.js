@@ -74,8 +74,9 @@ export function ChatView({ route }) {
       ${!phone && html`<${AmbientField} variant="calm" />`}
       <header class=${cls('topbar', phone && 'phone-session-head')}>
         ${phone ? html`<${BackButton} /><div class=${cls('phone-chat-model', hasTitle && 'has-title')}><${Picker} phone /><${ChatTitle} phone /></div>` : html`<${ChatTitle} /><span class="grow"></span>`}
-        <button class=${cls('icon-btn', insp && pane === 'preview' && 'on')} aria-label=${t('agents.insp.preview')} title=${t('agents.insp.preview')} onClick=${() => show('preview')}><${Icon} n="eye" /></button>
-        <button class=${cls('icon-btn', insp && pane === 'settings' && 'on')} aria-label="${t("chat.view.panneau")}" title="${t("chat.view.parametres_et_contexte")}" onClick=${() => show('settings')}><${Icon} n=${phone ? 'more' : 'panel'} /></button>
+        ${(() => { const acts = html`<button class=${cls('icon-btn', insp && pane === 'preview' && 'on')} aria-label=${t('agents.insp.preview')} title=${t('agents.insp.preview')} onClick=${() => show('preview')}><${Icon} n="eye" /></button>
+        <button class=${cls('icon-btn', insp && pane === 'settings' && 'on')} aria-label="${t("chat.view.panneau")}" title="${t("chat.view.parametres_et_contexte")}" onClick=${() => show('settings')}><${Icon} n=${phone ? 'more' : 'panel'} /></button>`;
+          return phone ? html`<div class="phone-capsule">${acts}</div>` : acts; })()}
       </header>
       <${Thread} phone=${phone} onPreview=${showItem} />
       <${Composer} phone=${phone} picker=${!phone && html`<${Picker} place="above" inline />`} key=${phone ? route?.sub + '/' + phoneRevision : undefined} />

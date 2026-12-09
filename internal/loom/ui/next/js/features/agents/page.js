@@ -59,13 +59,17 @@ function SessionHeader({ s, narrowView, insp, setInsp }) {
   };
   const restart = () => api.start(s.id, s.mode === 'shell').then(() => api.session(s.id).then(upsertSession)).catch(e => toast(e.message, 'err'));
   const openSubsTab = () => { setPanelTab('subagents'); setInsp(true); };
+  const openFiles = () => { setPanelTab('files'); setInsp(true); };
   if (narrowView) return html`<header class="cm-sh phone-session-head">
     <${BackButton} />
     <div class="phone-agent-title">
-      <span><${CliMark} mode=${s.mode} size="xs" /><b class=${cls('trunc', busy && 'shimmer-text')}>${s.name || s.id.slice(0, 8)}</b></span>
-      <small class=${cls('st-' + shown, busy && 'shimmer-text')}>${busy && html`<span class="loom-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}<span class="trunc">${[node?.role, node?.branch, lt('state', shown), s.displayModel?.model, s.workingDir && projectOf(s.workingDir)].filter(Boolean).join(' · ')}</span></small>
+      <b class=${cls('trunc', busy && 'shimmer-text')}>${s.name || s.id.slice(0, 8)}</b>
+      <small class=${cls('st-' + shown)}><${CliMark} mode=${s.mode} size="xs" /><span class="trunc">${[node?.role, cli.label, lt('state', shown)].filter(Boolean).join(' · ')}</span>${busy && html`<i class="phone-agent-busy" aria-hidden="true"></i>`}</small>
     </div>
-    <button type="button" class=${cls('icon-btn', insp && 'on')} aria-label=${t('agents.insp.title')} aria-expanded=${String(insp)} onClick=${() => setInsp(!insp)}><${Icon} n="more" /></button>
+    <div class="phone-capsule">
+      <button type="button" class="icon-btn" aria-label=${t('agents.insp.files')} onClick=${openFiles}><${Icon} n="folder" /></button>
+      <button type="button" class=${cls('icon-btn', insp && 'on')} aria-label=${t('agents.insp.title')} aria-expanded=${String(insp)} onClick=${() => setInsp(!insp)}><${Icon} n="more" /></button>
+    </div>
   </header>`;
   return html`<header class="cm-sh">
     ${parentLive && html`<button type="button" class="btn sm cm-sh-crumb" title=${t('agents.orch.back_parent')} onClick=${() => openSession(parentLive.id)}>

@@ -3,6 +3,8 @@ import { t } from '../core/i18n.js';
 import { app, engineState, phoneBack, phoneTab, go } from '../core/state.js';
 import { agents, attentionOf, sessionList } from '../features/agents/store.js';
 import { openSession } from '../features/agents/nav.js';
+import { CliMark } from '../features/agents/new-session.js';
+import { openPalette } from './palette.js';
 import { Icon, LoomMark } from '../ui/icons.js';
 import { Portal } from '../ui/dialog.js';
 import { engineKind } from '../features/local/page.js';
@@ -70,7 +72,7 @@ export function PhoneTabs({ route, count, updates = 0 }) {
 
 function recentSessions(nav) {
   const chats = (nav?.conversations || []).map(c => ({ kind: 'chat', id: c.id, title: c.title || t('app.shell.nouvelle_discussion'), at: c.updated_at || c.saved_at || 0, working: c.status === 'running' }));
-  const live = sessionList().map(s => ({ kind: 'agent', id: s.id, title: s.name || s.id.slice(0, 8), at: s.lastActivityAt || s.createdAt || 0, working: ['working', 'starting'].includes(attentionOf(s)) }));
+  const live = sessionList().map(s => ({ kind: 'agent', id: s.id, mode: s.mode, title: s.name || s.id.slice(0, 8), at: s.lastActivityAt || s.createdAt || 0, working: ['working', 'starting'].includes(attentionOf(s)) }));
   return [...chats, ...live].sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0)).slice(0, 4);
 }
 
@@ -138,11 +140,13 @@ export function PhoneDrawerMenu({ route, count }) {
     <aside class="phone-drawer" role="dialog" aria-modal="true" aria-label=${t('app.shell.navigation')}>
       <header class="phone-drawer-head">
         <span class="phone-drawer-brand"><${LoomMark} size=${24} /><b>Loom</b></span>
+        <span class="grow"></span>
+        <button type="button" class="icon-btn phone-drawer-search" aria-label=${t('app.palette.rechercher')} onClick=${() => { closePhoneDrawer(); openPalette(); }}><${Icon} n="search" /></button>
       </header>
       <nav class="phone-drawer-body" aria-label=${t('app.shell.navigation')}>
         ${recents.length > 0 && html`<h2>${t('mobile.recent')}</h2>
           <div class="phone-drawer-group">${recents.map(r => html`<button type="button" key=${r.kind + r.id} class="phone-drawer-item phone-drawer-recent" onClick=${() => { closePhoneDrawer(); r.kind === 'agent' ? openSession(r.id) : go('chat', r.id); }}>
-            <i class=${cls('phone-recent-dot', r.working && 'on')} aria-hidden="true"></i><span class="trunc">${r.title}</span></button>`)}</div>`}
+            <span class="phone-recent-mark" aria-hidden="true">${r.kind === 'agent' ? html`<${CliMark} mode=${r.mode} size="xs" />` : html`<${Icon} n="chat" />`}</span><span class="trunc">${r.title}</span>${r.working && html`<i class="phone-recent-dot on" aria-hidden="true"></i>`}</button>`)}</div>`}
         <h2>${t('app.shell.navigation')}</h2>
         <div class="phone-drawer-group">${primary.map(item)}</div>
         <h2>Loom</h2>

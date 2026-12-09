@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Phone**: the side menu shows each recent session's CLI logo and has a
+  search button, and its background now matches the status bar around the
+  pushed screen's rounded corners. Sessions and discussions have a centred
+  title with a round action capsule, Conversation/Terminal is a full-width
+  switch, and the terminal key row (Esc, Tab, Ctrl, arrows) is shown by
+  default.
 - **Phone**: pages opened from Settings or Machines show a small centred
   title in the bar. Settings sections are grouped in one card, buttons and
   pills are lighter while keeping a large touch area, short approval choices
