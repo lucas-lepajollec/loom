@@ -616,7 +616,7 @@ export function AgentTerminal({ sessionId, mode = '', workingDir = '', shell = f
   useEffect(() => { if (focus && !readOnly && !phone) termRef.current?.focus(); }, [focus]);
   // Avec le champ de saisie (téléphone), les touches restent repliées derrière
   // le bouton clavier du champ : une seule ligne, seulement sur demande.
-  const [keysOpen, setKeysOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(phoneControls);
   const showKeys = phone && !readOnly && (typing || (phoneControls && keysOpen));
   const sendKey = d => inputRef.current?.(d);
   return html`<div class=${cls('cm-term', 'cm-term-' + state, over && 'drop-on', showKeys && 'with-keys', fullscreen && 'cli-fullscreen', phoneControls && 'cm-phone-term')}>

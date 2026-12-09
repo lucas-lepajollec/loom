@@ -667,9 +667,14 @@ try {
       if (phone && scenario === 'phone-layout' && r === 'agents/s/fixture-session-0') {
         await page.locator('.cm-conv .cv-tray').nth(1).waitFor();
         await page.getByRole('tab', { name: dictionary['agents.view.terminal'], exact: true }).click();
-        await page.locator('.cm-line-keys').click();
-        await page.locator('.cm-acc').getByRole('button', { name: dictionary['mobile.key_ctrl_c'], exact: true }).waitFor();
+        // The key row is open by default on a phone; the line button hides it.
+        const ctrlC = page.locator('.cm-acc').getByRole('button', { name: dictionary['mobile.key_ctrl_c'], exact: true });
+        await ctrlC.waitFor();
         await inspect(page, errors, label + ' terminal');
+        await page.locator('.cm-line-keys').click();
+        await ctrlC.waitFor({ state: 'detached' });
+        await page.locator('.cm-line-keys').click();
+        await ctrlC.waitFor();
         await page.getByRole('tab', { name: dictionary['agents.view.chat'], exact: true }).click();
         await page.locator('.phone-session-head button').last().click();
         await page.locator('.drawer-sheet .cm-panel').waitFor();
