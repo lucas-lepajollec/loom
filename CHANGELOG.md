@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **3D previews**: dragging up now tilts the model up (and the Up arrow
+  matches), and scrolling up zooms in, instead of the inverted controls.
+- **Pinned previews**: the Preview tab scrolls when several items are pinned.
+  Pinned cards are still snapshots, so the mouse wheel scrolls the tab
+  instead of a page or model inside a card; click a card to open it full
+  screen.
 - **Agents**: `loom_show` accepts files in hidden folders (such as
   `.loom-uploads`), and images or videos it shows from outside the session
   folder now display under the answer through the attachment permissions

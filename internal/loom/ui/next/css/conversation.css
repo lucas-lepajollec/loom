@@ -385,3 +385,9 @@
 .up-bar .up-vp:hover{background:var(--hover)}
 .pv-body:has(.up-bar){padding:8px;gap:8px}
 .pv-body .up-viewport{border-radius:10px}
+
+/* Onglet Aperçu : l'onglet défile, les cartes épinglées restent figées */
+.insp-scroll:has(.pv-pins){overflow-y:auto;display:block}
+.pv-pin-body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;cursor:zoom-in}
+.pv-pin-body>*{pointer-events:none;flex:1;min-height:0}
+.pv-pin-body:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}

@@ -249,7 +249,7 @@ function Stage({ mesh, wire, bounds, reset }) {
     };
     canvas.onwheel = (e) => {
       e.preventDefault();
-      zoom(Math.exp(e.deltaY * 0.002));
+      zoom(Math.exp(-e.deltaY * 0.002));
       schedule();
     };
     const distance = () => {
@@ -274,7 +274,7 @@ function Stage({ mesh, wire, bounds, reset }) {
         cam.y -= (2 * dy) / box.clientHeight;
       } else {
         cam.yaw += dx * 0.01;
-        cam.pitch += dy * 0.01;
+        cam.pitch -= dy * 0.01;
       }
       schedule();
     };
@@ -289,10 +289,10 @@ function Stage({ mesh, wire, bounds, reset }) {
           c.yaw += 0.1;
           break;
         case 'ArrowUp':
-          c.pitch -= 0.1;
+          c.pitch += 0.1;
           break;
         case 'ArrowDown':
-          c.pitch += 0.1;
+          c.pitch -= 0.1;
           break;
         case '+':
           zoom(1.2);
