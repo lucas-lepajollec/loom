@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Agents**: images an answer names, or that the agent wrote, show under
+  the answer: large under the latest message, folded into a row of small
+  thumbnails on older ones (a click unfolds them). A click opens the image
+  viewer; the corner button opens it in Preview. Code files the agent
+  changed are no longer added to Preview unless the answer names them:
+  they stay under Files changed.
 - **Images** you attach open in a full-screen viewer: click a thumbnail in
   the message field or in a sent message (Agents and Discussions). Arrows go
   through the images of the message, a click shows the image at full size,

@@ -214,6 +214,17 @@ function filesInText(text, workingDir, out) {
   }
 }
 
+// Fichiers qui se regardent plutôt qu'ils ne se lisent comme du code.
+export const VISUAL_EXT = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg|pdf|mp4|webm|mov|m4v|mp3|wav|ogg|flac|m4a|obj|stl|ply|gltf|glb|md|mdx|markdown|html?|csv)$/i;
+export function visualEdits(turn, workingDir = '') {
+  const out = [];
+  for (const e of turn?.edits || []) {
+    const p = normalizeSessionPath(e.relPath || e.path || '', workingDir);
+    if (p && VISUAL_EXT.test(p) && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
 const turnCache = new Map();
 
 // Tout ce qu'une session a cité, tour par tour : fichiers des réponses,
@@ -235,10 +246,10 @@ export function collectTurnMentions(turns, workingDir = '') {
         documents.push(...parsed.documents);
         filesInText(parsed.prose, workingDir, files);
       }
-      for (const e of turn.edits || []) {
-        const p = normalizeSessionPath(e.relPath || e.path || '', workingDir);
-        if (p && !files.includes(p)) files.push(p);
-      }
+      // Un fichier modifié n'est un aperçu que s'il se regarde (image, PDF,
+      // document…) : le code changé reste dans « Fichiers modifiés », sauf
+      // si la réponse le cite.
+      for (const p of visualEdits(turn, workingDir)) if (!files.includes(p)) files.push(p);
       const urls = extractUrlsFromText([turn.prompt, ...says, ...(turn.items || []).map(x => x?.full || '')].filter(Boolean).join('\n'));
       found = { files, urls, documents };
       if (turnCache.size > 2000) turnCache.clear();
