@@ -21,7 +21,7 @@ import { DRAG_TYPE } from '../features/agents/grid.js';
 import { lt } from '../features/agents/labels.js';
 import { ago, StateDot } from '../features/agents/rail.js';
 import { openPalette } from './palette.js';
-import { BurgerButton } from './phone-nav.js';
+import { PhoneHeader } from './phone-nav.js';
 import { refreshAgentInbox } from './inbox.js';
 import { usePullRefresh } from './touch.js';
 
@@ -293,23 +293,21 @@ function PhoneSessions({ filter, setFilter, items, kidsMap, folders, openFolders
   const pull = usePullRefresh(() => Promise.allSettled([refreshNav(), refreshAgentFolders(), refreshStatus(), refreshAgentInbox()]));
   const sessionRows = rows => rows.map(it => html`<${PhoneSessionRow} key=${it.kind + it.id} it=${it} kidsMap=${kidsMap} />`);
   return html`<div class="view phone-page phone-sessions">
-    <header class="phone-title">
-      <${BurgerButton} />
-      <h1>${t('mobile.sessions')}</h1>
+    <${PhoneHeader} title=${t('mobile.sessions')} actions=${html`
       <button type="button" class="icon-btn" aria-label=${t('app.palette.rechercher')} onClick=${openPalette}><${Icon} n="search" /></button>
-      <button type="button" class="icon-btn phone-new" aria-label=${t('side.new_session')} onClick=${() => agents.set({ creating: { type: 'chat' } })}><${Icon} n="plus" /></button>
-    </header>
+      <button type="button" class="icon-btn" aria-label=${t('side.new_folder')} onClick=${newFolder}><${Icon} n="folder" /></button>`} />
     <div class="phone-filters"><${Seg} label=${t('mobile.filter_sessions')} value=${filter} onChange=${setFilter} options=${FILTERS.map(value => ({ value, label: value === 'all' ? t('mobile.all') : filterLabel(value) }))} /></div>
     <div class="phone-scroll phone-session-list" ...${pull}>
       ${filter !== 'chats' && conn.state === 'ready' && cut.length > 0 && html`<a class="phone-link phone-restore" href="#/inbox"><${Icon} n="refresh" /><span>${t('agents.restore.side', { n: cut.length })}</span><${Icon} n="right" /></a>`}
       ${active.length > 0 && html`<section><h2>${t('mobile.in_progress')}</h2>${sessionRows(active)}</section>`}
-      <section><div class="phone-section-head"><h2>${t('mobile.recent')}</h2><button type="button" class="icon-btn" aria-label=${t('side.new_folder')} onClick=${newFolder}><${Icon} n="folder" /></button></div>
+      <section><h2>${t('mobile.recent')}</h2>
         ${sessionRows(recent)}
         ${folders.map(p => html`<${Folder} key=${p.id} p=${p} items=${shown.filter(it => it.folder === p.id)} kidsMap=${kidsMap} open=${openFolders.has(p.id)} toggle=${() => toggleFolder(p.id)} phone />`)}
         ${!items.length && !folders.length && html`<p class="ses-empty">${t('side.empty')}</p>`}
       </section>
       ${conn.configured && conn.state !== 'ready' && filter !== 'chats' && html`<a class="phone-link" href="#/agents"><i class="dot amber"></i><span>${lt('conn', conn.state)}</span><${Icon} n="right" /></a>`}
     </div>
+    <button type="button" class="phone-fab" onClick=${() => agents.set({ creating: { type: 'chat' } })}><${Icon} n="plus" />${t('side.new_session')}</button>
   </div>`;
 }
 

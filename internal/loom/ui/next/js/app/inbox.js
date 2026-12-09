@@ -10,7 +10,7 @@ import { CliMark } from '../features/agents/new-session.js';
 import { openSession } from '../features/agents/nav.js';
 import { ago } from '../features/agents/rail.js';
 import { usePullRefresh } from './touch.js';
-import { BurgerButton } from './phone-nav.js';
+import { PhoneHeader } from './phone-nav.js';
 import { loomApprovals, LoomApproval, refreshLoomApprovals } from './approvals.js';
 
 export function inboxItems(st) {
@@ -119,7 +119,7 @@ export function AttentionBoard({ requestId = '', mobileEntry = false }) {
 export function InboxPage({ route }) {
   const phone = usePhone();
   return html`<div class=${cls('view attention-page', phone && 'phone-page')}>
-    ${phone && html`<header class="phone-title"><${BurgerButton} /><h1>${t('mobile.inbox')}</h1></header>`}
+    ${phone && html`<${PhoneHeader} title=${t('mobile.inbox')} />`}
     <${AttentionBoard} requestId=${route.sub} mobileEntry=${phone} />
   </div>`;
 }

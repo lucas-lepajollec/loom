@@ -467,6 +467,8 @@ try {
         await page.locator('.phone-drawer').waitFor();
         await page.locator('.phone-drawer-item[href="#/sessions"]').click();
         await page.locator('.phone-tabs').waitFor();
+        // The screen slides back from the side menu before it is measured.
+        await page.locator('.phone-drawer').waitFor({ state: 'detached' });
       }
       if (scenario === 'phone-layout' && r === 'agents') {
         await page.locator('.cm-admin-top a[href="#/agents"][aria-current=page]').waitFor();
@@ -560,6 +562,7 @@ try {
         await page.locator('.phone-drawer').waitFor();
         await page.locator('.phone-drawer a[href="#/sessions"]').click();
         await page.locator('.phone-tabs a[href="#/sessions"][aria-current=page]').waitFor();
+        await page.locator('.phone-drawer').waitFor({ state: 'detached' });
       }
       if (scenario === 'phone-layout' && r === 'agents/settings') {
         await page.locator('.cm-cfg-body .set-group').first().waitFor();
@@ -576,7 +579,7 @@ try {
       if (phone && scenario === 'phone-layout' && r === 'sessions') {
         const tabBar = page.locator('.phone-tabs');
         const tabs = await tabBar.locator('a').evaluateAll(items => items.map(a => a.getAttribute('href')));
-        if (tabs.join(',') !== '#/sessions,#/inbox,#/files,#/machines,#/quotas') throw new Error('Wrong phone tabs or order');
+        if (tabs.join(',') !== '#/sessions,#/inbox,#/files,#/machines') throw new Error('Wrong phone tabs or order');
         // Five pending requests across Loom and Codeman, plus one reply.
         await tabBar.locator('.phone-badge', { hasText: /^6$/ }).waitFor();
         await page.getByRole('tab', { name: dictionary['side.filter_chats'], exact: true }).click();
