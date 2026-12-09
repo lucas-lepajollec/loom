@@ -273,7 +273,7 @@ function Stage({ mesh, wire, bounds, reset }) {
         cam.x += (2 * dx) / box.clientWidth;
         cam.y -= (2 * dy) / box.clientHeight;
       } else {
-        cam.yaw += dx * 0.01;
+        cam.yaw -= dx * 0.01;
         cam.pitch -= dy * 0.01;
       }
       schedule();
@@ -283,10 +283,10 @@ function Stage({ mesh, wire, bounds, reset }) {
       const c = state.current;
       switch (e.key) {
         case 'ArrowLeft':
-          c.yaw -= 0.1;
+          c.yaw += 0.1;
           break;
         case 'ArrowRight':
-          c.yaw += 0.1;
+          c.yaw -= 0.1;
           break;
         case 'ArrowUp':
           c.pitch += 0.1;

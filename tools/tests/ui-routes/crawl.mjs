@@ -665,6 +665,29 @@ try {
         await inspect(page, errors, label + ' agent inspector');
         await checkSessionPreview(page, errors, label);
       }
+      if (!phone && scenario === 'phone-layout' && r === 'agents/s/fixture-session-0') {
+        // Several pins scroll the side panel tab, even with the pointer over a card.
+        const items = ['a.md', 'b.md', 'c.md', 'd.md'].map(path => ({ kind: 'file', path, explicitTarget: true }));
+        await page.evaluate(async items => {
+          const { togglePin } = await import('/next/js/features/previews/pins.js');
+          for (const item of items) togglePin('fixture-session-0', item);
+        }, items);
+        await page.getByRole('tab', { name: new RegExp('^' + dictionary['agents.insp.preview']) }).click();
+        const pins = page.locator('.pv-pin');
+        await pins.nth(3).waitFor();
+        await pins.first().hover();
+        await page.mouse.wheel(0, 600);
+        await page.waitForTimeout(300);
+        const scrolled = await page.locator('.pv-pins').evaluate(el => {
+          for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) if (n.scrollTop > 0) return true;
+          return false;
+        });
+        if (!scrolled) throw new Error('Pinned previews tab does not scroll');
+        await page.evaluate(async items => {
+          const { togglePin } = await import('/next/js/features/previews/pins.js');
+          for (const item of items) togglePin('fixture-session-0', item);
+        }, items);
+      }
       if (phone && scenario === 'phone-layout' && r === 'more') {
         await page.locator('.more-links a[href="#/files"]').click();
         await page.locator('.phone-tabs a[href="#/files"][aria-current=page]').waitFor();
