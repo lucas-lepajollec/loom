@@ -319,12 +319,57 @@
 .cv-media.folded .cv-media-img{border-radius:8px;cursor:pointer}
 .cv-media.folded .cv-media-img img{width:44px;height:44px;object-fit:cover}
 .cv-media-img:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.cv-media-open{position:absolute;top:8px;right:8px;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;opacity:0;transition:opacity var(--fast)}
-.cv-media-open .ico{width:14px;height:14px}
-.cv-media-item:hover .cv-media-open,.cv-media-open:focus-visible{opacity:1}
-@media (hover:none){.cv-media-open{opacity:1}}
 .cv-media-fold{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px;border:0;background:none;font-size:12px;color:var(--text-3);cursor:pointer}
 .cv-media-fold:hover{color:var(--text)}
 .cv-media-fold .caret{width:12px;height:12px;transition:transform var(--fast)}
 .cv-media.open .cv-media-fold{flex-basis:100%;justify-content:flex-start}
 .cv-media.open .cv-media-fold .caret{transform:rotate(180deg)}
+
+/* Visionneuse plein écran : les afficheurs d'aperçu sur une feuille */
+.viewer-sheet{flex:1;min-height:0;display:flex;flex-direction:column;margin:0 64px max(20px,env(safe-area-inset-bottom));border-radius:12px;background:var(--bg);color:var(--text);overflow:hidden}
+.pv-body{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px 14px 16px;overflow:auto;overscroll-behavior:contain}
+.pv-body.compact{padding:8px 10px 10px;gap:8px}
+.pv-body.compact .up-viewport,.pv-body.compact .up-image,.pv-body.compact .up-model-stage,.pv-body.compact .up-pdf{flex-basis:200px;min-height:200px}
+.viewer-sheet>.up-status{padding:16px}
+@media (max-width:640px){.viewer-sheet{margin:0 0 max(64px,env(safe-area-inset-bottom));border-radius:0}}
+
+/* Onglet Aperçu : éléments épinglés en grille */
+.pv-pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;padding:12px}
+.pv-pin{display:flex;flex-direction:column;min-width:0;height:340px;border-radius:12px;background:var(--surface);border:1px solid var(--line-soft);overflow:hidden}
+.pv-pins.one .pv-pin{height:calc(100dvh - 210px);min-height:340px}
+.pv-pin-h{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;border-bottom:1px solid var(--line-soft);font-size:12.5px}
+.pv-pin-h>.ico{width:14px;height:14px;flex:none;color:var(--text-3)}
+.pv-pin-h b{flex:1;min-width:0;font-weight:500}
+.pv-pin-h .icon-btn{width:28px;height:28px}
+
+/* Aperçus sous une réponse : cartes, vidéos, épingle */
+.cv-pv{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.cv-pv .cv-media{margin-top:0}
+.cv-pv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.cv-pv-card{position:relative;display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border-radius:12px;background:var(--surface-2);cursor:pointer;transition:background-color var(--fast)}
+.cv-pv-card:hover{background:var(--surface-3)}
+.cv-pv-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cv-pv-ico{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:9px;background:var(--surface-3);color:var(--text-2)}
+.cv-pv-ico .ico{width:16px;height:16px}
+.cv-pv-txt{display:flex;flex-direction:column;min-width:0;flex:1}
+.cv-pv-txt b{font-size:13px;font-weight:500;color:var(--text)}
+.cv-pv-txt small{font-size:11.5px;color:var(--text-3)}
+.cv-pv-txt .trunc{max-width:100%}
+.cv-pv-go{width:14px;height:14px;flex:none;color:var(--text-4)}
+.cv-pv-card .cv-pv-pin{position:static;opacity:0;background:none;color:var(--text-3)}
+.cv-pv-card:hover .cv-pv-pin,.cv-pv-card .cv-pv-pin.on,.cv-pv-card .cv-pv-pin:focus-visible{opacity:1}
+.cv-pv-pin{position:absolute;top:8px;right:8px;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;opacity:0;cursor:pointer;transition:opacity var(--fast)}
+.cv-pv-pin .ico{width:14px;height:14px}
+.cv-pv-pin.on{opacity:1}
+.cv-pv-pin.on .ico{fill:currentColor}
+.cv-media-item:hover .cv-pv-pin,.cv-pv-pin:focus-visible{opacity:1}
+@media (hover:none){.cv-pv-pin{opacity:1}}
+.cv-video{max-width:100%}
+.cv-video video{display:block;max-width:100%;max-height:360px;border-radius:12px;background:#000}
+.cv-pv-chip{display:inline-flex;align-items:center;gap:6px;max-width:200px;height:30px;padding:0 10px;border:0;border-radius:8px;background:var(--surface-2);font-size:12px;color:var(--text-2);cursor:pointer}
+.cv-pv-chip:hover{color:var(--text);background:var(--surface-3)}
+.cv-pv-chip .ico{width:13px;height:13px;flex:none;color:var(--text-3)}
+.cv-pv>.cv-media-fold{align-self:flex-start}
+.lightbox.viewer .icon-btn.on{color:#fff;background:rgba(255,255,255,.16)}
+.pv-pin-h b.trunc{max-width:none}
+.pv-body.compact .up-toolbar,.pv-body.compact>small,.pv-body.compact .cm-preview-mode{display:none}

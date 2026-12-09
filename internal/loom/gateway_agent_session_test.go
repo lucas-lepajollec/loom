@@ -106,7 +106,7 @@ func TestGatewayToolsSeeTheBridgeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "loom_preview_open", Arguments: map[string]any{"kind": "file", "path": "docs/plan.md"}})
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "loom_show", Arguments: map[string]any{"kind": "file", "path": "docs/plan.md"}})
 	if err != nil || res.IsError {
 		t.Fatalf("preview without an explicit session: %v %+v", err, res)
 	}

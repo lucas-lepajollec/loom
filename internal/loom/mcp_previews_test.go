@@ -24,7 +24,7 @@ func TestMCPPreviewSuggestionSessionBus(t *testing.T) {
 	defer session.Close()
 	call := func(args map[string]any, wantErr bool) {
 		t.Helper()
-		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "loom_preview_open", Arguments: args})
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "loom_show", Arguments: args})
 		if err != nil || res.IsError != wantErr {
 			t.Fatalf("tool %v, %v", res, err)
 		}

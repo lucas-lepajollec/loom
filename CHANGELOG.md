@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **Agents**: previews live in the conversation. Under each answer, files it
+  names, images the agent wrote, local apps it names and anything the agent
+  sends with the new `loom_show` tool show as images, videos and cards; older
+  answers fold them into one line. A click opens a full-screen viewer for
+  every type (images, PDF, video, code, Markdown, HTML, 3D, local apps) with
+  arrows between items; the file tree, Files changed and links open there too.
+  The pin keeps an item beside the conversation: the panel's Preview tab now
+  only shows pinned items as a grid (full screen, unpin) and disappears when
+  nothing is pinned. The cited-files list, the Preview buttons in the session
+  header and panel, and the preview menu are gone. `loom_preview_open` is
+  renamed `loom_show`.
 - **Agents**: images an answer names, or that the agent wrote, show under
   the answer: large under the latest message, folded into a row of small
   thumbnails on older ones (a click unfolds them). A click opens the image

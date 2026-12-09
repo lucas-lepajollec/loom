@@ -10,7 +10,8 @@ import { Icon } from '../../ui/icons.js';
 import { DropdownButton, Switch, Empty, Seg, Menu } from '../../ui/controls.js';
 import { toast, prompt, confirm } from '../../ui/dialog.js';
 import { copyText } from '../../ui/clipboard.js';
-import { PreviewTab } from '../previews/tab.js';
+import { PinnedPreviews } from '../previews/pinned.js';
+import { pins, pinsOf } from '../previews/pins.js';
 import { api, sendPrompt } from './client.js';
 import { ago } from './rail.js';
 import { agents, blocking, cliOf, onDomain, upsertSession, stateOf, attentionOf, approvalsFor, projectOf, hasConversation, sessionList } from './store.js';
@@ -24,7 +25,7 @@ import { changedFiles } from '../conversation/turns.js';
 import { go } from '../../core/state.js';
 import {
   panelState, DEFAULT_PANEL_WIDTH, clampPanelWidth, setLivePanelWidth, savePanelWidth,
-  previewFor, setPanelTab, openPreview, closePreview, normalizeSessionPath,
+  setPanelTab, openPreview, normalizeSessionPath,
 } from './panel-state.js';
 import {
   orchestration, descendantsOf, rootIdOf, loadBoard, postBoard, spawnSubagent, stopTree, cleanupWorktree, refreshCatalog, pruneStopped,
@@ -685,7 +686,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
   useEffect(() => { if (isOpen && !mounted) setMounted(true); }, [isOpen, mounted]);
   const tab = useStore(panelState, p => p.tab);
   const width = useStore(panelState, p => p.width);
-  const preview = useStore(panelState, p => previewFor(p, session?.id));
+  const pinCount = useStore(pins, p => pinsOf(p, session?.id).length);
   const turn = useStore(agents, a => (session && a.turns[session.id]) || 0);
   const sid = session?.id || '';
   const liveFetch = !!(isOpen && sid);
@@ -701,8 +702,6 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
   const tabNavRef = useRef(null);
   const tabIndRef = useRef(null);
   const [tabScroll, setTabScroll] = useState({ left: false, right: false });
-  const [showAllCited, setShowAllCited] = useState(false);
-  useEffect(() => { setShowAllCited(false); }, [sid]);
   useEffect(() => () => { document.body.classList.remove('cm-dragging'); }, []);
 
   const agentEditCount = useMemo(() => changedFiles(editsState.data?.entries || []).files.length, [editsState.data]);
@@ -718,8 +717,9 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
   const subList = Array.isArray(subState.data) ? subState.data : [];
   const subTotal = subList.length + loomSubs.length;
   const subActive = loomSubActive || subList.some(a => a.status === 'active');
-  const hasPreview = !!(preview.active || preview.detected.length || preview.recent.length);
-  const activeTab = tab;
+  const hasPreview = pinCount > 0;
+  // L'onglet Aperçu n'existe que tant qu'un élément y est épinglé.
+  const activeTab = tab === 'preview' && !hasPreview ? 'session' : tab;
 
   // Indicateur animé glissant sous l'onglet actif + détection du débordement horizontal.
   useLayoutEffect(() => {
@@ -818,7 +818,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
     { id: 'changes', label: t('agents.panel.changes'), count: changesCount },
     { id: 'files', label: t('agents.insp.files') },
     { id: 'subagents', label: t('agents.insp.subagents'), count: subTotal, active: subActive },
-    { id: 'preview', label: t('agents.insp.preview'), dot: !preview.active && preview.detected.length > 0, count: !preview.active && preview.detected.length > 1 ? preview.detected.length : 0 },
+    ...(hasPreview ? [{ id: 'preview', label: t('agents.insp.preview'), count: pinCount > 1 ? pinCount : 0 }] : []),
   ];
 
   const wPx = clampPanelWidth(width);
@@ -826,8 +826,6 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
     ${!narrowView && html`<header class="cm-panel-h">
       <b>${t('agents.insp.info')}</b>
       <span class="grow"></span>
-      ${activeTab !== 'preview' && html`<button type="button" class="btn sm cm-panel-peek" title=${preview.detected[0] || t('agents.insp.preview')} onClick=${() => preview.detected[0] ? openPreview(s.id, preview.active || preview.detected[0], { openPanel: false }) : setPanelTab('preview')}>
-        <${Icon} n="eye" /><span>${t('agents.insp.preview')}</span></button>`}
       <${SessionMenu} s=${s} />
       ${onClose && html`<button type="button" class="icon-btn" aria-label=${t('agents.insp.close')} onClick=${onClose}><${Icon} n="close" /></button>`}
     </header>`}
@@ -837,13 +835,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
         <span class="cm-ptab-ind" ref=${tabIndRef} aria-hidden="true"></span>
         ${tabs.map(tb => html`<button type="button" key=${tb.id} role="tab" aria-selected=${String(activeTab === tb.id)}
           class=${cls('cm-ptab', activeTab === tb.id && 'on')}
-          onClick=${() => {
-            if (tb.id === 'preview' && !preview.active && (preview.detected[0] || preview.recent[0])) {
-              openPreview(s.id, preview.detected[0] || preview.recent[0], { openPanel: false });
-            } else {
-              setPanelTab(tb.id);
-            }
-          }}>
+          onClick=${() => setPanelTab(tb.id)}>
           <span>${tb.label}</span>
           ${tb.active && html`<span class="loom-pulse sm" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}
           ${tb.dot && html`<i class="cm-ptab-dot" aria-hidden="true"></i>`}
@@ -886,20 +878,6 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
           ${(s.mode === 'claude' || s.displayModel?.model) && html`<div class="cm-panel-rows">
             <${ModelRow} s=${s} />
           </div>`}
-          ${preview.detected.length > 0 && html`<section class="cm-cited-box">
-            <div class="cm-cited-h"><span>${t('agents.preview.cited')}</span><small>${preview.detected.length}</small></div>
-            <div class="cm-cited-list">${(showAllCited ? preview.detected : preview.detected.slice(0, 4)).map(p => {
-              const sp = splitPath(p);
-              return html`<button type="button" key=${p} class="cm-cited-row" title=${p} onClick=${() => openPreview(s.id, p, { openPanel: false })}>
-                <${Icon} n="file" />
-                <span class="trunc"><b>${sp.name}</b>${sp.dir && html`<small class="mono">${sp.dir}</small>`}</span>
-                <${Icon} n="eye" class="cm-cited-eye" />
-              </button>`;
-            })}</div>
-            ${preview.detected.length > 4 && html`<button type="button" class="btn sm cm-cited-more" onClick=${() => setShowAllCited(v => !v)}>
-              ${showAllCited ? t('agents.cc.less') : `${t('agents.cc.more')} (+${preview.detected.length - 4})`}
-            </button>`}
-          </section>`}
           <${HarnessQuota} mode=${s.mode} />
           <div class="cm-panel-secs">
             <${Section} id="activity" label=${lt('insp', 'activity')} hint=${ago(s.lastActivityAt)} open=${open.includes('activity')} toggle=${toggle}><${ActivityTab} id=${s.id} /></${Section}>
@@ -909,7 +887,7 @@ export function Inspector({ session, open: isOpen = true, onClose, view, setView
         ${activeTab === 'changes' && html`<${ChangesTab} id=${s.id} workingDir=${s.workingDir} editsState=${editsState} refreshEdits=${refreshEdits} gitState=${gitState} refreshGit=${refreshGit} />`}
         ${activeTab === 'files' && html`<${FilesTab} id=${s.id} />`}
         ${activeTab === 'subagents' && html`<${SubagentsTab} session=${s} subState=${subState} refreshSub=${refreshSub} />`}
-        ${activeTab === 'preview' && html`<${PreviewTab} key=${s.id} session=${{ ...s, agent: true }} preview=${preview} onClose=${() => closePreview(s.id)} />`}
+        ${activeTab === 'preview' && html`<${PinnedPreviews} key=${s.id} session=${{ ...s, agent: true }} />`}
       </div>`}
     </div>
   </aside>`;

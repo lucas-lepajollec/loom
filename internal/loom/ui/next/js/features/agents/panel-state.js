@@ -9,6 +9,7 @@ import {
   collectTurnMentions,
 } from './panel-helpers.js';
 import { mergeMentions, previewKey } from '../previews/deck.js';
+import { openViewer } from '../previews/viewer.js';
 
 export {
   DEFAULT_PANEL_WIDTH, MIN_PANEL_WIDTH, MAX_PANEL_WIDTH,
@@ -67,33 +68,17 @@ export function openPanelTab(tab) {
   panelState.set({ tab, openRequest: st.openRequest + 1 });
 }
 
-export function openPreview(sessionId, rawPath, { openPanel = true } = {}) {
-  if (!sessionId || !rawPath) return;
-  const path = String(rawPath).trim();
-  if (!path) return;
-  const st = panelState.get();
-  const cur = st.previews[sessionId] || EMPTY_PREVIEW;
-  const recent = [path, ...cur.recent.filter(p => p !== path)].slice(0, 12);
-  const next = { ...st.previews, [sessionId]: { ...cur, active: path, recent, request: null } };
-  const width = st.width < 460 ? clampPanelWidth(480) : st.width;
-  if (width !== st.width) {
-    try { localStorage.setItem(WIDTH_KEY, String(width)); } catch (_) {}
-  }
-  panelState.set({
-    tab: 'preview',
-    width,
-    previews: next,
-    ...(openPanel ? { openRequest: st.openRequest + 1 } : {}),
-  });
+// Un fichier ou un site cité s'ouvre en plein écran ; seuls les éléments
+// épinglés restent dans le panneau (previews/pins.js).
+export function openPreview(sessionId, rawPath) {
+  const path = String(rawPath || '').trim();
+  if (!sessionId || !path) return;
+  openViewer([{ kind: 'file', path }], 0, { id: sessionId, agent: true });
 }
 
 export function openPreviewItem(sessionId, item) {
   if (!sessionId || !item) return;
-  const st = panelState.get();
-  const cur = previewFor(st, sessionId);
-  const seq = st.openRequest + 1;
-  panelState.set({ tab: 'preview', openRequest: seq,
-    previews: { ...st.previews, [sessionId]: { ...cur, request: { item, seq } } } });
+  openViewer([item], 0, { id: sessionId, agent: true });
 }
 
 export function closePreview(sessionId) {

@@ -225,6 +225,30 @@ export function visualEdits(turn, workingDir = '') {
   return out;
 }
 
+// Ce qu'une réponse montre sous son texte : d'abord ce que l'agent a envoyé
+// avec loom_show, puis les fichiers cités, les images qu'il a écrites et les
+// sites locaux qu'il nomme. Sans doublon, douze au plus.
+const SHOWN_IMAGE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i;
+export function turnPreviewItems(turn, workingDir = '', extra = []) {
+  const out = [], seen = new Set();
+  const add = it => {
+    const key = JSON.stringify([it.kind, it.kind === 'port' ? it.target || 'local' : '', it.port || 0, it.path || '']);
+    if (!seen.has(key)) { seen.add(key); out.push(it); }
+  };
+  for (const it of extra || []) {
+    if (it?.kind === 'file' && it.path) add({ kind: 'file', path: normalizeSessionPath(it.path, workingDir) || it.path, ...(it.label ? { label: it.label } : {}) });
+    else if (it?.kind === 'port' && it.port) add({ kind: 'port', port: it.port, path: it.path || '/', ...(it.target && it.target !== 'local' ? { target: it.target } : {}), ...(it.label ? { label: it.label } : {}) });
+  }
+  for (const p of extractMentionedFiles([turn], workingDir)) add({ kind: 'file', path: p });
+  for (const p of visualEdits(turn, workingDir)) if (SHOWN_IMAGE.test(p)) add({ kind: 'file', path: p });
+  const says = [turn?.answer, ...(turn?.items || []).filter(x => x && x.k === 'say').map(x => x.text)].filter(Boolean).join('\n');
+  for (const href of extractUrlsFromText(says)) {
+    const u = new URL(href);
+    add({ kind: 'port', port: Number(u.port), path: u.pathname + u.search + u.hash });
+  }
+  return out.slice(0, 12);
+}
+
 const turnCache = new Map();
 
 // Tout ce qu'une session a cité, tour par tour : fichiers des réponses,

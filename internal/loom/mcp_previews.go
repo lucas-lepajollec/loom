@@ -132,7 +132,7 @@ func handleSessionPreviews(w http.ResponseWriter, r *http.Request) {
 }
 
 func registerPreviewTool(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{Name: "loom_preview_open", Description: "Suggest a file path or a development port (1024–65535) in the session Preview tab. Use kind file or port and a saved machine ID or local. A scoped token supplies session_id. The user chooses what to open.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+	mcp.AddTool(server, &mcp.Tool{Name: "loom_show", Description: "Show the user a file or a running app right in the conversation, under your current answer: a screenshot, a generated image, a PDF, a video, a document, or a development port (1024–65535) such as a web app you started. Use it on your own whenever a visual helps. Use kind file (path relative to the session folder or absolute) or kind port, and a saved machine ID or local for target. A scoped token supplies session_id. The user can open it full screen or pin it beside the conversation.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args previewItem) (*mcp.CallToolResult, previewItem, error) {
 			if scope, ok := sessionScopeFromContext(ctx); ok {
 				if args.SessionID != "" && args.SessionID != scope.SessionID {

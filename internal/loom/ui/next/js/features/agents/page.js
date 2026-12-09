@@ -26,7 +26,7 @@ import { layout, COUNTS, setCount, toggleGrid, placeSession, viewOf, setViewOf }
 import { Conversation } from './conversation.js';
 import { AgentTerminal } from './terminal.js';
 import { Inspector } from './inspector.js';
-import { panelState, previewFor, openPreview, setPanelTab } from './panel-state.js';
+import { panelState, setPanelTab } from './panel-state.js';
 import { orchestration, descendantsOf } from './orchestration.js';
 import { CliMark, AgentNewStudio } from './new-session.js';
 import { ControlCenter } from './control.js';
@@ -41,7 +41,6 @@ import { openSession } from './nav.js';
 // discussion.
 function SessionHeader({ s, narrowView, insp, setInsp }) {
   const state = stateOf(s), cli = cliOf(s.mode);
-  const preview = useStore(panelState, p => previewFor(p, s.id));
   const orchNodes = useStore(orchestration, o => o.nodes);
   const liveSessions = useStore(agents, a => a.sessions);
   const node = orchNodes[s.id] || null;
@@ -52,7 +51,6 @@ function SessionHeader({ s, narrowView, insp, setInsp }) {
     const st = attentionOf(liveSessions[n.session_id]);
     return st === 'working' || st === 'starting';
   });
-  const peekPath = preview.active || preview.detected[0] || '';
   const shown = attentionOf(s) === 'unseen' ? state : attentionOf(s);
   const busy = shown === 'working' || shown === 'starting';
   const rename = async () => {
@@ -82,8 +80,6 @@ function SessionHeader({ s, narrowView, insp, setInsp }) {
       ${descWorking ? html`<span class="loom-pulse sm" aria-hidden="true"><i></i><i></i><i></i><i></i></span>` : html`<${Icon} n="agent" />`}
       <span>${t('agents.orch.children_count', { n: desc.length })}</span>
     </button>`}
-    ${!insp && peekPath && html`<button type="button" class="btn sm cm-sh-peek" title=${peekPath} onClick=${() => openPreview(s.id, peekPath)}>
-      <${Icon} n="eye" /><span>${t('agents.insp.preview')}</span>${preview.detected.length > 1 && html`<em class="cm-ptab-n">${preview.detected.length}</em>`}</button>`}
     ${state === 'stopped' ? html`<button class="btn sm" onClick=${restart}><${Icon} n="play" />${t('agents.session.restart')}</button>`
       : html`<span class=${cls('cm-sh-state', 'st-' + shown)}>${busy && html`<span class="loom-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}<span class=${cls(busy && 'shimmer-text')}>${lt('state', shown)}</span></span>`}
     <button class=${cls('icon-btn', insp && 'on')} aria-label=${t('agents.insp.title')} title=${t('agents.insp.title')} aria-pressed=${String(!!insp)} onClick=${() => setInsp(!insp)}><${Icon} n="panel" /></button>

@@ -95,9 +95,6 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
 .cm-insp-bar>span{flex:1;font-size:12px}
 .cm-insp-err{display:flex;align-items:center;gap:8px;color:var(--red);font-size:12.5px}
 .cm-insp-err span{flex:1}
-.cm-panel-peek,.cm-sh-peek{gap:5px;padding-inline:8px;min-height:26px;font-size:12px;background:transparent;color:var(--text-2)}
-.cm-panel-peek:hover,.cm-sh-peek:hover{background:var(--hover);color:var(--text)}
-.cm-panel-peek .ico,.cm-sh-peek .ico{width:13.5px;height:13.5px}
 .cm-panel-tabs-wrap{position:relative;flex:none;display:flex;align-items:stretch;border-bottom:1px solid var(--line-soft);min-width:0}
 .cm-panel-tabs{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:0;overflow-x:auto;scrollbar-width:none;scroll-behavior:smooth}
 .cm-panel-tabs::-webkit-scrollbar{display:none}
@@ -135,18 +132,6 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
 .cm-hero-copy{opacity:0;transition:opacity var(--fast)}
 .cm-hero-dir:hover .cm-hero-copy,.cm-hero-dir:focus-visible .cm-hero-copy{opacity:1;color:var(--text)}
 /* fichiers cités dans l'onglet Session */
-.cm-cited-box{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:var(--r-lg);border:0;background:var(--surface)}
-.cm-cited-h{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:500;color:var(--text-3);padding:0 2px}
-.cm-cited-h small{font-variant-numeric:tabular-nums}
-.cm-cited-list{display:flex;flex-direction:column;gap:2px}
-.cm-cited-row{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 6px;border-radius:var(--r-xs);text-align:left;font-size:12.5px;color:var(--text-2);transition:background-color var(--fast),color var(--fast)}
-.cm-cited-row:hover{background:var(--hover);color:var(--text)}
-.cm-cited-row>.ico{width:13px;height:13px;flex:none;color:var(--text-3)}
-.cm-cited-row>span{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px}
-.cm-cited-row b{font-weight:500;color:var(--text)}
-.cm-cited-row small{color:var(--text-4);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cm-cited-eye{opacity:.45;margin-left:auto;transition:opacity var(--fast)}
-.cm-cited-row:hover .cm-cited-eye{opacity:1;color:var(--text)}
 /* modifications style labos (Codex / Claude Desktop / Cursor) */
 .cm-git{display:flex;flex-direction:column;gap:14px;min-width:0}
 .cm-repo{display:flex;flex-direction:column;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--line-soft)}
@@ -250,7 +235,6 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
 .cm-preview-bar-acts .icon-btn{width:28px;height:28px;color:var(--text-2)}
 .cm-preview-bar-acts .icon-btn:hover{color:var(--text)}
 .cm-preview-bar-acts .icon-btn .ico{width:14px;height:14px}
-.cm-cited-more{align-self:flex-start;margin-top:2px;color:var(--text-2)}
 .cm-preview-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line-soft);background:var(--bg-2)}
 .cm-preview-title{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .cm-preview-title b{font-size:13px;font-weight:600;color:var(--text)}
@@ -266,12 +250,6 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
 .cm-preview-msg{display:flex;align-items:flex-start;gap:8px;padding:12px;border-radius:var(--r);background:var(--surface);border:0;color:var(--text-2);font-size:13px}
 .cm-preview-msg .ico{width:15px;height:15px;margin-top:2px;flex:none;color:var(--text-3)}
 /* puces de documents cités dans la conversation */
-.cv-docs{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
-.cv-doc-chip{display:inline-flex;align-items:center;gap:6px;max-width:260px;height:27px;padding:0 9px;border-radius:var(--r-sm);border:0;background:var(--surface-2);font-size:12px;font-weight:500;color:var(--text-2);transition:background-color var(--fast),color var(--fast)}
-.cv-doc-chip:hover{background:var(--surface-3);color:var(--text)}
-.cv-doc-chip .ico{width:13px;height:13px;flex:none;color:var(--text-3)}
-.cv-doc-eye{opacity:.65}
-.cv-doc-chip:hover .cv-doc-eye{opacity:1;color:var(--text)}
 .cm-conv .md a[data-file-href]{text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;cursor:pointer}
 .cm-conv .md a[data-file-href]:hover{text-decoration-style:solid}
 .cm-timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
@@ -348,7 +326,7 @@ body.cm-dragging .cm-insp-shell,body.cm-dragging .cm-insp{transition:none!import
   .cm-panel-tabs{padding:2px 0 4px;gap:4px}
   .cm-ptab{height:auto;min-height:var(--touch-target);padding:0 12px;font-size:13px}
   .cm-panel-acts .btn{min-height:var(--touch-target);padding:0 12px;font-size:13px}
-  .cm-hero-dir,.cm-cited-row,.cm-ps-h,.cm-chg-btn,.cm-tree button,.cm-files button{min-height:var(--touch-target)}
+  .cm-hero-dir,.cm-ps-h,.cm-chg-btn,.cm-tree button,.cm-files button{min-height:var(--touch-target)}
   .cm-chg-acts{position:static;transform:none;opacity:1;pointer-events:auto;padding-left:0;background:none}
   .cm-chg-row:hover .cm-chg-acts,.cm-chg-row:focus-within .cm-chg-acts{background:none}
   .cm-chg-eye{width:var(--touch-target);height:var(--touch-target)}
