@@ -4,9 +4,7 @@ import { shortVersion } from '../../core/version.js';
 import { get } from '../../core/api.js';
 import { visibleRefresh } from '../../core/poll.js';
 import { app } from '../../core/state.js';
-import { Icon } from '../../ui/icons.js';
 import { Modal } from '../../ui/dialog.js';
-import { CliMark } from '../agents/new-session.js';
 import { LoomUpdates } from '../settings/updates.js';
 import { openTerminalWith } from '../terminals/page.js';
 
@@ -17,10 +15,10 @@ export const home = path => String(path || '').replace(/^\/home\/[^/]+/, '~');
 export function machineBricks(machine, roles) {
   const modules = machine.modules || [];
   return [
-    { id: 'engine', label: t('settings.machines.brick_engine'), icon: 'chip' },
-    { id: 'voice', label: t('settings.machines.brick_voice'), icon: 'mic' },
-    { id: 'codeman', label: t('settings.machines.brick_codeman'), icon: 'agent' },
-    { id: 'files', label: t('settings.machines.brick_files'), icon: 'folder' },
+    { id: 'engine', label: t('settings.machines.brick_engine') },
+    { id: 'voice', label: t('settings.machines.brick_voice') },
+    { id: 'codeman', label: t('settings.machines.brick_codeman') },
+    { id: 'files', label: t('settings.machines.brick_files') },
   ].map(brick => {
     const provided = roles?.[brick.id] === machine.id;
     let reason = '';
@@ -73,7 +71,7 @@ export function machineAgents(machine, clis) {
 }
 
 export function AgentName({ cli, version = true }) {
-  return html`<span class="machine-agent"><${CliMark} mode=${cli.id} size="xs" /><span>${cli.label || cli.id}</span>
+  return html`<span class="machine-agent"><span>${cli.label || cli.id}</span>
     ${version && cli.version && html`<span class="machine-agent-version mono">${cli.version}</span>`}</span>`;
 }
 
@@ -84,7 +82,7 @@ function AgentsState({ installed, href }) {
   const known = installed.some(cli => cli.latestVersion || cli.updateAvailable !== undefined);
   const outdated = installed.filter(cli => agentUpdate(cli)).length;
   if (outdated) return html`<a class="machine-agents-state update" href=${href}><i></i>${t('settings.machines.agents_updates', { n: outdated })}</a>`;
-  return known ? html`<span class="machine-agents-state ok"><${Icon} n="check" />${t('settings.machines.agents_uptodate')}</span>` : null;
+  return known ? html`<span class="machine-agents-state ok">${t('settings.machines.agents_uptodate')}</span>` : null;
 }
 
 const hasMetrics = metric => metric && !metric.error && metric.supported !== false;
@@ -97,8 +95,9 @@ export function useMachineLoom(machine, metric, revision, detail = false) {
   const [update, setUpdate] = useState(undefined);
   const [ping, setPing] = useState(null);
   const [refresh, setRefresh] = useState(0);
-  const readNode = !isLocal && (detail || !!machine.node_id);
-  const linked = !!machine.node_id || !!node?.linked;
+  const paired = !!(machine.node_id || machine.node_url);
+  const readNode = !isLocal && (detail || paired);
+  const linked = paired || !!node?.linked;
   const endpoint = isLocal ? '/api/update' : linked ? base + '/update' : '';
 
   useEffect(() => {
@@ -106,7 +105,7 @@ export function useMachineLoom(machine, metric, revision, detail = false) {
     const controller = new AbortController();
     get(base, { signal: controller.signal, timeout: 8000 }).then(setNode).catch(() => {});
     return () => controller.abort();
-  }, [readNode, base, machine.node_id, revision]);
+  }, [readNode, base, paired, revision]);
 
   useEffect(() => {
     if (!endpoint) return;
@@ -156,9 +155,9 @@ export function MachineVersion({ machine, loom }) {
   return html`<div class="machine-version">
     <span title=${loom.version}>${t('settings.page.loom')} <span class="mono">${shortVersion(loom.version) || '—'}</span></span>
     ${loom.available && html`<span class="machine-update" title=${loom.available}>${t('settings.machines.update_available')}</span>
-      <button type="button" class="btn sm" onClick=${() => setShow(true)}><${Icon} n="download" />${t('settings.page.mettre_a_jour')}</button>`}
+      <button type="button" class="btn sm" onClick=${() => setShow(true)}>${t('settings.page.mettre_a_jour')}</button>`}
     ${show && html`<${Modal} title=${updateTitle} sub=${machine.name} onClose=${() => { setShow(false); loom.refresh(); }}>
-      <div class="machine-dialog"><${LoomUpdates} node=${machine.id !== 'local'} endpoint=${loom.endpoint} compact=${loom.canApply} /></div>
+      <div class="machine-dialog"><${LoomUpdates} node=${machine.id !== 'local'} endpoint=${loom.endpoint} compact=${machine.id !== 'local' && loom.canApply} /></div>
     </${Modal}>`}
   </div>`;
 }
@@ -172,7 +171,7 @@ export function canOpenTerminal(machine) {
 export function MachineTerminalButton({ machine, dir, small = false }) {
   return html`<button type="button" class=${cls('btn', small && 'sm')} disabled=${!canOpenTerminal(machine)}
     onClick=${() => openTerminalWith({ target: machine.id, dir: dir ?? (machine.id === 'local' ? '' : machine.home), title: dir ? '' : machine.name })}>
-    <${Icon} n="terminal" />${t('settings.machines.terminal')}
+    ${t('settings.machines.terminal')}
   </button>`;
 }
 
@@ -230,7 +229,7 @@ function MachineChips({ bricks }) {
   return html`<span class="machine-chips">${bricks.map(brick => {
     const state = brick.provided ? t('settings.machines.brick_provides') : t('settings.machines.brick_available');
     return html`<span class=${cls('machine-chip', brick.provided && 'provided')} title=${state} key=${brick.id}>
-      <${Icon} n=${brick.icon} />${brick.label}<span class="sr">${' · ' + state}</span>
+      ${brick.label}<span class="sr">${' · ' + state}</span>
     </span>`;
   })}${!bricks.length && html`<span class="muted">—</span>`}</span>`;
 }
@@ -257,7 +256,6 @@ export function MachineCard({ machine, metric, roles, clis, test, revision, phon
   const installed = machineAgents(machine, clis);
   return html`<article class="machine-card" aria-label=${name}>
     <div class="machine-card-head">
-      <span class="logo-mark sm machine-icon" aria-hidden="true"><${Icon} n="server" /></span>
       <div>
         <h2><a href=${machineHref(machine.id)}>${name}</a></h2>
         <div class="machine-card-tags">
@@ -281,7 +279,7 @@ export function MachineCard({ machine, metric, roles, clis, test, revision, phon
       <${MachineVersion} machine=${machine} loom=${loom} />
       <div class="machine-actions">
         <${MachineTerminalButton} machine=${machine} />
-        <a class="btn" href=${machineHref(machine.id)}>${t('settings.machines.details')}<${Icon} n="right" /></a>
+        <a class="btn" href=${machineHref(machine.id)}>${t('settings.machines.details')}</a>
       </div>
     </div>
   </article>`;
@@ -291,18 +289,18 @@ export function MachineTerminals({ terminals, names, machine, fold }) {
   const title = t('settings.machines.open_terminals');
   const rows = html`
       ${terminals.map(term => html`<a class="machine-row machine-terminal-link" key=${term.id} href=${'#/terminals/' + encodeURIComponent(term.id)}>
-        <${Icon} n="terminal" />
+
         <span class="machine-row-text"><b>${term.title}</b><small>${[names.get(term.target) || term.target, term.dir && home(term.dir)].filter(Boolean).join(' · ')}</small></span>
         <span class=${cls('machine-status', term.running && 'online')}><i></i><span class="sr">${term.running ? t('terminals.status.open') : t('terminals.status.finished')}</span></span>
-        <${Icon} n="right" />
+
       </a>`)}
       ${!terminals.length && html`<p class="machine-section-note muted">${t('settings.machines.no_open_terminals')}</p>`}
       ${machine && !canOpenTerminal(machine) && html`<p class="machine-section-note muted">${machine.id === 'local'
         ? t('terminals.page.pas_encore_disponible_sur_ce_systeme') : t('machines.node.terminals_ssh')}</p>`}
     `;
   if (fold) return html`<details class="machine-section card machine-terminal-fold">
-    <summary class="phone-link"><${Icon} n="terminal" /><span><b>${title}</b></span>
-      <small class="count">${terminals.length}</small><${Icon} n="right" /></summary>
+    <summary class="phone-link"><span><b>${title}</b></span>
+      <small class="count">${terminals.length}</small></summary>
     ${rows}
   </details>`;
   return html`<section class="machine-section">

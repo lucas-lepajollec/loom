@@ -4,13 +4,15 @@ import { ListPick } from '../../ui/listpick.js';
 import { t, locale } from '../../core/i18n.js';
 import { html, useState, useEffect, useRef, useStore, cls } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
-import { Switch, Empty, Seg } from '../../ui/controls.js';
+import { Switch, Empty, Seg, OverflowMenu } from '../../ui/controls.js';
 import { Modal, confirm, toast } from '../../ui/dialog.js';
 import { api } from './client.js';
 import { agents, cliOf, onDomain, projectOf, upsertSession } from './store.js';
 import { openSession } from './nav.js';
 import { CliMark } from './new-session.js';
 import { parseCron } from './schedule.js';
+import { planTasks } from './folder-tasks.js';
+import { loadCapabilities } from '../connections/page.js';
 
 const fmt = ms => new Date(ms).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const DAYS = [1, 2, 3, 4, 5, 6, 0];
@@ -45,6 +47,10 @@ const localInput = ms => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 const SCHEDULE_TYPES = ['once', 'interval', 'daily', 'weekly'];
+
+const confirmJobDelete = job => confirm(t('agents.cron.delete'), t('agents.cron.delete_text', { name: job.name }),
+  { ok: t('agents.cron.delete'), danger: true });
+
 
 function JobForm({ job, onClose, onSaved, onDelete, phone }) {
   const registry = useStore(agents, s => s.clis);
@@ -135,7 +141,7 @@ function JobForm({ job, onClose, onSaved, onDelete, phone }) {
     finally { setBusy(false); }
   };
   const remove = async () => {
-    if (busy || !await confirm(t('agents.cron.delete'), job.name, { ok: t('agents.cron.delete'), danger: true })) return;
+    if (busy || !await confirmJobDelete(job)) return;
     setBusy(true);
     setError('');
     try { await api.cronDelete(job.id); onDelete(job.id); }
@@ -241,6 +247,73 @@ function Runs({ jobs, runs }) {
   </li>`)}</ul>`;
 }
 
+// Tâches du dossier des capacités (tasks/*.md). Le fichier fait foi :
+// « Appliquer » crée la tâche Codeman ou la réaligne sur son fichier.
+const TASK_STATE = { synced: 'agents.tasks.synced', changed: 'agents.tasks.changed', new: 'agents.tasks.new', invalid: 'agents.tasks.invalid', orphan: 'agents.tasks.orphan' };
+
+function FolderTasks({ jobs, onApplied }) {
+  const [folder, setFolder] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { loadCapabilities().then(setFolder); }, []);
+  if (!folder?.dir || folder.error || !folder.tasks?.length || jobs === null) return null;
+  const rows = planTasks(folder.tasks, jobs, folder.dir);
+  const pending = rows.filter(r => r.state === 'new' || r.state === 'changed');
+  const apply = async () => {
+    setBusy(true);
+    let failed = 0;
+    for (const r of pending) {
+      try { r.existing ? await api.cronUpdate(r.existing.id, r.job) : await api.cronCreate(r.job); }
+      catch (e) { failed++; toast(r.task.name + ' · ' + e.message, 'err'); }
+    }
+    setBusy(false);
+    if (!failed) toast(t('agents.tasks.applied', { n: pending.length }));
+    onApplied();
+  };
+  const remove = async r => {
+    if (!await confirm(t('agents.tasks.remove_title'), t('agents.tasks.remove_text', { name: r.existing.name }), { ok: t('agents.tasks.remove'), danger: true })) return;
+    try { await api.cronDelete(r.existing.id); } catch (e) { toast(e.message, 'err'); }
+    onApplied();
+  };
+  return html`<details class="cm-cron-folder">
+    <summary><span>${t('agents.tasks.folder')}</span><small>${rows.length}</small></summary>
+    <div class="cm-cron-folder-body">
+    <div class="cm-cron-h"><p>${t('agents.tasks.folder_lead')}</p>
+      ${pending.length > 0 && html`<button class="btn primary" disabled=${busy} onClick=${apply}>${t('agents.tasks.apply', { n: pending.length })}</button>`}</div>
+    <ul class="cm-jobs">${rows.map(r => html`<li key=${r.task.file} class="cm-job">
+      <span class="cm-job-t"><${CliMark} mode=${r.job?.agentType || r.existing?.agentType || r.task.agent || 'shell'} size="sm" />
+        <span><b>${r.task.name}</b>
+          <small>${r.task.file}</small>
+          ${r.job && html`<small>${schedule(r.job)}${r.job.enabled ? '' : ' · ' + t('agents.cron.disabled')}</small>`}
+          <small class=${r.state === 'invalid' ? 'cm-run-err' : ''}>${t(TASK_STATE[r.state])}${r.error ? ' · ' + (r.error === 'schedule' ? t('agents.tasks.bad_schedule') : r.error) : ''}</small>
+        </span></span>
+      ${r.state === 'orphan' && html`<button class="btn sm" onClick=${() => remove(r)}>${t('agents.tasks.remove')}</button>`}
+    </li>`)}</ul>
+    </div>
+  </details>`;
+}
+
+function JobRow({ job, selected, busy, onEdit, onEnable, onRun, onDelete }) {
+  const next = job.enabled && job.nextRunAt ? t('agents.cron.next', { at: fmt(job.nextRunAt) })
+    : job.completedOnce ? t('agents.cron.completed') : job.enabled ? t('agents.cc.no_next') : t('agents.cron.disabled');
+  const lastFailed = job.lastStatus === 'failed';
+  return html`<li class=${cls('cm-job cm-job-row', selected && 'selected')}>
+    <div class="cm-job-main">
+      <button type="button" class="cm-job-t" aria-current=${selected ? 'true' : undefined} onClick=${onEdit} disabled=${busy}>
+        <span><b>${job.name}</b><small title=${job.workingDir}>${[cliOf(job.agentType).label, job.workingDir && projectOf(job.workingDir)].filter(Boolean).join(' · ')}</small></span>
+      </button>
+      <${Switch} checked=${job.enabled} disabled=${busy} label=${job.name + ' · ' + t('agents.cron.enabled')} onChange=${onEnable} />
+    </div>
+    <div class="cm-job-schedule"><span>${schedule(job)}</span><small>${next}</small>
+      ${lastFailed && html`<small class="cm-run-err">${t('agents.cron.last', { status: lt('runStatus', job.lastStatus) })}</small>`}</div>
+    <div class="cm-job-actions">
+      <button type="button" class="btn sm" disabled=${busy} onClick=${onEdit}>${t('agents.cron.edit')}</button>
+      <button type="button" class="btn sm" disabled=${busy} onClick=${onRun}>${t('agents.cron.run_now')}</button>
+      <${OverflowMenu} label=${t('models.row.actions', { name: job.name })} disabled=${busy}
+        items=${[{ label: t('agents.cron.delete'), danger: true, run: onDelete }]} />
+    </div>
+  </li>`;
+}
+
 const NEW_JOB = Symbol('new job');
 
 export function CronPage({ phone }) {
@@ -250,7 +323,9 @@ export function CronPage({ phone }) {
   const [jobsError, setJobsError] = useState('');
   const [runsError, setRunsError] = useState('');
   const [selection, setSelection] = useState(null);
+  const [query, setQuery] = useState(''), [filter, setFilter] = useState('all');
   const [pending, setPending] = useState({});
+  const requests = useRef(new Set());
   const editor = useRef(null);
   const revision = useRef(0);
   const load = async () => {
@@ -274,10 +349,16 @@ export function CronPage({ phone }) {
     editor.current.querySelector('input')?.focus();
   }, [selection]);
   const act = async (id, fn) => {
+    if (requests.current.has(id)) return;
+    requests.current.add(id);
     setPending(p => ({ ...p, [id]: true }));
     try { await fn(); }
     catch (e) { toast(e.message, 'err'); }
-    finally { await load(); setPending(p => ({ ...p, [id]: false })); }
+    finally {
+      await load();
+      requests.current.delete(id);
+      setPending(p => ({ ...p, [id]: false }));
+    }
   };
   const runNow = j => act(j.id, async () => {
     const { run } = await api.cronRun(j.id);
@@ -293,41 +374,50 @@ export function CronPage({ phone }) {
       ? prev.map(j => j.id === updated.id ? updated : j)
       : [...(prev || []), updated]);
     setSelection(current => current === selection ? null : current);
+    toast(t('agents.cron.saved'));
     load();
   };
   const deleted = id => {
     revision.current++;
     setJobs(prev => prev?.filter(j => j.id !== id));
     setRuns(prev => prev?.filter(run => run.cronJobId !== id));
-    setSelection(current => current === selection ? null : current);
-    load();
+    setSelection(current => current === id ? null : current);
+    toast(t('agents.cron.deleted'));
   };
+  const remove = async job => {
+    if (!await confirmJobDelete(job)) return;
+    await act(job.id, async () => { await api.cronDelete(job.id); deleted(job.id); });
+  };
+  const needle = query.trim().toLowerCase();
+  const visibleJobs = (jobs || []).filter(j => (filter === 'all' || (filter === 'enabled') === !!j.enabled)
+    && (!needle || [j.name, j.workingDir, cliOf(j.agentType).label].join(' ').toLowerCase().includes(needle)))
+    .sort((a, b) => (a.enabled && a.nextRunAt || Infinity) - (b.enabled && b.nextRunAt || Infinity) || a.name.localeCompare(b.name, locale()));
   const jobForm = editing && html`<${JobForm} key=${job?.id || 'new'} job=${job} phone=${phone}
-    onClose=${() => setSelection(null)} onDelete=${deleted} onSaved=${saved} />`;
+    onClose=${() => setSelection(null)} onDelete=${id => { deleted(id); load(); }} onSaved=${saved} />`;
   const Heading = phone ? 'h2' : 'h1';
   return html`<div class="cm-scroll"><div class=${cls('cm-cron', editing && !phone && 'editing')}>
     <section class="cm-cron-list">
-      <div class="cm-cron-h"><div><${Heading}>${t('agents.cron.title')}</${Heading}><p>${t('agents.admin.cron_lead')}</p></div>
+      <div class="cm-cron-h"><div><${Heading}>${t('agents.cron.title')}</${Heading}>${jobs && html`<p>${t('agents.cron.summary', { n: jobs.length })} · ${t('agents.cron.summary_active', { n: jobs.filter(j => j.enabled).length })}</p>`}</div>
         <button class="btn primary" onClick=${() => setSelection(NEW_JOB)}><${Icon} n="plus" />${t('agents.cron.new')}</button></div>
       ${jobsError && html`<p role="alert" class="msg-err">${jobsError}</p>`}
+      ${(jobs?.length > 1 || query || filter !== 'all') && html`<div class="cm-cron-toolbar">
+        <${Seg} size="sm" label=${t('agents.cron.filter')} value=${filter} onChange=${setFilter} options=${[
+          { value: 'all', label: t('agents.cron.all') }, { value: 'enabled', label: t('agents.cron.enabled_plural') },
+          { value: 'paused', label: t('agents.cron.paused_plural') },
+        ]} />
+        <input class="input" type="search" aria-label=${t('agents.cron.search')} placeholder=${t('agents.cron.search')}
+          value=${query} onInput=${e => setQuery(e.currentTarget.value)} />
+      </div>`}
       ${jobs === null ? !jobsError && html`<div class="skeleton cm-admin-loading"></div>`
-        : !jobs.length ? html`<${Empty} icon="history" title=${t('agents.cron.empty')} text=${t('agents.cron.empty_text')} />`
-        : html`<ul class="cm-jobs">${jobs.map(j => html`<li key=${j.id} class=${cls('cm-job', j.id === selection && 'selected')}>
-            <${Switch} checked=${j.enabled} disabled=${pending[j.id]} label=${j.name + ' · ' + t('agents.cron.enabled')} onChange=${enabled => act(j.id, async () => {
+        : !jobs.length ? html`<${Empty} icon="history" title=${t('agents.cron.empty')} />`
+        : !visibleJobs.length ? html`<p class="cm-admin-empty">${t('agents.cron.no_match')}</p>`
+        : html`<ul class="cm-jobs cm-job-list">${visibleJobs.map(j => html`<${JobRow} key=${j.id} job=${j} selected=${j.id === selection} busy=${pending[j.id]}
+            onEdit=${() => setSelection(j.id)} onRun=${() => runNow(j)} onDelete=${() => remove(j)}
+            onEnable=${enabled => act(j.id, async () => {
               const result = await api.cronEnable(j.id, enabled);
               if (result?.job) setJobs(prev => prev.map(x => x.id === j.id ? result.job : x));
-            })} />
-            <button class="cm-job-t" aria-current=${j.id === selection ? 'true' : undefined} onClick=${() => setSelection(j.id)} title=${t('agents.cron.edit')}>
-              <${CliMark} mode=${j.agentType} size="sm" />
-              <span><b>${j.name}</b>
-                <small title=${j.workingDir}>${cliOf(j.agentType).label} · ${projectOf(j.workingDir)}</small>
-                <small>${schedule(j)}</small>
-                <small>${j.enabled && j.nextRunAt ? t('agents.cron.next', { at: fmt(j.nextRunAt) }) : j.completedOnce ? t('agents.cron.completed') : j.enabled ? t('agents.cc.no_next') : t('agents.cron.disabled')}</small>
-                <small class=${j.lastStatus === 'failed' ? 'cm-run-err' : ''}>${j.lastStatus ? t('agents.cron.last', { status: lt('runStatus', j.lastStatus) }) : t('agents.cc.no_runs')}</small>
-              </span>
-            </button>
-            <button class="btn sm cm-job-run" disabled=${pending[j.id]} onClick=${() => runNow(j)}>${t('agents.cron.run_now')}</button>
-          </li>`)}</ul>`}
+            })} />`)}</ul>`}
+      <${FolderTasks} jobs=${jobs} onApplied=${load} />
       <section class="cm-cron-recent"><h2>${t('agents.cc.runs')}</h2>
         ${runsError && html`<p role="alert" class="msg-err">${runsError}</p>`}
         ${runs ? html`<${Runs} jobs=${jobs || []} runs=${runs} />` : !runsError && html`<div class="skeleton cm-admin-loading"></div>`}

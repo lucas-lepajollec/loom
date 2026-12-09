@@ -11,7 +11,7 @@
   'use strict';
 
   const STORAGE_KEY = 'loom_demo_state_v1';
-  const DEMO_VERSION = '0.3.0-demo';
+  const DEMO_VERSION = '0.3.2-demo';
   const NOW = Date.now();
   const HOUR = 3600 * 1000;
   const DAY = 24 * HOUR;
@@ -377,9 +377,10 @@
       codeman: {
         config: {
           configured: true,
-          url: 'https://codeman.demo.invalid',
-          username: 'operator',
-          password_set: true,
+          backend: 'loom',
+          url: '',
+          username: '',
+          password_set: false,
         },
         clis: [
           { id: 'claude', label: 'Claude Code', kind: 'agent', installed: true, version: '2.1.4', latestVersion: '2.1.4', updateAvailable: false },
@@ -957,8 +958,8 @@
           ? 'Synthèse de la Passerelle Agents Codeman et des sessions actives dans le bac à sable.'
           : 'Summarizing the connected Codeman agent gateway and active demo sessions.',
         answer: isFr
-          ? `**Codeman** est simulé comme connecté (\`codeman.demo.invalid\`) avec **${state.codeman.sessions.length} sessions actives** et **${state.codeman.cronJobs.length} tâches planifiées**.\n\nVous pouvez cliquer sur une session d'agent directement dans la barre latérale unifiée pour inspecter sa transcription, son terminal simulé et les demandes d'approbation.`
-          : `**Codeman** is simulated as connected (\`codeman.demo.invalid\`) with **${state.codeman.sessions.length} active sessions** and **${state.codeman.cronJobs.length} scheduled cron jobs**.\n\nClick any agent session in the unified sidebar to inspect its transcript, simulated terminal output, and pending approvals.`,
+          ? `Le moteur d’agents **Loom** simule **${state.codeman.sessions.length} sessions actives** et **${state.codeman.cronJobs.length} tâches planifiées**.\n\nVous pouvez cliquer sur une session d'agent directement dans la barre latérale unifiée pour inspecter sa transcription, son terminal simulé et les demandes d'approbation.`
+          : `The **Loom** agent engine simulates **${state.codeman.sessions.length} active sessions** and **${state.codeman.cronJobs.length} scheduled cron jobs**.\n\nClick any agent session in the unified sidebar to inspect its transcript, simulated terminal output, and pending approvals.`,
       };
     }
     if (/mcp|policy|security|secu|permission|token/.test(q)) {
@@ -1508,6 +1509,9 @@
         ],
       });
     }
+    if (path === '/api/engines/connections' && method === 'GET') {
+      return jsonResponse({ ok: true, connections: [] });
+    }
     if (path === '/api/engine/service') {
       if (method === 'POST' && body) {
         if (body.idle_unload_minutes !== undefined) state.engine.idle_unload_minutes = Number(body.idle_unload_minutes);
@@ -1917,7 +1921,7 @@
       return jsonResponse({ ok: true, ...state.codeman.config });
     }
     if (path === '/api/codeman/status') {
-      return jsonResponse({ ok: true, reachable: true, auth: 'ok', role: 'admin', version: '1.52.0', ui_url: state.codeman.config.url });
+      return jsonResponse({ ok: true, reachable: true, backend: 'loom', auth: 'ok', role: 'admin', version: DEMO_VERSION });
     }
     if (path === '/api/codeman/v1/events') {
       return createCodemanEventsResponse();
@@ -1926,7 +1930,7 @@
       return jsonResponse({
         success: true,
         data: {
-          version: '1.52.0',
+          version: DEMO_VERSION,
           planUsage: {
             modelDisplayName: 'Claude Sonnet 4.5',
             fiveHour: { usedPercentage: 42, resetAt: state.quotas.reset5h },

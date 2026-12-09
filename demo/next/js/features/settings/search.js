@@ -7,24 +7,24 @@ import { Icon } from '../../ui/icons.js';
 
 export function SearchSettings() {
   const [loading, setLoading] = useState(true);
-  const [saved, setSaved] = useState(null), [v, setV] = useState({ provider: 'duckduckgo', url: '' });
+  const [saved, setSaved] = useState(null), [v, setV] = useState({ provider: 'duckduckgo', url: '', engines: '' });
   const [key, setKey] = useState(''), [remove, setRemove] = useState(false), [busy, setBusy] = useState(false);
   const [query, setQuery] = useState(''), [result, setResult] = useState(null), [error, setError] = useState('');
   useEffect(() => { let alive = true; get('/api/internet/search').then(r => {
     if (!alive) return; if (!r.ok) { setError(r.error); return; }
-    setSaved(r); setV({ provider: r.provider, url: r.url || '' });
+    setSaved(r); setV({ provider: r.provider, url: r.url || '', engines: r.engines || '' });
   }).catch(e => { if (alive) setError(e.message); }).finally(() => { if (alive) setLoading(false); }); return () => { alive = false; }; }, []);
-  const dirty = !saved || v.provider !== saved.provider || v.url !== (saved.url || '') || !!key || remove;
+  const dirty = !saved || v.provider !== saved.provider || v.url !== (saved.url || '') || v.engines !== (saved.engines || '') || !!key || remove;
   const save = async () => {
     setBusy(true); setError('');
     try {
       const body = { ...v }; if (key || remove) body.key = remove ? '' : key;
       const r = await post('/api/internet/search', body); if (!r.ok) { setError(r.error); return; }
-      setSaved(r); setV({ provider: r.provider, url: r.url || '' }); setKey(''); setRemove(false); setResult(null);
+      setSaved(r); setV({ provider: r.provider, url: r.url || '', engines: r.engines || '' }); setKey(''); setRemove(false); setResult(null);
     } finally { setBusy(false); }
   };
   const test = async () => {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setResult(null);
     try { const r = await post('/api/internet/search/test', { query }); if (!r.ok) { setError(r.error); return; } setResult(r.results || []); }
     finally { setBusy(false); }
   };
@@ -32,9 +32,10 @@ export function SearchSettings() {
     <${Line} label=${t('search.provider')} tip=${t('search.provider_tip')}>
       <${ListPick} disabled=${busy || loading} value=${v.provider} label=${t('search.provider')}
         options=${[{ value: 'duckduckgo', label: 'DuckDuckGo' }, { value: 'searxng', label: 'SearXNG' }, { value: 'brave', label: 'Brave Search' }, { value: 'tavily', label: 'Tavily' }]}
-        onChange=${provider => { setV({ provider, url: '' }); setKey(''); setRemove(false); setResult(null); }} />
+        onChange=${provider => { setV({ provider, url: '', engines: '' }); setKey(''); setRemove(false); setResult(null); }} />
     </${Line}>
     ${v.provider === 'searxng' && html`<${Line} label=${t('search.url')} tip=${t('search.searx_tip')}><input class="input sm" value=${v.url} placeholder="http://searxng:8080" onInput=${e => setV({ ...v, url: e.target.value })} /></${Line}>`}
+    ${v.provider === 'searxng' && html`<${Line} label=${t('search.engines')} tip=${t('search.engines_tip')}><input class="input sm" aria-label=${t('search.engines')} value=${v.engines} placeholder=${t('settings.page.facultative')} onInput=${e => setV({ ...v, engines: e.target.value })} /></${Line}>`}
     ${v.provider !== 'duckduckgo' && html`<${Line} label=${t('search.key')} tip=${t('search.key_tip')}>
       <input class="input sm" type="password" autocomplete="off" value=${key} placeholder=${v.provider === 'searxng' ? t('settings.page.facultative') : t('search.key')} onInput=${e => { setKey(e.target.value); setRemove(false); }} />
       ${saved?.provider === v.provider && saved.key_set && !remove && html`<span class="muted">${t('search.key_stored')}</span><button class="btn sm" onClick=${() => { setRemove(true); setKey(''); }}>${t('settings.page.retirer')}</button>`}

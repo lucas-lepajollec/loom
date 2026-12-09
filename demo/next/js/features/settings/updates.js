@@ -7,6 +7,7 @@ import { get, post } from '../../core/api.js';
 import { confirm } from '../../ui/dialog.js';
 import { Line, Group } from './kit.js';
 import { Seg } from '../../ui/controls.js';
+import { installNodeUpdates, readNodeUpdates, refreshUpdateNotices } from '../machines/node-updates.js';
 
 export async function waitForUpdatedVersion(version, read = get, pause = ms => new Promise(resolve => setTimeout(resolve, ms)), alive = () => true, ping = '/api/ping') {
   for (let i = 0; i < 30 && alive(); i++) {
@@ -18,7 +19,15 @@ export async function waitForUpdatedVersion(version, read = get, pause = ms => n
 }
 
 export function LoomUpdates({ node = false, endpoint = '', compact = false } = {}) {
- const base = endpoint || (node ? '/api/engine/node/update' : '/api/update');
+  const base = endpoint || (node ? '/api/engine/node/update' : '/api/update');
+  const [includeNodes, setIncludeNodes] = useState(() => {
+    try { return localStorage.getItem('loom.updateNodesWithLoom') === '1'; } catch (_) { return false; }
+  });
+  const toggleNodes = e => {
+    const checked = e.currentTarget.checked;
+    setIncludeNodes(checked);
+    try { localStorage.setItem('loom.updateNodesWithLoom', checked ? '1' : '0'); } catch (_) {}
+  };
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -41,14 +50,29 @@ export function LoomUpdates({ node = false, endpoint = '', compact = false } = {
     if (running.current || !info?.available || !info.can_apply) return;
     running.current = true;
     try {
-      if (!await confirm(t('updates.install'), t(node ? 'node.update_confirm' : 'updates.confirm', { version: info.latest }), { ok: t('updates.install') })) return;
+      const withNodes = !node && includeNodes;
+      const message = t(node ? 'node.update_confirm' : 'updates.confirm', { version: info.latest });
+      if (!await confirm(t('updates.install'), withNodes ? message + '\n' + t('updates.nodes_with_main') : message, { ok: t('updates.install') })) return;
       setBusy(true); setError(''); setMessage(t('updates.installing'));
+      if (withNodes) {
+        const checks = await readNodeUpdates();
+        for (const check of checks) {
+          if (check.info?.available && check.info.latest !== info.latest) check.error = t('updates.nodes_version_changed');
+        }
+        const issues = await installNodeUpdates(checks, waitForUpdatedVersion, name => setMessage(name + ' · ' + t('updates.installing')));
+        if (issues.length) throw new Error(issues.join('\n'));
+        setMessage(t('updates.installing'));
+      }
       const result = await post(base + '/apply', { version: info.latest }, { timeout: 8 * 60 * 1000 });
       if (!result.ok) throw new Error(result.error || t('updates.failed'));
       if (result.restarting) {
         setMessage(t('updates.reconnecting'));
         if (await waitForUpdatedVersion(result.version, get, undefined, () => alive.current, node ? base + '/ping' : '/api/ping')) {
-          if (node) { setInfo(await get(base)); setMessage(t('node.updated')); } else location.reload();
+          if (node) {
+            setInfo(await get(base));
+            setMessage(t('node.updated'));
+            refreshUpdateNotices();
+          } else location.reload();
         }
         else if (alive.current) setMessage(t('updates.restart_pending'));
       } else setMessage(t('updates.restart_manual') + ' ' + (result.restart || ''));
@@ -82,9 +106,13 @@ export function LoomUpdates({ node = false, endpoint = '', compact = false } = {
       <button class="btn sm" disabled=${busy} onClick=${check}>${t('settings.page.verifier')}</button>
       ${info?.available && html`<button class="btn sm primary" disabled=${busy || !info.can_apply} onClick=${install}>${t('updates.install')}</button>`}
     </${Line}>
+    ${!node && info?.available && html`<${Line} label=${t('updates.nodes_with_main')}>
+      <input type="checkbox" aria-label=${t('updates.nodes_with_main')} checked=${includeNodes} disabled=${busy}
+        onChange=${toggleNodes} />
+    </${Line}>`}
     <${Line} label=${t('updates.source')}><a href="https://github.com/lucas-lepajollec/loom/releases" target="_blank" rel="noopener noreferrer">${t('updates.releases')}</a></${Line}>
     ${info?.available && !info.can_apply && html`<p class="set-note">${info.apply_reason || t('updates.setup')}</p>`}
     ${message && html`<p class="set-note" role="status">${message}</p>`}
-    ${error && html`<p class="set-note" role="alert">${error}</p>`}
+    ${error && html`<p class="set-note" role="alert" style="white-space:pre-line">${error}</p>`}
   </${Group}>`;
 }

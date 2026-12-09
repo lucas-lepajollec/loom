@@ -113,6 +113,7 @@ function Account({ a, sub, samples, first }) {
   return html`<article class="activity-card q-acc" aria-label=${name}>
     <header class="q-acc-h"><${AccountMark} id=${a.id} /><h3>${name}</h3>${sub && html`<span class="q-acc-sub muted">${sub}</span>`}
       ${tip && html`<${Tip} text=${tip} />`}
+      ${a.checked_at > 0 && html`<small class=${cls('q-acc-age muted', a.stale && 'stale')} title=${a.stale ? t('quotas.stale') : new Date(a.checked_at).toLocaleString(locale())}>${a.stale ? t('quotas.stale_short', { ago: ago(a.checked_at) }) : ago(a.checked_at)}</small>`}
     </header>
     ${primary ? html`<div class="q-group">${draw(primary)}</div>` : html`<p class="muted q-none">${t('quotas.no_data')}</p>`}
     ${others.length > 0 && html`<details class="q-group-details"><summary>${joinList(otherNames)}${common && ' · ' + common}</summary>
@@ -313,7 +314,7 @@ function Evolution({ account, samples }) {
 // Sessions arrêtées sur une limite : Codeman les relance seul à la remise à
 // zéro (reprise automatique, réglable par session dans Infos).
 function Paused() {
-  useStore(agents, s => [s.order, s.sessions]);
+  useStore(agents, s => ({ order: s.order, sessions: s.sessions }));
   const list = sessionList().filter(s => stateOf(s) === 'limited').sort((a, b) => a.autoResumeAt - b.autoResumeAt);
   if (!list.length) return null;
   return html`<section class="activity-section"><div class="activity-heading"><h2>${t('quotas.paused')}<${Tip} text=${t('quotas.paused_tip')} /></h2></div>
@@ -343,18 +344,65 @@ function Tokens({ stats }) {
 // dans Activité. Mêmes données que la page.
 const byWindow = list => [...list].sort((x, y) => (x.group || '').localeCompare(y.group || '') || WIN_ORDER.indexOf(x.window) - WIN_ORDER.indexOf(y.window));
 let lastQuotas = null;
-async function loadQuotas() {
-  const r = await get('/api/quotas', { retryAuth: false, timeout: 45000 }).catch(() => null);
+// Loom répond tout de suite avec les derniers relevés et relit derrière les
+// comptes trop anciens : tant qu'une relecture tourne, on redemande vite.
+async function loadQuotas(force = false) {
+  const r = await get('/api/quotas' + (force ? '?refresh=1' : ''), { retryAuth: false, timeout: 45000 }).catch(() => null);
   if (r && r.ok !== false) lastQuotas = r;
   return lastQuotas;
 }
+
+function useQuotas(every, force = 0) {
+  const [data, setData] = useState(lastQuotas);
+  useEffect(() => {
+    let timer = 0, rounds = 0;
+    const stop = visibleRefresh(async alive => {
+      clearTimeout(timer);
+      const r = await loadQuotas(force > 0 && rounds === 0);
+      rounds++;
+      if (!alive() || !r) return;
+      setData(r);
+      let quick = 0;
+      const follow = async () => {
+        const n = await loadQuotas();
+        if (!alive() || !n) return;
+        setData(n);
+        if (n.refreshing && ++quick < 20) timer = setTimeout(follow, 3000);
+      };
+      if (r.refreshing) timer = setTimeout(follow, 3000);
+    }, every);
+    return () => { clearTimeout(timer); stop?.(); };
+  }, [force]);
+  return data;
+}
+
+// Agents installés dont l'abonnement n'a pas de quota lisible : ils sont
+// nommés pour que la page couvre tous les agents.
+const NO_QUOTA_NOTE = { opencode: true, pi: true };
+function Coverage({ accounts }) {
+  const clis = useStore(agents, s => s.clis);
+  const has = new Set(accounts.map(a => a.id));
+  const rest = (clis || []).filter(c => c.installed !== false && c.kind !== 'shell' && c.id !== 'shell' && !has.has(ACCOUNT_OF[c.id] || c.id));
+  if (!rest.length) return null;
+  const provider = rest.filter(c => NO_QUOTA_NOTE[c.id]).map(c => c.label || c.id);
+  const other = rest.filter(c => !NO_QUOTA_NOTE[c.id]).map(c => c.label || c.id);
+  return html`<p class="note q-coverage">
+    ${provider.length > 0 && t('quotas.coverage_provider', { names: joinList(provider) })}
+    ${provider.length > 0 && other.length > 0 && ' '}
+    ${other.length > 0 && t('quotas.coverage_none', { names: joinList(other) })}
+  </p>`;
+}
+
+const ago = ms => {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  return m < 1 ? t('quotas.read_now') : m < 60 ? t('quotas.read_m', { m }) : t('quotas.read_h', { h: Math.round(m / 60) });
+};
 
 // Quotas de l'abonnement d'un harness, dans le panneau de sa session.
 const ACCOUNT_OF = { claude: 'claude', codex: 'codex', antigravity: 'antigravity', gemini: 'antigravity', copilot: 'copilot' };
 export function HarnessQuota({ mode }) {
   const live = useStore(agents, s => s.planUsage);
-  const [data, setData] = useState(lastQuotas);
-  useEffect(() => visibleRefresh(async alive => { const r = await loadQuotas(); if (alive() && r) setData(r); }, 120000), []);
+  const data = useQuotas(120000);
   const id = ACCOUNT_OF[mode];
   const a = id && withLive(data?.accounts || [], live).find(x => x.id === id);
   if (!a || !(a.limits || []).length) return null;
@@ -394,14 +442,12 @@ const store = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (_) 
 export function QuotasPage() {
   const conn = useStore(agents, s => s.conn);
   const live = useStore(agents, s => s.planUsage);
-  const [data, setData] = useState(null);
   const [stats, setStats] = useState(null);
   const [tick, setTick] = useState(0);
+  const data = useQuotas(60000, tick);
   const [acc, setAcc] = useState(() => stored('loom.quotas.acc', 'claude'));
   const ready = conn.state === 'ready';
   useEffect(() => visibleRefresh(async alive => {
-    const r = await loadQuotas();
-    if (alive() && r) setData(r);
     if (ready) { const s = await api.tokenStats().catch(() => null); if (alive() && s) setStats(s); }
   }, 60000), [ready, tick]);
   const accounts = withLive(data?.accounts || [], live);
@@ -419,8 +465,9 @@ export function QuotasPage() {
         ${conn.configured && !ready && html`<p class="note"><i class="dot amber"></i> ${t('quotas.offline')}</p>`}
         <${Resets} accounts=${accounts} codeman=${ready} refresh=${() => setTick(n => n + 1)} />
         <section class="activity-section" aria-labelledby="quota-limits">
-          <h2 class="q-limits-title" id="quota-limits">${t('quotas.limits')}</h2>
+          <h2 class="q-limits-title" id="quota-limits">${t('quotas.limits')}${data?.refreshing && html`<span class="q-refreshing muted" role="status"><span class="spinner"></span>${t('quotas.refreshing')}</span>`}</h2>
           <div class="activity-grid q-accs">${accounts.map((a, i) => html`<${Account} key=${a.id} a=${a} sub=${sub(a)} samples=${samples} first=${i === 0} />`)}</div>
+          <${Coverage} accounts=${accounts} />
         </section>
         ${shown && html`<section class="activity-section"><div class="activity-heading"><h2>${t('quotas.history')}<${Tip} text=${t('quotas.history_tip')} /></h2>
           ${charted.length > 1 && html`<${Seg} size="sm" value=${shown.id} onChange=${v => { setAcc(v); store('loom.quotas.acc', v); }}

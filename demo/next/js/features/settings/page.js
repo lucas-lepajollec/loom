@@ -1,3 +1,4 @@
+import { KIND_LABEL } from '../../core/engine-kinds.js';
 import { shortVersion } from '../../core/version.js';
 import { HttpsSettings } from './https.js';
 import { PolicySettings } from './policy.js';
@@ -212,7 +213,7 @@ function PushNotifications({ phone }) {
   </${Line}>`;
 }
 
-function Job({ onDone } = {}) {
+export function Job({ onDone } = {}) {
   const [j, setJ] = useState(null);
   useEffect(() => { const localT = setInterval(async () => { try { setJ(await get('/api/llamacpp/job')); } catch (_) {} }, 1200); get('/api/llamacpp/job').then(setJ).catch(() => {}); return () => clearInterval(localT); }, []);
   useEffect(() => { if (j?.exists && !j.running && j.ended_at && onDone) onDone(); }, [j?.running, j?.ended_at]);
@@ -243,37 +244,48 @@ function EngineAuto() {
     ${info && html`<span class=${'state' + (a.last_error ? ' err' : '')}>${info}</span>`}<${Switch} checked=${a.auto} label="${t("settings.page.mise_a_jour_automatique_du_moteur")}" onChange=${toggle} /></${Line}>`;
 }
 
-const KIND_LABEL = { 'llama.cpp': 'llama.cpp', vllm: 'vLLM', get openai() { return t("local.page.serveur_compatible_openai"); } };
+
 
 // Lier un serveur d'inférence par son adresse (llama.cpp, vLLM…) : rien de
 // Loom n'est installé sur sa machine.
-export function DirectEngineForm({ start, onDone, dialog }) {
-  const [f, setF] = useState({ url: start || '', key: '', model: '' });
+const hostOf = url => { try { return new URL(url).host; } catch (_) { return ''; } };
+
+export function DirectEngineForm({ start, onDone, dialog, registry = false, names = [] }) {
+  const [f, setF] = useState({ url: start || '', key: '', model: '', name: '', activate: true });
   const [probe, setProbe] = useState(null);
   const [busy, setBusy] = useState(false);
+  const endpoint = registry ? '/api/engines/connections' : '/api/engine/node';
   const identify = async () => {
     setBusy(true);
-    const r = await post('/api/engine/node', { probe: true, url: f.url, key: f.key });
+    const r = await post(endpoint, { ...(registry ? { action: 'probe' } : { probe: true }), url: f.url, key: f.key }).catch(e => ({ ok: false, error: e.message }));
     setBusy(false);
     if (!r.ok) { setProbe(null); return toast(r.error || t("settings.page.moteur_injoignable"), 'err'); }
-    setProbe(r); setF({ ...f, model: r.models[0] });
+    setProbe(r); setF({ ...f, model: r.models[0] || '', name: f.name || [KIND_LABEL[r.kind] || r.kind, hostOf(f.url)].filter(Boolean).join(' · ') });
   };
+  const taken = registry && names.some(n => n.trim().toLowerCase() === f.name.trim().toLowerCase());
   const link = async () => {
+    if (registry && (!f.name.trim() || taken)) return toast(t(taken ? 'engines.name_taken' : 'engines.name_required'), 'err');
     setBusy(true);
-    const r = await post('/api/engine/node', { direct: true, url: f.url, key: f.key, model: f.model });
+    const r = await post(endpoint, { ...(registry ? { action: 'save', name: f.name, activate: f.activate } : { direct: true }), url: f.url, key: f.key, model: f.model }).catch(e => ({ ok: false, error: e.message }));
     setBusy(false);
-    if (!r.ok) return toast(r.error || t("settings.page.liaison_impossible"), 'err');
-    toast(KIND_LABEL[r.kind] + t("settings.page.de") + r.hostname + t("settings.page.lie")); await refreshEngineNode(); refreshStatus(); refreshLibrary(); onDone && onDone();
+    if (!r.ok) return toast(/already (uses|linked)/.test(r.error || '') ? t(/name/.test(r.error) ? 'engines.name_taken' : 'engines.address_taken') : r.error || t("settings.page.liaison_impossible"), 'err');
+    toast(registry ? t('engines.connection.saved') : (KIND_LABEL[r.kind] || r.kind) + t("settings.page.de") + r.hostname + t("settings.page.lie"));
+    await refreshEngineNode();
+    await Promise.allSettled([refreshStatus(), refreshLibrary()]);
+    onDone?.(true);
   };
   const fields = html`
     <p class="note">${t("settings.page.un_serveur_llama_cpp_llama_server_vllm_ou_compatible_openai_qui_t")}</p>
     <label class="field"><span>${t("settings.page.adresse_du_moteur")}</span><input class="input mono" placeholder="http://192.168.1.20:8080" value=${f.url} onInput=${e => { setF({ ...f, url: e.target.value }); setProbe(null); }} /></label>
     <label class="field"><span>${t("settings.page.cle_api_si_le_moteur_en_exige_une")}</span><input class="input mono" type="password" value=${f.key} onInput=${e => { setF({ ...f, key: e.target.value }); setProbe(null); }} /></label>
-    ${probe && html`<label class="field"><span>${KIND_LABEL[probe.kind]} · ${probe.models.length} ${t("settings.page.modele")}${probe.models.length > 1 ? 's' : ''}${probe.ctx ? t("settings.page.contexte") + probe.ctx : ''}</span>
+    ${registry && html`<label class="field"><span>${t('engines.connection.name')}</span><input class="input" required value=${f.name} onInput=${e => setF({ ...f, name: e.target.value })} />
+        <small class=${cls(taken && 'models-warning')}>${taken ? t('engines.name_taken') : t('engines.name_hint')}</small></label>
+      <label class="engine-form-check"><input type="checkbox" checked=${f.activate} onChange=${e => setF({ ...f, activate: e.target.checked })} />${t('engines.connection.activate_now')}</label>`}
+    ${probe?.models.length > 0 && html`<label class="field"><span>${KIND_LABEL[probe.kind] || probe.kind} · ${probe.models.length} ${t("settings.page.modele")}${probe.models.length > 1 ? 's' : ''}${probe.ctx ? t("settings.page.contexte") + probe.ctx : ''}</span>
       <${ListPick} value=${f.model} onChange=${model => setF({ ...f, model })}
         options=${probe.models.map(model => ({ value: model, label: model }))} /></label>`}`;
-  const actions = html`${onDone && html`<button type="button" class="btn" onClick=${onDone}>${t("settings.page.annuler")}</button>`}
-    ${probe ? html`<button type="button" class="btn primary" disabled=${busy} onClick=${link}>${t("settings.page.utiliser_ce_moteur")}</button>`
+  const actions = html`${onDone && html`<button type="button" class="btn" onClick=${() => onDone()}>${t("settings.page.annuler")}</button>`}
+    ${probe ? html`<button type="button" class="btn primary" disabled=${busy || registry && (!f.name.trim() || taken)} onClick=${link}>${registry && !f.activate ? t('engines.connection.save') : t("settings.page.utiliser_ce_moteur")}</button>`
       : html`<button type="button" class="btn primary" disabled=${busy || !f.url} onClick=${identify}>${busy ? t("environment.page.connexion") : t("settings.page.identifier_le_moteur")}</button>`}`;
   if (dialog) return html`<${Modal} ...${dialog} foot=${actions}>${fields}</${Modal}>`;
   return html`<div class="eng-link">
@@ -397,7 +409,7 @@ function GpuDevices({ bin }) {
     </${Line}>`)}`;
 }
 
-function Internet() {
+export function Internet() {
   const [n, setN] = useState(null);
   const load = () => get('/api/internet').then(setN).catch(() => {});
   useEffect(() => { load(); }, []);
@@ -458,7 +470,7 @@ function NetworkAccess() {
     ${web && web.exposed && html`<${Line} label="${t("settings.page.adresse")}">${web.url ? html`<code class="mono">${web.url}</code><button class="btn sm" onClick=${async () => toast(await copyText(web.url) ? t("settings.page.adresse_copiee") : t("settings.page.copie_refusee"))}>${t("settings.page.copier")}</button>` : html`<span class="state">${t("settings.page.apres_redemarrage")}</span>`}</${Line}>`}
     ${web && web.restart && html`<${Line} label="${t("settings.page.a_appliquer")}" tip="${t("settings.page.l_adresse_d_ecoute_ne_change_qu_au_redemarrage_de_l_interface_le")}"><span class="state">${t("settings.page.redemarrage_necessaire")}</span><button class="btn sm" onClick=${restart}>${t("settings.page.redemarrer_l_interface")}</button></${Line}>`}
     ${web && web.exposed && web.firewall === 'ferme' && html`<${Line} label="${t("settings.page.pare_feu")}"><span class="state">${t("settings.page.port")} ${web.port} ${t("settings.page.non_autorise_ouvre_le_dans_le_pare_feu_de_la_machine")}</span></${Line}>`}
-    <${Line} label=${t('models.api.title')}><a class="btn sm" href="#/engine">${t('settings.page.api_moved')}</a></${Line}>
+    <${Line} label=${t('models.api.title')}><a class="btn sm" href="#/engines/api">${t('settings.page.api_moved')}</a></${Line}>
   </${Group}>`;
 }
 
@@ -627,12 +639,12 @@ export function SettingsPage({ route }) {
   const sec = selected ? selected[0] : 'general';
   useEffect(() => {
     if (route.sub === 'agents') go('agents', 'settings');
-    else if (route.sub === 'api') go('engine');
+    else if (route.sub === 'api') go('engines', 'api');
     else if (phone && route.sub && !selected) go('settings');
   }, [route.sub, phone]);
   const View = { general: General, internet: Internet, startup: StartupSettings, notifications: NotificationSettings, policy: PolicySettings, doctor: DoctorSettings, security: Security, about: About }[sec];
   if (phone) return html`<div class="view page"><div class="page-in settings-page">
-    <h1 class="phone-management-title">${selected ? selected[1] : t('settings.page.reglages')}</h1>
+    ${selected && html`<h1 class="phone-management-title">${selected[1]}</h1>`}
     ${selected ? html`<div class="set-body settings-body" key=${sec}><${View} route=${route} phone /></div>`
       : html`<${PhoneSettings} sections=${sections} />`}
   </div></div>`;

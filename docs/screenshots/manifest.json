@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "86abf2a",
+  "sourceCommit": "ddb491e",
   "locale": "en",
   "theme": "dark",
   "generator": "demo/scripts/capture-screenshots.mjs",
@@ -9,26 +9,26 @@
       "path": "docs/screenshots/chat.png",
       "route": "#/chat",
       "viewport": "1440x900",
-      "bytes": 157575,
-      "sha256": "1c549ec8b8dfc1e78ec31d594274139ede417c82da7a338be155d05f40a6b29c",
+      "bytes": 269873,
+      "sha256": "b3f8d7ba494eead8f0530122d577349b96eed5d71709f43439c384c669e1431a",
       "description": "Unified discussion view with sidebar folders, local model selector, and VRAM inspector"
     },
     {
       "file": "agents.png",
       "path": "docs/screenshots/agents.png",
-      "route": "#/agents",
+      "route": "#/agents/overview",
       "viewport": "1440x900",
-      "bytes": 108745,
-      "sha256": "60ac58c91b99c5abed9b5845a2189f5dc019d47d622152cf126740fdf5c1d1d6",
-      "description": "Codeman Agents control center with active sessions, pending approvals, harnesses, and schedules"
+      "bytes": 178480,
+      "sha256": "0717d0b313b88d5da30ea3a702d35afceb8e6f507e6530883bee1ce687b94ff8",
+      "description": "Loom Agents overview with active sessions, approvals, and CLI harnesses"
     },
     {
       "file": "files.png",
       "path": "docs/screenshots/files.png",
       "route": "#/files/n/homelab%2Fcluster-topology.md",
       "viewport": "1440x900",
-      "bytes": 122703,
-      "sha256": "c6fcd0953c5a4e49a09e9b8c175c86c08cc77e0c9004cbeddb9c1ce3fd410b9e",
+      "bytes": 88145,
+      "sha256": "022c568b1c26aec785bb8d765cd2890a1a7d6f9cd91da58204620b117697a5da",
       "description": "Files / Second Brain Markdown workspace with tree navigation and rich editor"
     },
     {
@@ -36,8 +36,8 @@
       "path": "docs/screenshots/machines.png",
       "route": "#/machines",
       "viewport": "1440x900",
-      "bytes": 112353,
-      "sha256": "a84e607cbdf277e263feed413bb02678dcc4a899babfc842ef1dfd794f94df0c",
+      "bytes": 145588,
+      "sha256": "34f3e179a780730bf2ea89109806b70f9936079459db7b3f860283042d16edfd",
       "description": "Machines fleet overview with capability bricks and live resource meters"
     },
     {
@@ -45,8 +45,8 @@
       "path": "docs/screenshots/models.png",
       "route": "#/local",
       "viewport": "1440x900",
-      "bytes": 123518,
-      "sha256": "3862d1f7a1560a68fab6786c7c9566153e906ca3a10f4fe4ce10ccf15164e62a",
+      "bytes": 183584,
+      "sha256": "5503bd028b71426c4cfa37866d355df2689d37d174a5c401e0d32a4e3ac977c5",
       "description": "Local GGUF model library, presets, and GPU VRAM meter"
     },
     {
@@ -54,26 +54,26 @@
       "path": "docs/screenshots/local.png",
       "route": "#/local",
       "viewport": "1440x900",
-      "bytes": 123518,
-      "sha256": "3862d1f7a1560a68fab6786c7c9566153e906ca3a10f4fe4ce10ccf15164e62a",
+      "bytes": 183570,
+      "sha256": "52f56912863678dabe2323b27d82ec4647f42a131ebdb1284beea90aab1e65a5",
       "description": "Local GGUF library, presets, and model parameters (README reference)"
     },
     {
       "file": "engines.png",
       "path": "docs/screenshots/engines.png",
-      "route": "#/engine",
+      "route": "#/engines",
       "viewport": "1440x900",
-      "bytes": 120937,
-      "sha256": "11d17ad828e1c9e571c5910e3d9c4f75024cddb6c22f5da01b42108969e1b988",
-      "description": "Engine router runtime, parallel slots, idle VRAM unload, and OpenAI /v1 API"
+      "bytes": 129708,
+      "sha256": "90b9d196ee5aef73ca26452727154588cc687b71a22a518b978248834994123a",
+      "description": "Active inference engine, resources, and installed engines by machine"
     },
     {
       "file": "activity.png",
       "path": "docs/screenshots/activity.png",
       "route": "#/quotas",
       "viewport": "1440x900",
-      "bytes": 113576,
-      "sha256": "7ab29dabc65ea45e5037245c14fc8c38ef5704ffb9b15ae470542f0aa5403c34",
+      "bytes": 179405,
+      "sha256": "7d017740fe44fae993d87cb83925288fe40414af8245b54ddafe36fd65b57d27",
       "description": "Activity multi-harness subscription quotas, pace curve, and 14-day usage chart"
     },
     {
@@ -81,8 +81,8 @@
       "path": "docs/screenshots/usage.png",
       "route": "#/usage",
       "viewport": "1440x900",
-      "bytes": 99264,
-      "sha256": "eb0a71d06b7cfb237c0912f9ffa00c3a15adf9703ccc07b385f982cee51b8714",
+      "bytes": 148698,
+      "sha256": "166550a7ecd3e84846cdff90316c85f09f76ac0c13b6777af662a4b5a1952c40",
       "description": "Activity cloud provider balances and per-model token cost tracking"
     },
     {
@@ -90,8 +90,8 @@
       "path": "docs/screenshots/terminals.png",
       "route": "#/terminals/term-workstation",
       "viewport": "1440x900",
-      "bytes": 70993,
-      "sha256": "6dec236dcb4ab919b63c08ee3221ddfa96a78d3224c478b0b341bc8ac293f5d6",
+      "bytes": 46769,
+      "sha256": "ed49e3029d62e3d369074b40dee3ba52036c1f839829fdf4fa0a702389b474df",
       "description": "Local and remote SSH terminal sessions powered by xterm.js"
     },
     {
@@ -99,8 +99,8 @@
       "path": "docs/screenshots/welcome.png",
       "route": "#/settings/about",
       "viewport": "1440x900",
-      "bytes": 101288,
-      "sha256": "6cfb0b3543f5626d5451940c55b644a2e9410ca4c3c23a71c4140e6fd10152fa",
+      "bytes": 104376,
+      "sha256": "85de3935be8bee50dbc240720f302da2007a2bfd92f5cebb5fe7e909931d9744",
       "description": "First-run guide with language, hardware, and engine setup"
     },
     {
@@ -108,9 +108,9 @@
       "path": "docs/screenshots/mobile.png",
       "route": "#/sessions",
       "viewport": "390x844",
-      "bytes": 62092,
-      "sha256": "84ed5f85e4990de1f80b1f2380b65bc63091110dba9726a5a75c239e118a735d",
-      "description": "Mobile PWA bottom tab layout with unified discussions and Codeman sessions"
+      "bytes": 67435,
+      "sha256": "30127405186e234f6cb871e14223e6edb6f391171e72d326b7e39be5c22fd472",
+      "description": "Mobile PWA session list with Discussions, Agents, Inbox, Files, Machines, and Usage"
     }
   ]
 }

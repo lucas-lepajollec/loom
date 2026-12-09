@@ -1,0 +1,6 @@
+code-editor.mjs bundles CodeMirror 6 (@codemirror/state, view, commands,
+language, autocomplete, search, legacy-modes, lang-javascript, lang-go,
+lang-python, lang-rust, lang-html, lang-css, lang-json, lang-yaml, lang-sql,
+lang-markdown, lang-cpp, lang-xml, and @lezer/*; MIT, Marijn Haverbeke and
+contributors). Rebuild with tools/code-editor/build.sh. Loaded only by the
+Files page when opening code or raw text files.

@@ -110,6 +110,15 @@ test('?lang=fr renders localized French Pass 9 demo chrome', () => {
   assert.match(env.chip.innerHTML, />DÉMO</);
 });
 
+test('demo and embedded Loom load the same UI stylesheets in order', () => {
+  const stylesheets = (url) => [...readFileSync(url, 'utf8').matchAll(/href="(\/next\/css\/[^"\s]+)"/g)]
+    .map(([, href]) => href);
+  assert.deepEqual(
+    stylesheets(new URL('../index.html', import.meta.url)),
+    stylesheets(new URL('../../internal/loom/ui/next/index.html', import.meta.url)),
+  );
+});
+
 test('demo static shell enforces 3-layer noindex, CSP, clean favicon, and zero private IPs', () => {
   const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const vercelJson = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));

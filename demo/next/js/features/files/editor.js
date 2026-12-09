@@ -8,7 +8,8 @@ import { Icon } from '../../ui/icons.js';
 import { DropdownButton, Menu } from '../../ui/controls.js';
 import { prompt } from '../../ui/dialog.js';
 import { post } from '../../core/api.js';
-import { scopeQuery } from './page.js';
+import { fileQuery, useFileLocation } from './location.js';
+import { CodeEditor } from './code-editor.js';
 
 export const isNote = p => /\.(md|markdown)$/i.test(p);
 let lib = null;
@@ -16,7 +17,7 @@ const loadLib = () => (lib = lib || import('/next/vendor/editor/editor.mjs'));
 
 // Les images d'une note sont lues dans le second cerveau, relativement à la
 // note ; les images externes ne sont pas chargées (rien ne sort de Loom).
-function resolveSrc(src, notePath) {
+function resolveSrc(src, notePath, location) {
   const s = String(src || '');
   if (!s || /^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith('//')) return '';
   const base = notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/')).split('/') : [];
@@ -24,7 +25,7 @@ function resolveSrc(src, notePath) {
   for (const seg of s.replace(/^\/+/, '').split('/')) {
     if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(decodeURIComponent(seg));
   }
-  return '/api/files/raw?path=' + encodeURIComponent(parts.join('/')) + scopeQuery('&');
+  return '/api/files/raw?path=' + encodeURIComponent(parts.join('/')) + fileQuery(location, '&');
 }
 
 // Blocs proposés par « / » et par le menu de style.
@@ -40,6 +41,7 @@ const BLOCKS = [
   { id: 'code', label: () => t('files.block_code'), mark: '{ }', hint: '```', run: c => c.toggleCodeBlock() },
   { id: 'hr', label: () => t('files.block_divider'), mark: '—', hint: '---', run: c => c.setHorizontalRule() },
   { id: 'table', label: () => t('files.block_table'), mark: '⊞', run: c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }) },
+  { id: 'image', label: () => t('files.image'), mark: '◫', action: ed => askImage(ed) },
 ];
 // Le Markdown enregistré garde une seule ligne vide entre deux blocs (hors
 // blocs de code) et finit par un retour à la ligne.
@@ -61,17 +63,47 @@ async function askImage(editor) {
   if (src) editor.chain().focus().setImage({ src }).run();
 }
 
+// Bureau : bulle de formatage discrète au-dessus de la sélection (façon Notion /
+// Linear), les blocs passant par « / ». Mobile : barre ancrée compacte en bas.
 function Toolbar({ editor, narrow }) {
   const [, tick] = useState(0);
   const [style, setStyle] = useState(null);
-  useEffect(() => { const f = () => tick(n => n + 1); editor.on('transaction', f); return () => editor.off('transaction', f); }, [editor]);
+  const [pos, setPos] = useState(null);
+  useEffect(() => {
+    const sync = () => {
+      tick(n => n + 1);
+      if (narrow) return;
+      const { from, to, empty } = editor.state.selection;
+      if (empty || editor.isActive('codeBlock')) { setPos(null); setStyle(null); return; }
+      try {
+        const a = editor.view.coordsAtPos(from);
+        const b = editor.view.coordsAtPos(to);
+        const midX = (a.left + b.right) / 2;
+        const topY = Math.min(a.top, b.top);
+        const x = Math.max(150, Math.min(innerWidth - 150, midX));
+        const y = topY > 64 ? topY - 46 : Math.max(a.bottom, b.bottom) + 8;
+        setPos({ x, y });
+      } catch (_) { setPos(null); }
+    };
+    const hide = () => { if (!narrow) { setPos(null); setStyle(null); } };
+    editor.on('transaction', sync);
+    editor.on('selectionUpdate', sync);
+    editor.on('blur', hide);
+    return () => {
+      editor.off('transaction', sync);
+      editor.off('selectionUpdate', sync);
+      editor.off('blur', hide);
+    };
+  }, [editor, narrow]);
+  if (!narrow && !pos) return null;
   const on = (name, attrs) => editor.isActive(name, attrs);
   const level = [1, 2, 3].find(l => on('heading', { level: l }));
   const styleLabel = (BLOCKS.find(b => b.id === (level ? 'h' + level : 'p')) || BLOCKS[0]).label();
   const btn = (label, active, run, body) => html`<button type="button" class="icon-btn fl-tb-b" aria-label=${label} title=${label} aria-pressed=${String(!!active)}
     onMouseDown=${e => e.preventDefault()} onClick=${run}>${body}</button>`;
   const c = () => editor.chain().focus();
-  return html`<div class=${cls('fl-toolbar', narrow && 'docked')} role="toolbar" aria-label=${t('files.format')}>
+  return html`<div class=${cls('fl-toolbar', narrow ? 'docked' : 'bubble')} role="toolbar" aria-label=${t('files.format')}
+      style=${!narrow && pos ? `left:${pos.x}px;top:${pos.y}px` : undefined}>
     <${DropdownButton} class="sm fit" open=${style} onMouseDown=${e => e.preventDefault()} onClick=${e => setStyle(e.currentTarget)}>${styleLabel}</${DropdownButton}>
     ${style && html`<${Menu} anchor=${style} onClose=${() => setStyle(null)} items=${BLOCKS.slice(0, 4).map(b => ({ label: b.label(), icon: (b.id === 'p' ? !level : level === +b.id.slice(1)) ? 'check' : '', run: () => b.run(c()).run() }))} />`}
     <i class="fl-tb-sep"></i>
@@ -80,17 +112,9 @@ function Toolbar({ editor, narrow }) {
     ${btn(t('files.strike'), on('strike'), () => c().toggleStrike().run(), html`<s>S</s>`)}
     ${btn(t('files.code'), on('code'), () => c().toggleCode().run(), html`<span class="mono">${'</>'}</span>`)}
     ${btn(t('files.link'), on('link'), () => askLink(editor), html`<${Icon} n="link" />`)}
-    <i class="fl-tb-sep"></i>
+    ${narrow && html`<i class="fl-tb-sep"></i>
     ${btn(t('files.block_bullets'), on('bulletList'), () => c().toggleBulletList().run(), html`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5.5h9M8 10h9M8 14.5h9"/><circle cx="4" cy="5.5" r=".9"/><circle cx="4" cy="10" r=".9"/><circle cx="4" cy="14.5" r=".9"/></svg>`)}
-    ${btn(t('files.block_numbers'), on('orderedList'), () => c().toggleOrderedList().run(), html`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5.5h9M8 10h9M8 14.5h9M3.5 4.5l1-.8v3.6M3.3 12.8a1 1 0 0 1 1.9.4l-1.9 2.3h2"/></svg>`)}
-    ${btn(t('files.block_tasks'), on('taskList'), () => c().toggleTaskList().run(), html`<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M6.5 10l2.5 2.5 4.5-5"/></svg>`)}
-    ${!narrow && html`<i class="fl-tb-sep"></i>
-    ${btn(t('files.block_quote'), on('blockquote'), () => c().toggleBlockquote().run(), html`<span class="fl-tb-q">“</span>`)}
-    ${btn(t('files.block_divider'), false, () => c().setHorizontalRule().run(), html`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14"/></svg>`)}
-    ${btn(t('files.block_table'), on('table'), () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), html`<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 8.5h14M3 12.5h14M8.5 4v12"/></svg>`)}
-    ${btn(t('files.image'), false, () => askImage(editor), html`<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="8.5" r="1.3"/><path d="M17 13l-4-4-7 7"/></svg>`)}
-    <i class="fl-tb-sep"></i>
-    ${btn(t('files.undo'), false, () => c().undo().run(), html`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5L3.5 8.5 7 12M3.5 8.5H12a4.5 4.5 0 0 1 0 9h-2"/></svg>`)}`}
+    ${btn(t('files.block_tasks'), on('taskList'), () => c().toggleTaskList().run(), html`<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M6.5 10l2.5 2.5 4.5-5"/></svg>`)}`}
   </div>`;
 }
 
@@ -108,7 +132,7 @@ function SlashMenu({ editor, slash, pick, setIndex }) {
 
 // Enregistrement : 0,9 s après la dernière frappe. Un conflit (la note a
 // changé ailleurs) arrête l'enregistrement jusqu'au choix de l'utilisateur.
-function useSaver({ path, file, onState, onSaved }) {
+function useSaver({ path, file, location, onState, onSaved }) {
   const modified = useRef(file.modified);
   const timer = useRef(0), pending = useRef(null), blocked = useRef(false);
   const flush = async force => {
@@ -116,7 +140,7 @@ function useSaver({ path, file, onState, onSaved }) {
     if (pending.current === null) return;
     const content = pending.current;
     onState('saving');
-    const r = await post('/api/files/write' + scopeQuery(), { path, content, modified: force ? 0 : modified.current });
+    const r = await post('/api/files/write' + fileQuery(location), { path, content, modified: force ? 0 : modified.current });
     if (r.conflict) { blocked.current = true; onState('conflict'); return; }
     if (r.ok === false) { onState('dirty'); return; }
     if (pending.current === content) pending.current = null;
@@ -146,7 +170,8 @@ export function NoteEditor({ path, file, raw, onState, onSaved, onReload, narrow
   const slashRef = useRef(null);
   const setSlash = s => { slashRef.current = s; setSlashState(s); };
   const state = s => { setConflict(s === 'conflict'); onState(s); };
-  const saver = useSaver({ path, file, onState: state, onSaved });
+  const location = useFileLocation();
+  const saver = useSaver({ path, file, location, onState: state, onSaved });
 
   // Menu « / » : un paragraphe qui ne contient que « /mot » avant le curseur.
   const updateSlash = ed => {
@@ -162,14 +187,24 @@ export function NoteEditor({ path, file, raw, onState, onSaved, onReload, narrow
     setSlash({ from: $from.start(), to: $from.pos, items, index: Math.min(slashRef.current?.index || 0, Math.max(0, items.length - 1)),
       x: Math.min(at.left, innerWidth - 272), y: below ? at.bottom + 6 : Math.max(8, at.top - height - 6) });
   };
-  const pickBlock = (ed, b) => { const s = slashRef.current; if (!s) return; b.run(ed.chain().focus().deleteRange({ from: s.from, to: s.to })).run(); setSlash(null); };
+  const pickBlock = (ed, b) => {
+    const s = slashRef.current;
+    if (!s) return;
+    setSlash(null);
+    if (b.action) {
+      ed.chain().focus().deleteRange({ from: s.from, to: s.to }).run();
+      b.action(ed);
+      return;
+    }
+    b.run(ed.chain().focus().deleteRange({ from: s.from, to: s.to })).run();
+  };
 
   useEffect(() => {
     if (raw) return;
     let ed = null, alive = true;
     loadLib().then(m => {
       if (!alive || !host.current) return;
-      const NoteImage = m.Image.extend({ renderHTML({ HTMLAttributes }) { return ['img', { ...HTMLAttributes, src: resolveSrc(HTMLAttributes.src, path) }]; } });
+      const NoteImage = m.Image.extend({ renderHTML({ HTMLAttributes }) { return ['img', { ...HTMLAttributes, src: resolveSrc(HTMLAttributes.src, path, location) }]; } });
       ed = new m.Editor({
         element: host.current,
         extensions: [
@@ -202,8 +237,8 @@ export function NoteEditor({ path, file, raw, onState, onSaved, onReload, narrow
   }, [raw]);
 
   const conflictBar = conflict && html`<${Conflict} onReload=${onReload} onKeep=${() => saver.flush(true)} />`;
-  if (raw) return html`<div class="fl-body fl-raw">${conflictBar}
-    <textarea class="fl-raw-in mono" spellcheck="false" aria-label=${path} defaultValue=${file.content} onInput=${e => saver.change(e.target.value)}></textarea></div>`;
+  if (raw) return html`<${CodeEditor} path=${path} content=${file.content} conflictBar=${conflictBar}
+    onChange=${v => saver.change(v)} onSave=${() => saver.flush(false)} />`;
   return html`<div class="fl-body">
     ${conflictBar}
     ${editor && html`<${Toolbar} editor=${editor} narrow=${narrow} />`}

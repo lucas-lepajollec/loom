@@ -4,7 +4,7 @@
     <img src="docs/brand/loom-mark.svg" alt="Loom logo" width="84" />
   </picture>
   <h1>Loom</h1>
-  <p><strong>A local-first AI control station for local &amp; cloud models, Codeman coding agents, Second Brain notes, and homelab machines.</strong></p>
+  <p><strong>A local-first AI control station for local &amp; cloud models, coding agents, Markdown files, and paired machines.</strong></p>
   <p>
     <a href="https://loom.lucas-homelab.fr">Website</a> ·
     <a href="https://demo.loom.lucas-homelab.fr">Live demo</a> ·
@@ -16,14 +16,14 @@
     <img src="https://img.shields.io/badge/runtime-single_Go_binary-0f172a.svg" alt="Single Go binary" />
     <img src="https://img.shields.io/badge/self--hosted-loopback--first-16a34a.svg" alt="Self-hosted, loopback-first" />
   </p>
-  <img src="docs/screenshots/chat.png" alt="Loom unified discussion view with folders, local model selector, and VRAM inspector" width="1200" />
+  <img src="docs/screenshots/chat.png" alt="Loom conversation about GPU memory with the fictional local Qwen model" width="1200" />
 </div>
 
 ## Overview
 
-Loom is a single self-hosted Go binary with an embedded web interface and installable mobile web app (PWA). It brings local inference (`llama.cpp` and `vLLM`), cloud Chat Completions providers, [Codeman](https://github.com/Ark0N/Codeman) coding-agent sessions, a Markdown Files workspace, multi-machine node management, local voice, and an authenticated MCP gateway into one calm, owner-controlled workspace.
+Loom is a single self-hosted Go binary with an embedded web interface and installable mobile web app (PWA). It brings local inference (`llama.cpp` and `vLLM`), cloud Chat Completions providers, coding-agent sessions run by Loom, a Markdown Files workspace, multi-machine node management, local voice, and an authenticated MCP gateway into one calm, owner-controlled workspace.
 
-- **Single session list**: switch between local or cloud models inside the same discussion, or drive Codeman agent sessions (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, Pi…) from the same folder-organized sidebar.
+- **Single session list**: switch between local or cloud models inside the same discussion, or drive coding-agent sessions (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, Pi…) from the same folder-organized sidebar.
 - **No forced cloud or telemetry**: binds to `127.0.0.1` by default, requires explicit confirmation before sharing portable conversation turns with any external provider, and keeps private reasoning blocks local.
 - **Built for daily self-hosted operation**: single binary on Linux, macOS, and Windows (x86-64 and ARM64), native PTY/ConPTY terminals, multi-machine capability nodes, and a phone-first PWA.
 
@@ -34,8 +34,8 @@ All screenshots below are captured reproducibly from Loom's isolated, fictional 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/agents.png" alt="Codeman Agents control center with active sessions, approvals, and harnesses" /><br />
-      <sub><strong>Agents (Codeman)</strong> — Live sessions, approvals, harnesses, and schedules.</sub>
+      <img src="docs/screenshots/agents.png" alt="Loom Agents overview with active sessions, approvals, and CLI harnesses" /><br />
+      <sub><strong>Agents</strong> — Live sessions, approvals, harnesses, and schedules.</sub>
     </td>
     <td width="50%">
       <img src="docs/screenshots/files.png" alt="Files Second Brain Markdown workspace with rich editor" /><br />
@@ -45,7 +45,7 @@ All screenshots below are captured reproducibly from Loom's isolated, fictional 
   <tr>
     <td width="50%">
       <img src="docs/screenshots/machines.png" alt="Machines fleet overview with capability bricks and telemetry" /><br />
-      <sub><strong>Machines &amp; Nodes</strong> — Per-machine capability bricks (local AI, voice, Codeman, files, terminals).</sub>
+      <sub><strong>Machines &amp; Nodes</strong> — Per-machine capability bricks (local AI, voice, agents, files, terminals).</sub>
     </td>
     <td width="50%">
       <img src="docs/screenshots/activity.png" alt="Activity multi-harness quotas and usage tracking" /><br />
@@ -64,7 +64,7 @@ All screenshots below are captured reproducibly from Loom's isolated, fictional 
         <sub><strong>Models</strong> — Hugging Face GGUF library, presets, and advisory VRAM estimator.</sub>
       </td>
       <td width="50%">
-        <img src="docs/screenshots/engines.png" alt="Engine router runtime, parallel slots, and OpenAI /v1 API" /><br />
+        <img src="docs/screenshots/engines.png" alt="Active inference engine, resources, and installed engines by machine" /><br />
         <sub><strong>Engine &amp; /v1 API</strong> — Router mode, parallel slots, idle VRAM unload, and named API keys.</sub>
       </td>
     </tr>
@@ -80,8 +80,8 @@ All screenshots below are captured reproducibly from Loom's isolated, fictional 
     </tr>
     <tr>
       <td colspan="2" align="center">
-        <img src="docs/screenshots/mobile.png" alt="Loom installable mobile PWA with Sessions, Inbox, Usage, and More tabs" width="320" /><br />
-        <sub><strong>Mobile PWA</strong> — Bottom navigation (Sessions, Inbox, Usage, More) and one-tap agent approvals.</sub>
+        <img src="docs/screenshots/mobile.png" alt="Loom mobile PWA session list with Sessions, Inbox, Files, Machines, and Usage tabs" width="320" /><br />
+        <sub><strong>Mobile PWA</strong> — Bottom navigation (Sessions, Inbox, Files, Machines, Usage) and one-tap agent approvals.</sub>
       </td>
     </tr>
   </table>
@@ -90,12 +90,12 @@ All screenshots below are captured reproducibly from Loom's isolated, fictional 
 ## Highlights
 
 - **Local &amp; Cloud Discussions**: install, compile, or update `llama.cpp` and `vLLM` (CUDA/ROCm on Linux), link remote OpenAI-compatible servers or another Loom engine, and connect cloud Chat Completions providers in the same thread with explicit external-sharing confirmation.
-- **Agents via Codeman**: manage an independent Codeman server from Loom — unified session list, WebGL + low-latency terminal (`xterm-zerolag-input`), tmux-style multi-pane grid, pending approvals, cron schedules, and reboot session recovery.
+- **Coding agents**: run native agent CLIs with Loom’s integrated engine or connect an optional [Codeman](https://github.com/Ark0N/Codeman) server — unified session list, WebGL + low-latency terminal (`xterm-zerolag-input`), tmux-style multi-pane grid, pending approvals, cron schedules, and reboot session recovery.
 - **Files (Second Brain)**: confined `os.Root` Markdown workspace with a rich TipTap editor, slash commands, conflict detection, and remote file browsing across paired nodes.
-- **Machines &amp; Nodes**: view each host as capability bricks (local AI, voice, Codeman, files, terminals, observation), pair remote machines with single-use codes via `loom node`, or connect over SSH.
+- **Machines &amp; Nodes**: view each host as capability bricks (local AI, voice, agents, files, terminals, observation), pair remote machines with single-use codes via `loom node`, or connect over SSH.
 - **Activity, Quotas &amp; Model Watch**: local and cloud token usage, multi-harness subscription quotas (Claude, Codex, Antigravity, Copilot) with pace projection, and Model Watch powered by OpenRouter and the Epoch Capabilities Index.
 - **Voice (Jarvis) &amp; Mobile PWA**: optional local STT/TTS via `sherpa-onnx` with spoken profiles and built-in optional HTTPS (port `2543`), installable iPhone/Android PWA, and opt-in ntfy, webhook, and Web Push notifications.
-- **Authenticated MCP Agent Access (`/mcp/loom`)**: expose controlled machine, overview, and Codeman MCP tools to external agents with revocable tokens, per-machine capability policies, and in-app bell/Inbox approvals.
+- **Authenticated MCP Agent Access (`/mcp/loom`)**: expose controlled machine, overview, and agent MCP tools to external agents with revocable tokens, per-machine capability policies, and in-app bell/Inbox approvals.
 - **OpenAI-Compatible `/v1` API**: stream-safe model swaps, background priorities, idle VRAM unload, and separate named `/v1` keys with usage limits.
 - **English &amp; French UI**: English default with full French parity in Settings and the first-run guide.
 
@@ -159,7 +159,7 @@ See [SECURITY.md](SECURITY.md) for private vulnerability reporting and [Control 
 | Server &amp; Control Plane | Go `1.26+` (`cmd/loom`, `internal/loom`), `bbolt` transactional storage, Argon2id sessions, capability policy engine |
 | Embedded Web UI &amp; PWA | Zero-build Preact + HTM ES modules (`internal/loom/ui/next`), TipTap editor, xterm.js + WebGL/`xterm-zerolag-input`, self-hosted Geist fonts |
 | Inference &amp; Voice | Supervised `llama.cpp` / `vLLM` adapters, OpenAI `/v1` router, optional `sherpa-onnx` STT/TTS workers |
-| Agents &amp; Nodes | Codeman HTTP/SSE/WebSocket gateway (`/api/codeman/*`), paired `loom node` workers, PTY/ConPTY/SSH terminals, `/mcp/loom` Streamable HTTP MCP gateway |
+| Agents &amp; Nodes | Integrated agent engine and HTTP/SSE/WebSocket gateway (`/api/codeman/*`), paired `loom node` workers, PTY/ConPTY/SSH terminals, `/mcp/loom` Streamable HTTP MCP gateway |
 
 Internal reference docs: [Architecture](docs/architecture.md) · [Workspace contracts](docs/workspace-architecture.md) · [Engines](docs/engines.md) · [Terminals](docs/terminals.md) · [Files](docs/files.md) · [Agent access (MCP)](docs/agent-access.md) · [Policy](docs/policy.md) · [Voice](docs/voice.md) · [Notifications](docs/notifications.md)
 
@@ -179,7 +179,7 @@ CI runs Go race tests, `go vet`, Windows/macOS cross-compilation, `govulncheck`,
 
 ## Public demo
 
-Try Loom safely in your browser at **[demo.loom.lucas-homelab.fr](https://demo.loom.lucas-homelab.fr)** — a 100% client-side simulation of the real interface with fictional models, discussions, Codeman agent sessions, Second Brain notes, and nodes. No inference runs, no personal data or real hosts are used, and the **Reset** button restores the initial workspace at any time. See [demo/README.md](demo/README.md) to preview locally.
+Try Loom safely in your browser at **[demo.loom.lucas-homelab.fr](https://demo.loom.lucas-homelab.fr)** — a 100% client-side simulation of the real interface with fictional models, discussions, agent sessions, Second Brain notes, and nodes. No inference runs, no personal data or real hosts are used, and the **Reset** button restores the initial workspace at any time. See [demo/README.md](demo/README.md) to preview locally.
 
 ## Documentation and community
 
