@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **3D previews**: horizontal drag and the Left/Right keys follow the pointer
+  like the vertical axis and zoom.
+- **Pinned previews**: the Preview tab of the side panel now really scrolls
+  on desktop (the pane kept the overflow lock of single previews).
 - **3D previews**: dragging up now tilts the model up (and the Up arrow
   matches), and scrolling up zooms in, instead of the inverted controls.
 - **Pinned previews**: the Preview tab scrolls when several items are pinned.
