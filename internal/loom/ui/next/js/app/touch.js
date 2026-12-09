@@ -1,6 +1,7 @@
 import { useRef } from '../core/lib.js';
 import { app, phoneBack, phoneTab } from '../core/state.js';
 import { isPhone } from '../core/viewport.js';
+import { openPhoneDrawer } from './phone-nav.js';
 
 // Écrans tactiles, surtout iOS (Safari, Brave, Chrome : tous WebKit sur iPhone).
 // Loom est une application plein écran : le document lui-même ne doit jamais
@@ -109,31 +110,50 @@ function swipeBack() {
     if (rail.matches('.cm-term-box,.term-box,.xterm')) return true;
     return rail.scrollWidth > rail.clientWidth + 2 && rail.scrollLeft > 0;
   };
+  // L'écran suit le doigt (retour) ; sur un onglet, le geste ouvre le menu.
+  let page = null, drawer = false;
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const follow = x => {
+    if (!page || reduced()) return;
+    page.style.transition = 'none';
+    page.style.transform = `translateX(${Math.max(0, x)}px)`;
+  };
+  const settle = (away, done) => {
+    const el = page; page = null;
+    if (!el || reduced()) { done?.(); return; }
+    el.style.transition = 'transform .28s cubic-bezier(.32,.72,0,1)';
+    el.style.transform = away ? 'translateX(100%)' : '';
+    setTimeout(() => { done?.(); el.style.transition = ''; el.style.transform = ''; }, away ? 240 : 300);
+  };
   document.addEventListener('touchstart', e => {
     const p = e.touches[0];
     const inside = e.target.closest('.app,.scrim');
-    const layer = document.querySelector('.scrim,.voice-mode');
-    origin = isPhone() && inside && !blockedSwipe(e.target) && e.touches.length === 1 && p.clientX <= 24 &&
-      (layer || !phoneTab(app.get().route)) ? p : null;
+    const layer = document.querySelector('.scrim,.voice-mode,.phone-drawer');
+    origin = isPhone() && inside && !blockedSwipe(e.target) && e.touches.length === 1 && p.clientX <= 24 ? p : null;
+    drawer = !!origin && !layer && !!phoneTab(app.get().route);
+    page = origin && !layer && !drawer ? document.querySelector('.app.phone-app>.main') : null;
   }, { passive: true, capture: true });
   document.addEventListener('touchmove', e => {
     if (!origin) return;
     const [x, y] = delta(e.touches[0]);
-    if (e.touches.length > 1 || Math.abs(y) > 24 && Math.abs(y) > x) { origin = null; return; }
+    if (e.touches.length > 1 || Math.abs(y) > 24 && Math.abs(y) > x) { origin = null; settle(false); return; }
     if (x > 18 && x > Math.abs(y) * 1.4) {
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
+      follow(x - 18);
     }
   }, { passive: false, capture: true });
-  document.addEventListener('touchcancel', () => { origin = null; }, { passive: true });
+  document.addEventListener('touchcancel', () => { origin = null; settle(false); }, { passive: true });
   document.addEventListener('touchend', e => {
     if (!origin) return;
     const [x, y] = delta(e.changedTouches[0]);
     origin = null;
-    if (x < 70 || x < Math.abs(y) * 1.6) return;
+    if (x < 70 || x < Math.abs(y) * 1.6) { settle(false); return; }
     if (e.cancelable) e.preventDefault();
-    if (document.querySelector('.scrim')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    if (drawer) openPhoneDrawer();
+    else if (document.querySelector('.scrim')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     else if (document.querySelector('.voice-mode')) document.querySelector('.vm-close')?.click();
+    else if (page) settle(true, phoneBack);
     else phoneBack();
   }, { passive: false, capture: true });
 }

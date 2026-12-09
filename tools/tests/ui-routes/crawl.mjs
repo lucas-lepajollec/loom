@@ -614,6 +614,12 @@ try {
         if (await tabBar.isVisible()) throw new Error('Tab bar is visible in a discussion');
         await swipe(page.locator('.chat-view'), [10, 180], [105, 182]);
         await page.locator('.phone-session-list').waitFor();
+        // On a tab page, the same edge swipe opens the side menu.
+        await swipe(page.locator('.phone-session-list'), [10, 300], [120, 302]);
+        await page.locator('.phone-drawer').waitFor();
+        await page.locator('.phone-drawer-close').click();
+        await page.locator('.phone-drawer').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.app')).transform === 'none');
       }
       if (scenario === 'phone-layout' && r === 'inbox') {
         await page.evaluate(() => { location.hash = '#/inbox/fixture-approval'; });

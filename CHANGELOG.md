@@ -13,6 +13,9 @@
   page section uses pill tabs, cards are borderless groups, conversations get
   a floating composer, and the terminal page and sheet close buttons use the
   same round buttons.
+- **Phone**: swiping from the left edge moves the page with the finger and
+  goes back when released far enough; on a tab page the same swipe opens the
+  side menu.
 - **Agents**: what an agent showed with `loom_show` is saved in Loom's data
   folder, so it stays under older answers after Loom restarts or updates.
 - **3D previews**: horizontal drag and the Left/Right keys follow the pointer
