@@ -42,7 +42,7 @@ function composer(mode = 'thread', accepted = false) {
     useStore: (store, select) => select(store.get()), useEffect() {}, useLayoutEffect() {}, useDictation: () => ({}),
     useState: init => { const i = stateIndex++; if (!(i in states)) states[i] = init; return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value; }]; },
     useRef: init => { const i = refIndex++; return refs[i] ||= { current: init }; },
-    Icon: 'Icon', Popover: 'Popover', cls: (...v) => v.filter(Boolean).join(' '),
+    Icon: 'Icon', Popover: 'Popover', Thumb: 'Thumb', openImages() {}, machineFileURL: p => p, IMAGE_EXT: /\.png$/i, cls: (...v) => v.filter(Boolean).join(' '),
     toast: text => notices.push(text), send: async (...args) => { calls.push(args); return accepted; },
   };
   const src = fs.readFileSync(new URL('../next/js/features/chat/composer.js', import.meta.url), 'utf8');

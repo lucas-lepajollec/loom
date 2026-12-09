@@ -4,6 +4,7 @@
 import { t } from '../../core/i18n.js';
 import { html, useState, useEffect, useMemo, useStore, useRef, cls, baseName } from '../../core/lib.js';
 import { Icon, LoomMark } from '../../ui/icons.js';
+import { openImages } from '../../ui/lightbox.js';
 import { Logo } from '../../ui/logo.js';
 import { AmbientField } from '../../ui/ambient.js';
 import { Popover, Menu, Seg } from '../../ui/controls.js';
@@ -418,7 +419,7 @@ export function AgentNewStudio({ onCreated }) {
       </div>
       <div class=${cls('cm-studio-composer composer', over && 'drop-on')} ...${dnd}>
         ${files.length > 0 && html`<div class="cm-attach">${files.map(f => html`<span key=${f.key} class="cm-att" title=${f.name}>
-          ${f.preview ? html`<img src=${f.preview} alt="" />` : html`<${Icon} n="file" />`}
+          ${f.preview ? html`<button type="button" class="cm-att-img" aria-label=${t('lightbox.open', { name: f.name })} onClick=${() => { const list = files.filter(x => x.preview).map(x => ({ key: x.key, name: x.name, src: x.preview })); openImages(list, list.findIndex(x => x.key === f.key)); }}><img src=${f.preview} alt="" /></button>` : html`<${Icon} n="file" />`}
           <span class="trunc">${f.name}</span>
           <button type="button" class="cm-att-x" aria-label=${t('agents.attach.remove')} onClick=${() => dropFile(f.key)}><${Icon} n="close" /></button>
         </span>`)}</div>`}
