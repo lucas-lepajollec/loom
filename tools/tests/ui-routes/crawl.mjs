@@ -106,32 +106,47 @@ try {
     touch('touchend', end);
   }, [from, to]);
   async function checkSessionPreview(page, errors, label) {
-    const tab = page.locator('.up-tab');
-    await page.getByRole('tab', { name: dictionary['agents.insp.preview'], exact: true }).click();
-    const pick = async text => {
-      await tab.locator('.up-picker-button').click();
-      await tab.locator('.up-menu button').filter({ hasText: text }).click();
-    };
-    await pick('fixture.obj');
-    await tab.locator('canvas[tabindex]').waitFor();
-    await tab.getByRole('button', { name: dictionary['preview.wire'] }).click();
-    await pick('fixture.html');
-    await tab.frameLocator('iframe').getByRole('heading', { name: 'Preview fixture' }).waitFor();
-    if (await tab.locator('iframe').getAttribute('sandbox') !== 'allow-scripts') throw new Error('HTML sandbox missing');
-    await tab.getByRole('button', { name: dictionary['agents.preview.raw'] }).click();
-    await tab.locator('pre').filter({ hasText: '<h1>Preview fixture</h1>' }).waitFor();
-
-    await tab.getByRole('button', { name: dictionary['preview.favorite'], exact: true }).click();
-    await tab.locator('.up-picker-button').click();
-    await tab.locator('.up-menu-section').first().getByRole('heading', { name: dictionary['preview.favorites'] }).waitFor();
-    await tab.locator('.up-picker-button').click();
+    // Previews open in the full-screen viewer; only pinned ones stay in the panel.
+    const viewer = page.locator('.lightbox.viewer');
+    const show = (items, index = 0) => page.evaluate(async ([items, index]) => {
+      const { openViewer } = await import('/next/js/features/previews/viewer.js');
+      openViewer(items, index, { id: 'fixture-session-0', agent: true });
+    }, [items, index]);
+    await page.keyboard.press('Escape');
+    await page.locator('.drawer-sheet .cm-panel').waitFor({ state: 'detached' });
+    await show([{ kind: 'file', path: 'fixture.obj', explicitTarget: true }, { kind: 'file', path: 'fixture.html', explicitTarget: true }]);
+    await viewer.locator('canvas[tabindex]').waitFor();
+    await viewer.getByRole('button', { name: dictionary['preview.wire'] }).click();
+    await viewer.getByRole('button', { name: dictionary['lightbox.next'] }).click();
+    await viewer.frameLocator('iframe').getByRole('heading', { name: 'Preview fixture' }).waitFor();
+    if (await viewer.locator('iframe').getAttribute('sandbox') !== 'allow-scripts') throw new Error('HTML sandbox missing');
+    await viewer.getByRole('button', { name: dictionary['agents.preview.raw'] }).click();
+    await viewer.locator('pre').filter({ hasText: '<h1>Preview fixture</h1>' }).waitFor();
+    await viewer.getByRole('button', { name: dictionary['viewer.pin'] }).click();
+    await inspect(page, errors, label + ' viewer');
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({ state: 'detached' });
 
     await page.evaluate(async id => {
       const { openPreview } = await import('/next/js/features/agents/panel-state.js');
       openPreview(id, '/workspace/control/Outside note.md');
     }, 'fixture-session-0');
-    await tab.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
-    if (await tab.getByText('status: active').count()) throw new Error('Rendered Markdown showed frontmatter');
+    await viewer.getByRole('heading', { name: 'Attachment fixture' }).waitFor();
+    if (await viewer.getByText('status: active').count()) throw new Error('Rendered Markdown showed frontmatter');
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({ state: 'detached' });
+
+    // The Preview tab exists only while something is pinned.
+    await page.locator('.phone-session-head button').last().click();
+    await page.locator('.drawer-sheet .cm-panel').waitFor();
+    await page.getByRole('tab', { name: dictionary['agents.insp.preview'], exact: true }).click();
+    const pin = page.locator('.pv-pin');
+    await pin.filter({ hasText: 'fixture.html' }).waitFor();
+    await inspect(page, errors, label + ' pinned previews');
+    await pin.getByRole('button', { name: dictionary['viewer.unpin'] }).click();
+    await page.getByRole('tab', { name: dictionary['agents.insp.preview'], exact: true }).waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await page.locator('.drawer-sheet .cm-panel').waitFor({ state: 'detached' });
 
     const upstream = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY' });
@@ -141,25 +156,19 @@ try {
     try {
       // Use the actual authenticated ticket, listener and frame policy.
       await page.route('**/api/previews', route => route.continue());
-      await page.route('**/api/previews/ports?*', route => route.fulfill({ json: { ok: true, ports: [upstream.address().port] } }));
-      await pick(dictionary['preview.add_web']);
-      await tab.getByRole('button', { name: ':' + upstream.address().port }).click();
-      await tab.getByRole('button', { name: dictionary['previews.open'] }).click();
-      const frame = tab.frameLocator('iframe');
+      await show([{ kind: 'port', target: 'local', port: upstream.address().port, path: '/' }]);
+      const frame = viewer.frameLocator('iframe');
       await frame.getByRole('heading', { name: 'Development fixture' }).waitFor();
       await frame.getByLabel('Draft').fill('keep');
-      await tab.getByRole('button', { name: dictionary['preview.expand'] }).click();
-      if (await frame.getByLabel('Draft').inputValue() !== 'keep') throw new Error('Expanding restarted the preview');
-      await tab.getByLabel(dictionary['preview.viewport']).selectOption('desktop');
+      await viewer.getByLabel(dictionary['preview.viewport']).selectOption('desktop');
       if (await frame.locator('html').evaluate(el => el.clientWidth) !== 1280) throw new Error('Wrong desktop viewport');
-      await tab.getByRole('button', { name: dictionary['preview.rotate'] }).click();
-      await inspect(page, errors, label + ' expanded preview');
-      await page.keyboard.press('Escape');
-      await tab.getByRole('button', { name: dictionary['preview.expand'] }).waitFor();
-      await tab.getByLabel(dictionary['preview.path']).fill('/about');
-      await tab.getByRole('button', { name: dictionary['preview.go'], exact: true }).click();
+      await viewer.getByRole('button', { name: dictionary['preview.rotate'] }).click();
+      await inspect(page, errors, label + ' web preview');
+      await viewer.getByLabel(dictionary['preview.path']).fill('/about');
+      await viewer.getByRole('button', { name: dictionary['preview.go'], exact: true }).click();
       await frame.getByText('About fixture', { exact: true }).waitFor();
-      await tab.getByRole('button', { name: dictionary['agents.preview.close'] }).click();
+      await viewer.getByRole('button', { name: dictionary['lightbox.close'] }).click();
+      await viewer.waitFor({ state: 'detached' });
     } finally { upstream.closeAllConnections(); upstream.close(); }
   }
   let checks = 0;
