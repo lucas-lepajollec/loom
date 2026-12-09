@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Agents**: what an agent showed with `loom_show` is saved in Loom's data
+  folder, so it stays under older answers after Loom restarts or updates.
 - **3D previews**: horizontal drag and the Left/Right keys follow the pointer
   like the vertical axis and zoom.
 - **Pinned previews**: the Preview tab of the side panel now really scrolls

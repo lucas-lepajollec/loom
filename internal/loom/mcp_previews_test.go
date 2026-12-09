@@ -2,6 +2,7 @@ package loom
 
 import (
 	"net/http"
+	"path/filepath"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -72,5 +73,19 @@ func TestPreviewFileInHiddenFolder(t *testing.T) {
 		if _, err := sessionPreviews.update(previewItem{SessionID: "hidden-test", Kind: "file", Path: bad}, false); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}
+	}
+}
+
+func TestPreviewRegistryPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session-previews.json")
+	first := previewRegistry{items: map[string][]previewItem{}}
+	first.persist(path)
+	if _, err := first.update(previewItem{SessionID: "kept", Kind: "file", Path: "/tmp/shot.png"}, false); err != nil {
+		t.Fatal(err)
+	}
+	second := previewRegistry{items: map[string][]previewItem{}}
+	second.persist(path)
+	if list := second.list("kept"); len(list) != 1 || list[0].Path != "/tmp/shot.png" {
+		t.Fatal(list)
 	}
 }
