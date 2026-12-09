@@ -20,7 +20,8 @@ import { agents, stateOf, capsOf, cliOf, pendingFor, approvalsFor } from './stor
 import { agentDraftKey, interrupt } from './actions.js';
 import { SessionApprovals } from './approvals.js';
 import { AgentTerminal } from './terminal.js';
-import { filesOf, hasFiles, quotePath, uploadFiles } from './attach.js';
+import { filesOf, hasFiles, quotePath, uploadFiles, sessionFileURL } from './attach.js';
+import { openImages, IMAGE_EXT } from '../../ui/lightbox.js';
 import { buildTurns, changedFiles, duration } from '../conversation/turns.js';
 import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom } from '../conversation/kit.js';
 import { WorkItems, CommandTurn } from '../conversation/work.js';
@@ -141,6 +142,14 @@ function setAttachments(id, fn) {
   } catch (_) {}
 }
 
+// Aperçu d'une pièce jointe image : l'aperçu local tant qu'il existe, puis le
+// fichier déposé dans la session (après un rechargement de la page).
+const imageOf = (f, sid) => f.preview || (f.path && (f.image || IMAGE_EXT.test(f.path)) ? sessionFileURL(sid, f.path) : '');
+function showImages(files, f, sid) {
+  const list = files.map(x => ({ key: x.key, name: x.name, src: imageOf(x, sid) })).filter(x => x.src);
+  openImages(list, list.findIndex(x => x.key === f.key));
+}
+
 export function Composer({ session, onTerminal, compact, phone, waiting }) {
   const state = stateOf(session);
   // Un menu ouvert dans le CLI prend ses touches : les réglages attendent.
@@ -222,7 +231,7 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
       ${slash.view}
       <div class=${cls('composer', over && 'drop-on')}>
         ${files.length > 0 && html`<div class="cm-attach">${files.map(f => html`<span key=${f.key} class=${cls('cm-att', !f.path && 'busy')} title=${f.path || f.name}>
-          ${f.preview ? html`<img src=${f.preview} alt="" />` : html`<${Icon} n="file" />`}
+          ${imageOf(f, sid) ? html`<button type="button" class="cm-att-img" aria-label=${t('lightbox.open', { name: f.name })} onClick=${() => showImages(files, f, sid)}><img src=${imageOf(f, sid)} alt="" /></button>` : html`<${Icon} n="file" />`}
           <span class="trunc">${f.name}</span>${!f.path && html`<span class="spinner"></span>`}
           <button type="button" class="cm-att-x" aria-label=${t('agents.attach.remove')} onClick=${() => drop(f.key)}><${Icon} n="close" /></button></span>`)}</div>`}
         <input type="file" multiple ref=${file} hidden onChange=${e => { const list = [...(e.target.files || [])]; e.target.value = ''; add(list); }} />
@@ -253,12 +262,17 @@ export function Composer({ session, onTerminal, compact, phone, waiting }) {
 // Demande de l'utilisateur : les fichiers joints (chemins déposés par Codeman)
 // deviennent des puces ; une interruption est une simple ligne.
 const UPLOAD = /(?:^|\s)(\/\S*\.(?:loom|codeman)-uploads\/\S+)/g;
-function Prompt({ text }) {
+const uploadName = p => p.split('/').pop().replace(/^paste-\d+-/, '');
+function Prompt({ text, sessionId }) {
   if (/^\[Request interrupted by user[^\]]*\]$/.test(text.trim())) return html`<div class="cv-note">${t('conv.interrupted')}</div>`;
   const files = [...text.matchAll(UPLOAD)].map(m => m[1]);
   const rest = text.replace(UPLOAD, ' ').trim();
+  const images = files.filter(f => IMAGE_EXT.test(f)).map(f => ({ path: f, name: uploadName(f), src: sessionFileURL(sessionId, f) }));
+  const others = files.filter(f => !IMAGE_EXT.test(f));
   return html`<div class="msg-user" data-mark="user">
-    ${files.length > 0 && html`<div class="cv-atts">${files.map(f => html`<span class="cv-att" title=${f}><${Icon} n="file" />${f.split('/').pop().replace(/^paste-\d+-/, '')}</span>`)}</div>`}
+    ${images.length > 0 && html`<div class="cv-thumbs">${images.map((im, i) => html`<button type="button" key=${im.path} class="cv-thumb" title=${im.name}
+      aria-label=${t('lightbox.open', { name: im.name })} onClick=${() => openImages(images, i)}><img src=${im.src} alt="" loading="lazy" /></button>`)}</div>`}
+    ${others.length > 0 && html`<div class="cv-atts">${others.map(f => html`<span class="cv-att" title=${f}><${Icon} n="file" />${uploadName(f)}</span>`)}</div>`}
     ${rest && html`<div class="bubble">${rest}</div>`}</div>`;
 }
 
@@ -498,11 +512,11 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
           ${hasPrompt && capsOf(session.mode).transcript === 'screen' && html`<p class="cm-screen-note muted"><${Icon} n="info" />${t('agents.conv.screen_note')}</p>`}
           ${turns.length > count && html`<button type="button" class="cv-more" onClick=${() => { stick.current = false; setCount(count + 30); }}>${t('conv.earlier', { n: turns.length - count })}</button>`}
           ${turns.slice(-count).map(turn => turn.command ? html`<${CommandTurn} key=${turn.key} command=${turn.command} />` : html`<div key=${turn.key} class="cv-pair">
-            <${Prompt} text=${turn.prompt} />
+            <${Prompt} text=${turn.prompt} sessionId=${id} />
             <${Turn} turn=${turn} tools=${turn.live ? tools : EMPTY_TOOLS} waiting=${turn.live && pending > 0} loadDiff=${loadDiff} model=${model} workingDir=${session.workingDir} onPreview=${onPreview} onReview=${onReview} />
           </div>`)}
           ${showSent && html`<div class="cv-pair cv-sent" key="sent">
-            <${Prompt} text=${sent.text} />
+            <${Prompt} text=${sent.text} sessionId=${id} />
             ${!turns.at(-1)?.live && html`<div class="cv-turn msg-ai"><${Step} live since=${sent.at}>${t('conv.working')}</${Step}></div>`}
           </div>`}
         </div>

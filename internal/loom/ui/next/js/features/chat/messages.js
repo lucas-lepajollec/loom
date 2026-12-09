@@ -2,6 +2,7 @@ import { t, getLang } from '../../core/i18n.js';
 // Fil de discussion : rendu des éléments produits par le moteur.
 import { html, useState, useEffect, useRef, useMemo, useStore, cls, fmtTok, fmtSecs } from '../../core/lib.js';
 import { Icon, LoomMark } from '../../ui/icons.js';
+import { Thumb, openImages, machineFileURL, IMAGE_EXT } from '../../ui/lightbox.js';
 import { md, plain } from './md.js';
 import { ToolCard, QuietGroup, Plan, Approval, QUIET } from './tools.js';
 import { post } from '../../core/api.js';
@@ -185,6 +186,21 @@ function Work({ it, render }) {
   </div>`;
 }
 
+// Fichiers joints à un message envoyé : les images en miniatures qui
+// s'ouvrent en grand, les autres en puces.
+function SentFiles({ files }) {
+  const list = files.map(f => {
+    const path = typeof f === 'string' ? f : f.path || '';
+    const name = (typeof f === 'string' ? '' : f.name) || path.split('/').pop();
+    return { path, name, src: IMAGE_EXT.test(path) ? machineFileURL(path) : '' };
+  });
+  const images = list.filter(x => x.src);
+  const pill = x => html`<span class="file-pill"><${Icon} n="file" />${x.name}</span>`;
+  return html`<div class="msg-files">${list.map(x => x.src
+    ? html`<${Thumb} key=${x.path} class="cv-thumb" src=${x.src} name=${x.name} onOpen=${() => openImages(images, images.indexOf(x))} fallback=${pill(x)} />`
+    : pill(x))}</div>`;
+}
+
 async function answer(sessionId, approvalId, optionId) {
   const r = await post('/api/runtime/sessions/approval', { id: sessionId, approval_id: approvalId, option_id: optionId });
   if (!r.ok) toast(r.error || t("chat.messages.reponse_impossible"), 'err');
@@ -223,7 +239,7 @@ export function Messages({ items, gen, compacting, root, sessionId }) {
         const pasted = splitPastedMessage(it.text);
         if (sessionId && it.key === lastUser && !it.pending && !gen) return html`<${EditableUser} key=${i} it=${it} pasted=${pasted} />`;
         return html`<div key=${i} class=${cls('msg-user', it.pending && 'pending')}>
-        ${it.files && it.files.length ? html`<div class="msg-files">${it.files.map(f => html`<span class="file-pill"><${Icon} n="file" />${f.name || String(f).split('/').pop()}</span>`)}</div>` : ''}
+        ${it.files && it.files.length ? html`<${SentFiles} files=${it.files} />` : ''}
         ${pasted.text && html`<div class="bubble">${pasted.text}</div>`}
         ${pasted.files.map(f => f.content === null ? html`<span class="file-pill"><${Icon} n="file" />${f.name}</span>` : html`<${Collapsible} icon="file" label=${f.name}>
           <button class="btn sm" onClick=${() => downloadPaste(f)}>${t('chat.composer.download_text')}</button>

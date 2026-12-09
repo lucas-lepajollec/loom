@@ -3,6 +3,7 @@ import { t } from '../../core/i18n.js';
 // contexte, envoi/arrêt. S'adapte au mode (local natif ou discussion commune).
 import { html, useState, useRef, useEffect, useLayoutEffect, useStore, cls, fmtTok } from '../../core/lib.js';
 import { Icon } from '../../ui/icons.js';
+import { Thumb, openImages, machineFileURL, IMAGE_EXT } from '../../ui/lightbox.js';
 import { Popover, Tip } from '../../ui/controls.js';
 import { toast } from '../../ui/dialog.js';
 import { request, get } from '../../core/api.js';
@@ -40,6 +41,13 @@ async function upload(file) {
     off = end;
   } while (off < file.size);
   return { path, name: file.name };
+}
+
+// Image jointe : l'aperçu local tant qu'il existe, sinon le fichier déposé.
+const imageSrc = f => f.preview || (typeof f.path === 'string' && IMAGE_EXT.test(f.path) ? machineFileURL(f.path) : '');
+function showChatImages(files, f) {
+  const list = files.map(x => ({ f: x, name: x.name, src: imageSrc(x) })).filter(x => x.src);
+  openImages(list, list.findIndex(x => x.f === f));
 }
 
 const EMPTY_RUNTIMES = [];
@@ -123,7 +131,7 @@ export function Composer({ phone, dock, picker } = {}) {
   const workdir = !native && (c.session && c.session.workdir) || '';
   const pick = async e => {
     for (const f of e.target.files || []) {
-      try { const up = await upload(f); setFiles(x => [...x, up]); } catch (err) { toast(f.name + ' : ' + err.message, 'err'); }
+      try { const up = await upload(f); if (/^image\//.test(f.type)) up.preview = URL.createObjectURL(f); setFiles(x => [...x, up]); } catch (err) { toast(f.name + ' : ' + err.message, 'err'); }
     }
     e.target.value = '';
   };
@@ -138,7 +146,7 @@ export function Composer({ phone, dock, picker } = {}) {
   return html`<div class=${cls('composer-wrap cv-comp', phone && 'phone-composer')}>
     <div class="cv-stack">
       <div class="composer">
-        ${files.length ? html`<div class="attach-row">${files.map((f, i) => html`<span class="file-pill"><${Icon} n="file" />${f.name}${typeof f.content === 'string' && html`<button title=${t('chat.composer.download_text')} aria-label=${t('chat.composer.download_text')} onClick=${() => downloadPaste(f)}><${Icon} n="download" /></button>`}<button aria-label="${t("chat.composer.retirer")}" onClick=${() => setFiles(files.filter((_, j) => j !== i))}><${Icon} n="close" /></button></span>`)}</div>` : ''}
+        ${files.length ? html`<div class="attach-row">${files.map((f, i) => html`<span class="file-pill"><${Thumb} class="file-pill-img" src=${imageSrc(f)} name=${f.name} onOpen=${() => showChatImages(files, f)} fallback=${html`<${Icon} n="file" />`} />${f.name}${typeof f.content === 'string' && html`<button title=${t('chat.composer.download_text')} aria-label=${t('chat.composer.download_text')} onClick=${() => downloadPaste(f)}><${Icon} n="download" /></button>`}<button aria-label="${t("chat.composer.retirer")}" onClick=${() => { if (f.preview) URL.revokeObjectURL(f.preview); setFiles(files.filter((_, j) => j !== i)); }}><${Icon} n="close" /></button></span>`)}</div>` : ''}
         <textarea ref=${ta} rows="1" value=${text} onInput=${e => setText(e.target.value)} onKeyDown=${onKey} onPaste=${onPaste} enterkeyhint=${phone ? 'send' : undefined}
           placeholder=${exec.name ? t("chat.composer.ecrire_a") + exec.name + '…' : t('chat.composer.placeholder')} aria-label="${t("chat.composer.message")}"></textarea>
         ${canAttach && html`<input type="file" multiple hidden ref=${fileIn} onChange=${pick} />`}

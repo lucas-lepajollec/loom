@@ -8,6 +8,7 @@ import { AmbientField } from '../ui/ambient.js';
 import { app, phoneParent, phoneDrawerSection, phoneTab, startPolling, setTheme } from '../core/state.js';
 import { usePhone } from '../core/viewport.js';
 import { Layers } from '../ui/dialog.js';
+import { Lightbox } from '../ui/lightbox.js';
 import { Activity } from './activity.js';
 import { Sidebar, useShortcuts } from './shell.js';
 import { init as initChat } from '../features/chat/engine.js';
@@ -111,6 +112,7 @@ function App() {
     <${Palette} />
     <${NewSessionHost} phone=${phone} />
     <${Layers} />
+    <${Lightbox} />
     <${Welcome} />
   </div>`;
 }

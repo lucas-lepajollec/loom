@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Images** you attach open in a full-screen viewer: click a thumbnail in
+  the message field or in a sent message (Agents and Discussions). Arrows go
+  through the images of the message, a click shows the image at full size,
+  Escape closes. Images in a sent message now show as thumbnails instead of
+  a file name.
 - **Unload** reaches linked engines that are not Loom's active engine, such
   as a Strata or Basalt server a discussion loaded: each one under Other
   engines has Unload. The eject button of the sidebar engine card frees the

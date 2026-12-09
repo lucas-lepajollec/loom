@@ -36,3 +36,7 @@ export async function uploadFiles(sessionId, files) {
   }
   return paths;
 }
+
+// Octets d'un fichier joint, lus par le moteur dans le dossier de la session.
+export const sessionFileURL = (sessionId, path) =>
+  '/api/codeman/v1/sessions/' + encodeURIComponent(sessionId) + '/file-raw?' + new URLSearchParams({ path });
