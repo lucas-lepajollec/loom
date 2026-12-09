@@ -58,12 +58,12 @@ function Viewer({ items, index }) {
 }
 
 // Miniature cliquable ; si l'image ne se charge pas, la puce fournie la remplace.
-export function Thumb({ src, name, class: c, onOpen, fallback = null }) {
+export function Thumb({ src, name, class: c, onOpen, onFail, fallback = null }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   if (!src || failed) return fallback;
   return html`<button type="button" class=${c} title=${name} aria-label=${t('lightbox.open', { name })} onClick=${onOpen}>
-    <img src=${src} alt="" loading="lazy" onError=${() => setFailed(true)} /></button>`;
+    <img src=${src} alt="" loading="lazy" onError=${() => { setFailed(true); onFail?.(); }} /></button>`;
 }
 
 // Octets d'un fichier de cette machine, par son chemin absolu (dépôts des Discussions).

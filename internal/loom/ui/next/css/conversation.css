@@ -305,3 +305,26 @@
 .lightbox-nav.next{right:max(10px,env(safe-area-inset-right))}
 .lightbox-nav .ico{width:18px;height:18px}
 @media (max-width:640px){.lightbox-stage{padding:0 0 max(12px,env(safe-area-inset-bottom))}.lightbox-nav{top:auto;bottom:max(16px,env(safe-area-inset-bottom));margin-top:0}}
+
+/* Images d'une réponse : grandes sous le dernier message, repliées ailleurs */
+.cv-media{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}
+.cv-media-item{position:relative;min-width:0}
+.cv-media-img{display:block;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--surface-2);cursor:zoom-in}
+.cv-media-img img{display:block}
+.cv-media.one .cv-media-img img{max-width:100%;max-height:420px;min-width:96px;min-height:64px;object-fit:contain}
+.cv-media.two .cv-media-item{flex:1 1 calc(50% - 4px)}
+.cv-media.two .cv-media-img{width:100%}
+.cv-media.two .cv-media-img img{width:100%;height:240px;object-fit:cover}
+.cv-media.many .cv-media-img img{width:168px;height:168px;object-fit:cover}
+.cv-media.folded .cv-media-img{border-radius:8px;cursor:pointer}
+.cv-media.folded .cv-media-img img{width:44px;height:44px;object-fit:cover}
+.cv-media-img:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cv-media-open{position:absolute;top:8px;right:8px;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;opacity:0;transition:opacity var(--fast)}
+.cv-media-open .ico{width:14px;height:14px}
+.cv-media-item:hover .cv-media-open,.cv-media-open:focus-visible{opacity:1}
+@media (hover:none){.cv-media-open{opacity:1}}
+.cv-media-fold{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px;border:0;background:none;font-size:12px;color:var(--text-3);cursor:pointer}
+.cv-media-fold:hover{color:var(--text)}
+.cv-media-fold .caret{width:12px;height:12px;transition:transform var(--fast)}
+.cv-media.open .cv-media-fold{flex-basis:100%;justify-content:flex-start}
+.cv-media.open .cv-media-fold .caret{transform:rotate(180deg)}

@@ -52,16 +52,21 @@ test('close all and clear history', () => {
   assert.deepEqual(r.open.map(e => e.item.path), ['c.md']);
 });
 
-test('collectTurnMentions reads every turn, edits and local apps, stamped by turn time', () => {
+test('collectTurnMentions reads every turn, visual edits and local apps, stamped by turn time', () => {
   const turns = [
     { key: 't0', start: 1000, end: 1500, prompt: 'go', answer: 'Wrote `docs/plan.md`.', items: [], edits: [] },
-    { key: 't1', start: 2000, end: 2600, prompt: 'run it', answer: 'Running on http://localhost:5173/app', items: [{ k: 'say', text: 'see [notes](docs/notes.md)' }], edits: [{ relPath: 'src/main.go' }] },
+    { key: 't1', start: 2000, end: 2600, prompt: 'run it', answer: 'Running on http://localhost:5173/app', items: [{ k: 'say', text: 'see [notes](docs/notes.md)' }], edits: [{ relPath: 'src/main.go' }, { relPath: 'out/shot.png' }] },
+    { key: 't2', start: 3000, end: 3600, prompt: 'fix', answer: 'Fixed `src/util.go`.', items: [], edits: [{ relPath: 'src/util.go' }, { relPath: 'src/other.go' }] },
   ];
   const found = collectTurnMentions(turns, '/repo');
   const at = key => found.filter(m => (m.item.path === key)).map(m => m.at);
   assert.deepEqual(at('docs/plan.md'), [1500]);
   assert.deepEqual(at('docs/notes.md'), [2600]);
-  assert.deepEqual(at('src/main.go'), [2600]);
+  // Code an agent changed is no preview unless the answer names it.
+  assert.deepEqual(at('src/main.go'), []);
+  assert.deepEqual(at('out/shot.png'), [2600]);
+  assert.deepEqual(at('src/util.go'), [3600]);
+  assert.deepEqual(at('src/other.go'), []);
   const app = found.find(m => m.item.kind === 'port');
   assert.deepEqual(app.item, { kind: 'port', port: 5173, path: '/app' });
 });
