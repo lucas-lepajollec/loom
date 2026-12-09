@@ -59,8 +59,11 @@ func (s *previewRegistry) update(item previewItem, remove bool) (previewItem, er
 		}
 		item.Path = path
 	case "file":
-		rel, err := cleanRel(strings.TrimPrefix(item.Path, "/"))
-		if err != nil || rel == "." || item.Port != 0 {
+		// Only metadata: reading the file goes through the session folder or
+		// the attachment permissions, so hidden folders such as .loom-uploads
+		// are fine here; parent segments are not.
+		rel := strings.Trim(strings.ReplaceAll(item.Path, "\\", "/"), "/")
+		if rel == "" || rel == "." || item.Port != 0 || slices.Contains(strings.Split(rel, "/"), "..") {
 			return item, errors.New("invalid file path")
 		}
 	default:

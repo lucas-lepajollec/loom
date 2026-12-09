@@ -61,3 +61,16 @@ func TestMCPPreviewSuggestionSessionBus(t *testing.T) {
 		t.Fatal("remove did not clear suggestion")
 	}
 }
+
+func TestPreviewFileInHiddenFolder(t *testing.T) {
+	item, err := sessionPreviews.update(previewItem{SessionID: "hidden-test", Kind: "file", Path: "/home/me/project/.loom-uploads/shot.png"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sessionPreviews.update(item, true)
+	for _, bad := range []string{"", "/", "a/../b.png", "..\\b.png"} {
+		if _, err := sessionPreviews.update(previewItem{SessionID: "hidden-test", Kind: "file", Path: bad}, false); err == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}

@@ -32,7 +32,6 @@ function SessionBackgroundTasks({ sessionId, live }) {
   if (!tasks.length) return null;
   return html`<details class="cv-background">
     <summary>
-      <span class="cv-bg-dot" aria-hidden="true"></span>
       <span class="cv-bg-title">${t('conv.background.count', { n: tasks.length })}</span>
       <span class="grow"></span>
       <span class="cv-bg-caret" aria-hidden="true"></span>

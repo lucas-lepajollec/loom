@@ -165,7 +165,7 @@ try {
       await viewer.getByRole('button', { name: dictionary['preview.rotate'] }).click();
       await inspect(page, errors, label + ' web preview');
       await viewer.getByLabel(dictionary['preview.path']).fill('/about');
-      await viewer.getByRole('button', { name: dictionary['preview.go'], exact: true }).click();
+      await viewer.getByLabel(dictionary['preview.path']).press('Enter');
       await frame.getByText('About fixture', { exact: true }).waitFor();
       await viewer.getByRole('button', { name: dictionary['lightbox.close'] }).click();
       await viewer.waitFor({ state: 'detached' });
