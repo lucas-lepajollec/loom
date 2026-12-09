@@ -4,7 +4,7 @@ import { get, post } from '../../core/api.js';
 import { visibleRefresh } from '../../core/poll.js';
 import { go } from '../../core/state.js';
 import { usePhone } from '../../core/viewport.js';
-import { BurgerButton } from '../../app/phone-nav.js';
+import { PhoneHeader } from '../../app/phone-nav.js';
 import { Icon } from '../../ui/icons.js';
 import { Empty } from '../../ui/controls.js';
 import { toast } from '../../ui/dialog.js';
@@ -122,11 +122,8 @@ export function MachinesPage({ route }) {
   });
 
   return html`<div class="view page">
-    ${phone && !target && html`<header class="phone-title">
-      <${BurgerButton} />
-      <h1>${t('settings.machines.machines')}</h1>
-      <button type="button" class="icon-btn phone-new machine-add" aria-label=${t('machines.add.title')} onClick=${() => setPair({})}><${Icon} n="plus" /></button>
-    </header>`}
+    ${phone && !target && html`<${PhoneHeader} title=${t('settings.machines.machines')}
+      actions=${html`<button type="button" class="icon-btn machine-add" aria-label=${t('machines.add.title')} onClick=${() => setPair({})}><${Icon} n="plus" /></button>`} />`}
     <div class=${target ? 'page-in mc-page machine-detail' : 'page-in mc-page'}>
     ${target ? machine ? html`<${MachineDetail} key=${machine.id} ...${observations(machine)} names=${names} phone=${phone}
         terminals=${open.filter(term => term.target === machine.id)}

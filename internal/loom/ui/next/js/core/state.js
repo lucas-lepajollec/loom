@@ -98,7 +98,6 @@ export function phoneTab({ section, sub, id }) {
   if (section === 'sessions' || section === 'inbox') return section;
   if (section === 'files' && !id) return 'files';
   if (section === 'machines' && !sub) return 'machines';
-  if (['quotas', 'usage', 'market'].includes(section)) return 'usage';
   return '';
 }
 

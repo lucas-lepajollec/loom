@@ -15,7 +15,7 @@ import { app, go } from '../../core/state.js';
 import { NoteEditor, isNote } from './editor.js';
 import { SidePortal } from '../../app/side-slot.js';
 import { usePhone } from '../../core/viewport.js';
-import { BurgerButton } from '../../app/phone-nav.js';
+import { PhoneHeader } from '../../app/phone-nav.js';
 import { usePullRefresh } from '../../app/touch.js';
 import { ago } from '../agents/rail.js';
 import {
@@ -553,14 +553,10 @@ export function FilesPage({ route }) {
   const reload = () => { loadSources(); return refresh(); };
   const header = (actions, reloadTree = reload) => html`<${Source} sources=${sources} scopeNow=${scopeNow} onBrain=${openBrain} onMachine=${openMachine}
     onRoot=${() => setSetup(true)} refresh=${reloadTree} actions=${actions} />`;
-  const phoneHeader = narrow && !current && html`<header class="phone-title">
-    <${BurgerButton} />
-    <h1>${t('files.title')}</h1>
-    ${!browsing && brain?.exists && !setup && html`
+  const phoneHeader = narrow && !current && html`<${PhoneHeader} title=${t('files.title')} actions=${!browsing && brain?.exists && !setup && html`
       <button type="button" class="icon-btn" aria-label=${t('files.new_folder')} onClick=${() => newFolder(location, '', reload)}><${Icon} n="folder" /></button>
-      <button type="button" class="icon-btn phone-new" aria-label=${t('files.new_note')} onClick=${() => newNote(location, '', reload)}><${Icon} n="edit" /></button>
-    `}
-  </header>`;
+      <button type="button" class="icon-btn" aria-label=${t('files.new_note')} onClick=${() => newNote(location, '', reload)}><${Icon} n="edit" /></button>
+    `} />`;
 
   const ready = brain?.exists && !setup;
   // Sur ordinateur, l'arbre vit dans le panneau de la barre latérale.

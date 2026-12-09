@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+- **Phone**: a new look for the mobile app. Pages have round floating buttons
+  and a large title. The tab bar floats, with a sliding highlight, and keeps
+  four tabs: Activity moves to the side menu. A white button starts a new
+  session. The side menu pushes the screen aside and lists recent sessions.
+  Sheets float above the bottom edge. Filters and section tabs are pills. The
+  status dot is neutral and turns red only when something is down. Pages and
+  lists enter with short spring animations, which respect reduced motion.
+- **Phone**: the large title folds into the bar when a page scrolls. Every
+  page section uses pill tabs, cards are borderless groups, conversations get
+  a floating composer, and the terminal page and sheet close buttons use the
+  same round buttons.
+- **Phone**: swiping from the left edge moves the page with the finger and
+  goes back when released far enough; on a tab page the same swipe opens the
+  side menu.
 - **Agents**: what an agent showed with `loom_show` is saved in Loom's data
   folder, so it stays under older answers after Loom restarts or updates.
 - **3D previews**: horizontal drag and the Left/Right keys follow the pointer

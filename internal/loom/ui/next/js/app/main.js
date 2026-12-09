@@ -21,7 +21,7 @@ import { Welcome, initWelcome } from '../features/onboarding/welcome.js';
 import { authStatus } from '../core/api.js';
 import { AccessScreen } from './access.js';
 import { initTouch } from './touch.js';
-import { BackButton, BurgerButton, PhoneBackLink, PhoneDrawerMenu, PhoneTabs } from './phone-nav.js';
+import { BackButton, BurgerButton, PhoneBackLink, PhoneDrawerMenu, PhoneHeader, PhoneTabs } from './phone-nav.js';
 import { groupOf } from './sections.js';
 import { agents, useAgentsPresence } from '../features/agents/store.js';
 import { NewSessionHost } from '../features/agents/side.js';
@@ -78,17 +78,17 @@ function Main({ route, phone }) {
   const managed = !!(parent || drawerSec);
   const group = managed && groupOf(route.section);
   const title = drawerSec
-    ? (['models', 'agents', 'connections', 'tools'].includes(group?.id)
+    ? (['models', 'agents', 'connections', 'tools', 'engines'].includes(group?.id)
       ? group.label
       : route.section === 'settings' ? t('settings.page.reglages') : '')
     : '';
-  const ownHeader = ['chat', 'files', 'terminals', 'machines', 'more'].includes(route.section) || route.section === 'agents' && ['s', 'grid', 'new'].includes(route.sub);
+  const ownHeader = ['chat', 'files', 'terminals', 'machines', 'more', 'quotas', 'usage', 'market'].includes(route.section) || route.section === 'agents' && ['s', 'grid', 'new'].includes(route.sub);
   const showAmbient = !phone && !(route.section === 'agents' && ['s', 'grid', 'new'].includes(route.sub)) && !['chat', 'files', 'terminals'].includes(route.section);
   return html`<main class=${cls('main', managed && 'phone-management', showAmbient && 'with-ambient')}>
     ${showAmbient && html`<${AmbientField} variant="page" />`}
-    ${parent ? html`<header class="phone-management-head phone-back-bar"><${PhoneBackLink} parent=${parent} /><span class="grow"></span><${BurgerButton} /></header>`
-    : drawerSec ? html`<header class="phone-management-head phone-drawer-bar"><${BurgerButton} />${title && html`<h1 class="phone-management-title">${title}</h1>`}</header>`
-    : phone && !phoneTab(route) && !ownHeader && html`<header class="phone-subhead"><${BackButton} /><span class="grow"></span><${BurgerButton} /></header>`}
+    ${parent ? html`<${PhoneHeader} lead=${html`<${PhoneBackLink} parent=${parent} />`} actions=${html`<${BurgerButton} />`} />`
+    : drawerSec ? html`<${PhoneHeader} title=${title} />`
+    : phone && !phoneTab(route) && !ownHeader && html`<${PhoneHeader} lead=${html`<${BackButton} />`} actions=${html`<${BurgerButton} />`} />`}
     <${PageGuard} key=${route.section} name=${route.section} sub=${route.sub || ''} back=${phone && ownHeader}><${Page} route=${route} /></${PageGuard}></main>`;
 }
 
