@@ -5,7 +5,14 @@
 - **Agents**: `loom_show` accepts files in hidden folders (such as
   `.loom-uploads`), and images or videos it shows from outside the session
   folder now display under the answer through the attachment permissions
-  instead of disappearing.
+  instead of disappearing. A PDF or other file outside the session folder
+  opens in the viewer instead of showing a FORBIDDEN error.
+- **Web previews** use one slim bar in Loom's style: back, forward, reload,
+  the address (Enter to go), width and open in a new tab. Opening another
+  site with a single preview origin (`LOOM_PREVIEW_BIND`) closes the previous
+  one instead of failing.
+- **Conversation**: the background tasks line above the message field no
+  longer shows a pulsing orange dot.
 - **Agents**: previews live in the conversation. Under each answer, files it
   names, images the agent wrote, local apps it names and anything the agent
   sends with the new `loom_show` tool show as images, videos and cards; older

@@ -68,7 +68,7 @@ function Frame({ items, index, session }) {
         onClick=${() => { togglePin(session.id, item); toast(t(pinned ? 'viewer.unpinned' : 'viewer.pinned')); }}><${Icon} n="pin" /></button>`}
       ${item.kind === 'file' && html`<button type="button" class="icon-btn" aria-label=${t('agents.files.copy_path')} title=${item.path}
         onClick=${() => copyText(item.path).then(() => toast(t('agents.copied')))}><${Icon} n="copy" /></button>`}
-      ${!image && html`<button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')} onClick=${() => setRevision(n => n + 1)}><${Icon} n="refresh" /></button>`}
+      ${!image && item.kind !== 'port' && html`<button type="button" class="icon-btn" aria-label=${t('common.refresh')} title=${t('common.refresh')} onClick=${() => setRevision(n => n + 1)}><${Icon} n="refresh" /></button>`}
       <button type="button" class="icon-btn" aria-label=${t('lightbox.close')} title=${t('lightbox.close')} onClick=${close}><${Icon} n="close" /></button>
     </div>
     ${image ? html`<${ImageItem} key=${previewKey(item)} item=${item} session=${session} />`

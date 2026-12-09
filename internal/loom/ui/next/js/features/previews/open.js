@@ -22,14 +22,23 @@ export async function prepareItem(raw, session) {
     const key = JSON.stringify([item.target, item.port]);
     const known = grants.get(key);
     if (known && known.expires * 1000 > Date.now()) return { item, grant: { preview: known, url: known.origin + item.path } };
-    const r = await post('/api/previews', { action: 'open', target: item.target, port: item.port, path: item.path, consent: true });
+    const open = () => post('/api/previews', { action: 'open', target: item.target, port: item.port, path: item.path, consent: true });
+    let r = await open();
+    // Une seule adresse d'aperçu configurée (LOOM_PREVIEW_BIND) : le site
+    // précédent laisse sa place au nouveau.
+    if (!r.ok && grants.size) {
+      for (const [k, p] of grants) { await post('/api/previews', { action: 'close', id: p.id }).catch(() => {}); grants.delete(k); }
+      r = await open();
+    }
     if (!r.ok) throw new Error(r.error || t('previews.failed'));
     grants.set(key, r.preview);
     return { item, grant: r };
   }
   if (raw.kind === 'file' && raw.path.startsWith('/') && useAgentFiles(raw, session)) {
     const probe = await request(previewFileURL(raw, session), { method: 'HEAD', timeout: 15000 });
-    if (probe.status === 404) {
+    // Hors du dossier de la session, le moteur répond 403 ou 404 : le fichier
+    // passe alors par les permissions de pièce jointe.
+    if (probe.status === 404 || probe.status === 403) {
       const a = await api.registerPreviewAttachment(session.id, raw.path);
       if (typeof a?.attachmentId !== 'string' || !a.attachmentId) throw new Error(t('preview.file_missing'));
       return { item: { ...raw, attachmentId: a.attachmentId }, grant: null };

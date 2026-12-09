@@ -23,6 +23,8 @@ const P = {
   stop: 'M7 7h10v10H7z',
   eject: 'M12 5l7 8H5ZM5 18h14',
   pin: 'M9 3h6l-1 7 4 4H6l4-4ZM12 14v7',
+  rotate: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM11 18h2',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   close: 'M6 6l12 12M18 6 6 18',
   check: 'm5 12 5 5L20 7',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
