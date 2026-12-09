@@ -239,6 +239,9 @@
     border-radius:var(--r-pill);padding:0 14px;
     background:var(--surface);border:1px solid var(--line-soft);
   }
+  /* Boutons de 34 px visibles dans une zone tactile de 44 px. */
+  .app .btn:not(.select,.lg):not(.dialog-foot .btn,.cm-approval-acts .btn,.phone-new-session .btn){border:5px solid transparent;background-clip:padding-box;box-shadow:inset 0 0 0 1px var(--line);padding-inline:14px;font-size:13.5px}
+  .app .btn.primary:not(.select,.lg){box-shadow:none}
   .search{border-radius:var(--r-pill);min-height:var(--touch-target);padding:0 14px;background:var(--surface);border:1px solid var(--line-soft)}
   .input,.textarea{border-radius:14px;min-height:var(--touch-target);padding-inline:14px}
   .textarea{padding-block:10px}
@@ -517,7 +520,35 @@
   .phone-title.is-small .phone-big{grid-template-rows:0fr;opacity:0}
   .phone-bar-title{position:absolute;left:96px;right:96px;pointer-events:none;text-align:center;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;translate:0 6px;transition:opacity .26s var(--ios),translate .36s var(--ios)}
   .phone-title.is-small .phone-bar-title{opacity:1;translate:0 0}
-  .phone-management-title{margin:0;font-size:28px;font-weight:600;line-height:1.15;letter-spacing:-.02em}
+  /* Sections repliables des réglages : une seule carte groupée. */
+  .settings-body:has(>.set-fold){gap:0;row-gap:0}
+  .settings-body>.set-fold{margin:0;padding:0 16px;border:0;border-radius:0;background:var(--surface-2)}
+  .settings-body>.set-fold:not([open]){padding-bottom:0;border-bottom:0}
+  .settings-body>.set-fold:first-of-type{border-top-left-radius:22px;border-top-right-radius:22px}
+  .settings-body>.set-fold:last-of-type{border-bottom-left-radius:22px;border-bottom-right-radius:22px}
+  .settings-body>.set-fold+.set-fold>summary{box-shadow:inset 0 1px var(--line-soft)}
+  .settings-body>.set-fold>summary{min-height:52px;margin:0;padding:0}
+  .settings-body>.set-fold>summary h3{font-size:15.5px!important;font-weight:500}
+  .settings-body>.set-fold[open]{padding-bottom:12px}
+  .settings-body>.set-fold>.card{border:0;background:none;padding:0}
+  /* Détail machine : sous-titre centré sous la barre, mesures sur deux colonnes. */
+  .phone-app .machine-detail-hero .machine-card-tags{justify-content:center}
+  .phone-app .machine-detail-hero .machine-detail-addr{display:block;text-align:center}
+  .phone-app .machine-detail-hero .machine-actions{justify-content:center}
+  .phone-app .machine-meters{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+  .phone-app .cm-restore-acts .btn{flex:none;white-space:nowrap}
+  .phone-app .cm-server .dot.amber{background:var(--text-2)}
+  /* Accords : choix courts côte à côte en pilules, en-tête de session sur une ligne. */
+  .phone-app .cv-acts.vertical:not(.many){flex-direction:row;flex-wrap:wrap}
+  .phone-app .cv-acts.vertical:not(.many) .cv-choice{flex:1 1 auto;justify-content:center}
+  .phone-app .cv-acts.vertical:not(.many) .cv-choice-t{align-items:center;text-align:center}
+  .phone-app .cv-choice{border-radius:22px}
+  .phone-app .attention-session-text{min-width:0}
+  .phone-app .attention-session-text :is(b,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* Pages enfants : petit titre centré dans la barre, comme la maquette. */
+  .main.phone-management{position:relative}
+  .phone-management .view,.phone-management .page-in,.phone-management .machine-detail-hero{position:static}
+  h1.phone-management-title{position:absolute;z-index:2;top:calc(8px + var(--phone-top) + 23px);left:104px;right:104px;margin:0;translate:0 -50%;pointer-events:none;text-align:center;font-size:16px;font-weight:600;line-height:1.25;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .phone-management>.phone-title+.view>.page-in{padding-top:0}
 
   .phone-session-head{min-height:calc(60px + var(--phone-top));padding:var(--phone-top) var(--phone-right) 0 var(--phone-left)}
@@ -656,9 +687,10 @@
   /* Onglets de section : une ligne qui défile, pilule blanche sur l'onglet actif */
   .phone-section-tabs{flex-wrap:nowrap;gap:6px;max-width:100%;overflow-x:auto;scrollbar-width:none}
   .phone-section-tabs::-webkit-scrollbar{display:none}
-  .phone-section-tabs a{flex:none;min-height:44px;padding-inline:16px;border:1px solid var(--line);border-radius:22px;font-size:14px;transition:background-color .25s,color .25s,border-color .25s}
-  .phone-section-tabs a:hover{background:none}
-  .phone-section-tabs a[aria-current=page]{border-color:transparent;background:var(--ink);color:var(--on-ink)}
+  .phone-section-tabs{gap:0}
+  .phone-section-tabs a{flex:none;min-height:44px;padding-inline:14px;border:5px solid transparent;border-radius:22px;background-clip:padding-box;box-shadow:inset 0 0 0 1px var(--line);font-size:13.5px;transition:background-color .25s,color .25s,box-shadow .25s}
+  .phone-section-tabs a:hover{background-color:transparent}
+  .phone-section-tabs a[aria-current=page]{box-shadow:none;background-color:var(--ink);color:var(--on-ink)}
   .phone-app .activity-in>.sec-tabs{gap:6px;margin-bottom:8px}
   .phone-app .activity-in>.sec-tabs a{flex:none;height:44px;padding:0 16px;border:1px solid var(--line);border-radius:22px;font-size:14px;color:var(--text-2)}
   .phone-app .activity-in>.sec-tabs a[aria-current=page]{border-color:transparent;background:var(--ink);color:var(--on-ink)}
@@ -685,7 +717,6 @@
   .more-links{background:var(--surface-2);border:0}
   .phone-app :is(.card,.models-card,.models-status,.cx-card,.cx-source,.cx-rows,.cm-server,.cm-session-list,.cm-jobs,.cm-next-runs,.cm-harness-list,.machine-card-link){border-color:transparent;background:var(--surface-2)}
   .phone-app .machine-detail-hero{padding:4px 4px 8px;border:0;background:none}
-  .phone-app .machine-detail-hero h1{font-size:34px;font-weight:600;letter-spacing:-.02em}
 
   .phone-settings .card{border:0;background:var(--surface-2)}
 
