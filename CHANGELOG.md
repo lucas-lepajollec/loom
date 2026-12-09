@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Phone**: pages opened from Settings or Machines show a small centred
+  title in the bar. Settings sections are grouped in one card, buttons and
+  pills are lighter while keeping a large touch area, short approval choices
+  sit side by side, and machine resources use two columns.
 - **Phone**: a new look for the mobile app. Pages have round floating buttons
   and a large title. The tab bar floats, with a sliding highlight, and keeps
   four tabs: Activity moves to the side menu. A white button starts a new
