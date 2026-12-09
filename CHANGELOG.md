@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **3D previews**: dragging up now tilts the model up (and the Up arrow
+  matches), instead of the inverted vertical orbit.
 - **Agents**: `loom_show` accepts files in hidden folders (such as
   `.loom-uploads`), and images or videos it shows from outside the session
   folder now display under the answer through the attachment permissions
