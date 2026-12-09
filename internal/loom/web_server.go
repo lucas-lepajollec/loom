@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -107,6 +108,8 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	// La clé de pilotage n'est plus stockée en clair (juste son empreinte) : on
 	// convertit une ancienne valeur en clair une fois pour toutes.
 	migrateWebKeyToHash()
+	// Ce que les agents ont montré reste sous leurs anciens messages.
+	sessionPreviews.persist(filepath.Join(LoomHome(), "session-previews.json"))
 	mux := http.NewServeMux()
 	var brainCtx context.Context
 	if len(lifecycle) > 0 {

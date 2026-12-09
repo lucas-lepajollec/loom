@@ -2,8 +2,10 @@ package loom
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,6 +31,32 @@ type previewItem struct {
 type previewRegistry struct {
 	sync.Mutex
 	items map[string][]previewItem
+	path  string // empty: memory only (tests)
+}
+
+// persist loads what agents showed before a restart and saves every change,
+// so previews stay under older answers.
+func (s *previewRegistry) persist(path string) {
+	s.Lock()
+	defer s.Unlock()
+	s.path = path
+	var saved map[string][]previewItem
+	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &saved) == nil {
+		for id, items := range saved {
+			if previewIdentifier.MatchString(id) && len(items) <= 48 && len(s.items) < 512 {
+				s.items[id] = items
+			}
+		}
+	}
+}
+
+func (s *previewRegistry) saveLocked() {
+	if s.path == "" {
+		return
+	}
+	if b, err := json.Marshal(s.items); err == nil {
+		_ = memWriteFileAtomic(s.path, b, 0o600)
+	}
 }
 
 var sessionPreviews = previewRegistry{items: make(map[string][]previewItem)}
@@ -94,6 +122,7 @@ func (s *previewRegistry) update(item previewItem, remove bool) (previewItem, er
 	} else {
 		s.items[item.SessionID] = items
 	}
+	s.saveLocked()
 	orchHub.publish("preview", map[string]string{"session_id": item.SessionID})
 	return item, nil
 }
