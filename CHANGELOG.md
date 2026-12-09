@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Agents**: `loom_show` accepts files in hidden folders (such as
+  `.loom-uploads`), and images or videos it shows from outside the session
+  folder now display under the answer through the attachment permissions
+  instead of disappearing.
 - **Agents**: previews live in the conversation. Under each answer, files it
   names, images the agent wrote, local apps it names and anything the agent
   sends with the new `loom_show` tool show as images, videos and cards; older

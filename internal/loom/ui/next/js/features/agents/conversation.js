@@ -26,7 +26,8 @@ import { openViewer } from '../previews/viewer.js';
 import { pins, pinsOf, togglePin } from '../previews/pins.js';
 import { previewKey } from '../previews/deck.js';
 import { matchRenderer } from '../previews/renderers.js';
-import { itemTitle, useShownItems } from '../previews/open.js';
+import { itemTitle, useShownItems, prepareItem } from '../previews/open.js';
+import { previewFileURL } from '../previews/navigation.js';
 import { buildTurns, changedFiles, duration } from '../conversation/turns.js';
 import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom } from '../conversation/kit.js';
 import { WorkItems, CommandTurn } from '../conversation/work.js';
@@ -289,6 +290,30 @@ function Prompt({ text, sessionId }) {
 const VIDEO_FILE = /\.(?:mp4|webm|mov|m4v)$/i;
 const kindOf = it => it.kind === 'port' ? 'site' : IMAGE_EXT.test(it.path) ? 'image' : VIDEO_FILE.test(it.path) ? 'video' : 'file';
 const dirOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+// Adresse d'une image ou d'une vidéo montrée : un fichier hors du dossier de
+// la session passe d'abord par les permissions de pièce jointe.
+function useItemSrc(item, session) {
+  const inside = !item.path.startsWith('/');
+  const [src, setSrc] = useState(() => (inside ? sessionFileURL(session.id, item.path) : ''));
+  useEffect(() => {
+    if (inside) { setSrc(sessionFileURL(session.id, item.path)); return; }
+    let live = true;
+    prepareItem(item, session).then(r => { if (live) setSrc(previewFileURL(r.item, session)); }).catch(() => { if (live) setSrc(null); });
+    return () => { live = false; };
+  }, [item.path, session.id]);
+  return src;
+}
+function ItemThumb({ item, session, onOpen, onFail }) {
+  const src = useItemSrc(item, session);
+  useEffect(() => { if (src === null) onFail(); }, [src]);
+  return src ? html`<${Thumb} class="cv-media-img" src=${src} name=${itemTitle(item)} onOpen=${onOpen} onFail=${onFail} />` : null;
+}
+function ItemVideo({ item, session, onFail }) {
+  const src = useItemSrc(item, session);
+  useEffect(() => { if (src === null) onFail(); }, [src]);
+  return src ? html`<video controls playsinline preload="metadata" src=${src} onError=${onFail}></video>` : null;
+}
+
 const NO_SHOWN = [];
 export function TurnPreviews({ items, sessionId, last }) {
   const [open, setOpen] = useState(null);
@@ -310,16 +335,16 @@ export function TurnPreviews({ items, sessionId, last }) {
   const icon = it => it.kind === 'port' ? 'globe' : matchRenderer(it)?.icon || 'file';
   if (!unfolded) return html`<div class="cv-media folded">
     ${visible.map(it => kindOf(it) === 'image'
-      ? html`<${Thumb} key=${previewKey(it)} class="cv-media-img" src=${sessionFileURL(sessionId, it.path)} name=${itemTitle(it)} onOpen=${() => setOpen(true)} onFail=${() => lost(it)} />`
+      ? html`<${ItemThumb} key=${previewKey(it)} item=${it} session=${session} onOpen=${() => setOpen(true)} onFail=${() => lost(it)} />`
       : html`<button type="button" key=${previewKey(it)} class="cv-pv-chip" title=${it.path} onClick=${() => setOpen(true)}><${Icon} n=${icon(it)} /><span class="trunc">${itemTitle(it)}</span></button>`)}
     <button type="button" class="cv-media-fold" aria-expanded="false" onClick=${() => setOpen(true)}>${t('conv.media.unfold', { n: visible.length })}<${Icon} n="chevron" class="caret" /></button>
   </div>`;
   return html`<div class="cv-pv">
     ${media.length > 0 && html`<div class=${cls('cv-media open', size)}>${media.map(it => html`<div key=${previewKey(it)} class="cv-media-item">
-      <${Thumb} class="cv-media-img" src=${sessionFileURL(sessionId, it.path)} name=${itemTitle(it)} onOpen=${() => show(it)} onFail=${() => lost(it)} />
+      <${ItemThumb} item=${it} session=${session} onOpen=${() => show(it)} onFail=${() => lost(it)} />
       ${pinBtn(it)}</div>`)}</div>`}
     ${videos.map(it => html`<div key=${previewKey(it)} class="cv-media-item cv-video">
-      <video controls playsinline preload="metadata" src=${sessionFileURL(sessionId, it.path)} onError=${() => lost(it)}></video>${pinBtn(it)}</div>`)}
+      <${ItemVideo} item=${it} session=${session} onFail=${() => lost(it)} />${pinBtn(it)}</div>`)}
     ${cards.length > 0 && html`<div class="cv-pv-cards">${cards.map(it => html`<div key=${previewKey(it)} role="button" tabIndex="0" class="cv-pv-card"
       title=${it.path} onClick=${() => show(it)} onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(it); } }}>
       <span class="cv-pv-ico"><${Icon} n=${icon(it)} /></span>
