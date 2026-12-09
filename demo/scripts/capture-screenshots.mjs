@@ -106,10 +106,10 @@ const SHOTS = [
   },
   {
     file: 'agents.png',
-    route: '#/agents',
+    route: '#/agents/overview',
     viewport: DESKTOP,
     waitFor: '.cm-session-row',
-    description: 'Codeman Agents control center with active sessions, pending approvals, harnesses, and schedules',
+    description: 'Loom Agents overview with active sessions, approvals, and CLI harnesses',
   },
   {
     file: 'files.png',
@@ -141,10 +141,10 @@ const SHOTS = [
   },
   {
     file: 'engines.png',
-    route: '#/engine',
+    route: '#/engines',
     viewport: DESKTOP,
-    waitFor: '.models-engine-grid',
-    description: 'Engine router runtime, parallel slots, idle VRAM unload, and OpenAI /v1 API',
+    waitFor: '.engine-current',
+    description: 'Active inference engine, resources, and installed engines by machine',
   },
   {
     file: 'activity.png',
@@ -186,7 +186,7 @@ const SHOTS = [
     viewport: MOBILE,
     isMobile: true,
     waitFor: '.phone-tabs',
-    description: 'Mobile PWA bottom tab layout with unified discussions and Codeman sessions',
+    description: 'Mobile PWA session list with Discussions, Agents, Inbox, Files, Machines, and Usage',
   },
 ];
 
@@ -286,13 +286,13 @@ async function renderSocialPreview(browser) {
     </div>
     <div class="hero">
       <h1>Loom</h1>
-      <p class="tagline"><strong>Local AI control station</strong> for local &amp; cloud models, Codeman agents, Second Brain notes, and multi-node homelab machines.</p>
+      <p class="tagline"><strong>Local AI control station</strong> for local &amp; cloud models, coding agents, Markdown files, and paired machines.</p>
     </div>
     <div class="bottom">
       <div class="pills">
         <span class="pill">llama.cpp &amp; vLLM</span>
         <span class="pill">Cloud Providers</span>
-        <span class="pill">Codeman Agents</span>
+        <span class="pill">Coding Agents</span>
         <span class="pill">Second Brain</span>
         <span class="pill">Machines &amp; PTY</span>
         <span class="pill">MCP Gateway</span>

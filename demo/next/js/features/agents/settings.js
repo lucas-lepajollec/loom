@@ -1,5 +1,6 @@
-// Codeman's settings are server-wide. Scalar fields save independently;
-// Codeman replaces nested settings objects, so edits to them are serialized.
+// Agent settings apply to every new session. With Loom's engine only the
+// settings it applies are shown; an external Codeman server shows its own.
+// Scalar fields save independently; nested objects are serialized.
 import { t, locale } from '../../core/i18n.js';
 import { ListPick } from '../../ui/listpick.js';
 import { html, useState, useEffect, useLayoutEffect, useRef, useStore } from '../../core/lib.js';
@@ -13,6 +14,7 @@ import { CliMark } from './new-session.js';
 import { autoResumeDefault, setAutoResumeDefault } from './actions.js';
 import { ConnectionPanel } from './connection.js';
 import { officialLink } from './nav.js';
+import { EnginePanel } from './engine.js';
 
 const CLAUDE_MODES = () => [
   ['dangerously-skip-permissions', t('agents.cfg.mode.skip')],
@@ -279,6 +281,39 @@ function SettingsPanel({ group, s, save, disabled }) {
     }
   };
   const panels = {
+    'loom-sessions': () => html`
+      <${Group} title=${t('agents.cfg.g.sessions')}>
+        ${select('runMode', t('agents.cfg.run_mode'), clis.filter(c => c.enabled !== false && c.installed !== false).map(c => [c.id, c.label]), 'claude', t('agents.cfg.run_mode_tip'))}
+        ${text('defaultWorkingDir', t('agents.cfg.default_dir'), { mono: true, maxlength: 500, tip: t('agents.cfg.default_dir_tip') })}
+        <${Line} label=${t('agents.cfg.auto_resume')} tip=${t('agents.cfg.auto_resume_tip')}>
+          <${Switch} label=${t('agents.cfg.auto_resume')} checked=${resume} onChange=${v => { setAutoResumeDefault(v); setResume(v); toast(t('agents.cfg.saved')); }} />
+        </${Line}>
+      </${Group}>
+      <${Group} title=${t('agents.admin.claude')}>
+        ${select('claudeMode', t('agents.cfg.claude_mode'), CLAUDE_MODES().filter(([v]) => v !== 'allowedTools'), 'dangerously-skip-permissions', t('agents.cfg.claude_mode_tip'))}
+        <${Line} label=${t('agents.admin.model_effort')} tip=${t('agents.cfg.claude_model_tip')}>
+          ${input('claudeModel', t('agents.cfg.claude_model'), { mono: true, maxlength: 50, placeholder: t('agents.cfg.cli_default') })}
+          ${selectInput('thinkingEffort', t('agents.cfg.effort'), CLAUDE_EFFORTS.filter(e => e !== 'ultracode').map(e => [e, efforts[e]]))}
+        </${Line}>
+      </${Group}>
+      <${Group} title=${t('agents.admin.codex')}>
+        <${Line} label=${t('agents.admin.model_reasoning')}>
+          ${input('codexModel', t('agents.cfg.codex_model'), { mono: true, maxlength: 100, placeholder: t('agents.cfg.cli_default') })}
+          ${selectInput('codexReasoningEffort', t('agents.cfg.codex_effort'), ['', 'low', 'medium', 'high', 'xhigh'].map(e => [e, efforts[e]]))}
+        </${Line}>
+        ${sw('codexDangerouslyBypassApprovals', t('agents.cfg.codex_bypass'), false, t('agents.cfg.codex_bypass_tip'))}
+      </${Group}>
+      <${Group} title="Antigravity">
+        <${Line} label=${t('agents.admin.model_effort')}>
+          ${input('antigravityModel', t('agents.cfg.claude_model'), { mono: true, maxlength: 100, placeholder: t('agents.cfg.cli_default') })}
+          ${selectInput('antigravityEffort', t('agents.cfg.effort'), ['', 'low', 'medium', 'high', 'xhigh', 'max'].map(e => [e, efforts[e]]))}
+        </${Line}>
+        ${sw('antigravitySkipPermissions', t('agents.cfg.agy_bypass'), false, t('agents.cfg.agy_bypass_tip'))}
+      </${Group}>`,
+    'loom-clis': () => html`
+      <${Group} title=${t('agents.cfg.g.clis')}>
+        <${CliList} manage=${true} readOnly=${disabled} />
+      </${Group}>`,
     sessions: () => html`
       <${Group} title=${t('agents.cfg.g.sessions')}>
         ${select('runMode', t('agents.cfg.run_mode'), clis.filter(c => c.enabled !== false && c.installed !== false).map(c => [c.id, c.label]), 'claude', t('agents.cfg.run_mode_tip'))}
@@ -416,7 +451,7 @@ const merge = (current, patch) => ({ ...current, ...patch });
 
 export function CodemanSettings() {
   const conn = useStore(agents, s => s.conn);
-  const [group, setGroup] = useState('sessions');
+  const [group, setGroup] = useState('');
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -468,25 +503,31 @@ export function CodemanSettings() {
       }
     });
   };
-  const groups = [
+  const native = conn.backend === 'loom';
+  const groups = native ? [
+    ['loom-sessions', t('agents.cfg.g.sessions')], ['loom-clis', t('agents.cfg.g.clis')], ['engine', t('agents.engine.title')],
+  ] : [
     ['sessions', t('agents.cfg.g.sessions')], ['general', t('agents.cfg.g.general')], ['tracking', t('agents.cfg.g.tracking')],
     ['notifications', t('agents.cfg.g.notifications')], ['system', t('agents.cfg.g.system')], ['clis', t('agents.admin.cli_mcp')],
-    ['advanced', t('agents.cfg.g.advanced')], ['connection', t('agents.cfg.g.connection')],
+    ['advanced', t('agents.cfg.g.advanced')], ['connection', t('agents.cfg.g.connection')], ['engine', t('agents.engine.title')],
   ];
-  const selected = connected ? group : 'connection';
+  const home = native ? 'engine' : 'connection';
+  const picked = groups.some(([id]) => id === group) ? group : groups[0][0];
+  const selected = connected ? picked : home;
   const link = officialLink('');
   return html`<div class="cm-cfg">
     <nav class="cm-cfg-nav" aria-label=${t('agents.admin.groups')}>
       <div class="cm-cfg-links">${groups.map(([id, label]) => html`<button key=${id}
-        disabled=${!connected && id !== 'connection'} aria-current=${selected === id ? 'true' : undefined} onClick=${() => setGroup(id)}>${label}</button>`)}</div>
+        disabled=${!connected && id !== home} aria-current=${selected === id ? 'true' : undefined} onClick=${() => setGroup(id)}>${label}</button>`)}</div>
       <label class="cm-cfg-picker"><span>${t('agents.admin.groups')}</span>
         <${ListPick} value=${selected} onChange=${setGroup}
-          options=${groups.map(([value, label]) => ({ value, label, disabled: !connected && value !== 'connection' }))} /></label>
-      <p>${t('agents.cfg.lead')}</p>
+          options=${groups.map(([value, label]) => ({ value, label, disabled: !connected && value !== home }))} /></label>
+      <p>${native ? t('agents.cfg.lead_loom') : t('agents.cfg.lead')}</p>
       ${link && html`<a href=${link} target="codeman" rel="noopener">${t('agents.official')} <${Icon} n="link" /></a>`}
     </nav>
     <div class="cm-cfg-body" key=${selected}>
-      ${selected === 'connection' ? html`<${ConnectionPanel} embedded />`
+      ${selected === 'engine' ? html`<${EnginePanel} />`
+        : selected === 'connection' ? html`<${ConnectionPanel} embedded />`
         : error ? html`<div class="cm-settings-error"><p class="msg-err" role="alert">${error}</p>
             <button class="btn sm" onClick=${() => setRetry(n => n + 1)}>${t('agents.cfg.retry')}</button></div>`
         : settings ? html`${readOnly && html`<p class="note">${t('agents.cfg.multi')}</p>`}

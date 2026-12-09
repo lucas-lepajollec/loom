@@ -53,6 +53,10 @@ export const gateway = {
   // Une réponse { ok:false, code } est un résultat de test, pas une panne.
   connect: async body => { const r = await request('/api/codeman/connect', { method: 'POST', timeout: 20000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); let d = {}; try { d = await r.json(); } catch (_) {} if (!r.ok && !d.code) throw new CodemanError(d.error || 'HTTP ' + r.status, 'LOOM', r.status); return d; },
   disconnect: () => loomJSON('/api/codeman/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+  // Moteur de sessions : celui de Loom, ou un serveur Codeman externe.
+  backend: () => loomJSON('/api/agents/backend', { retryAuth: false }),
+  setBackend: body => loomJSON('/api/agents/backend', { method: 'POST', timeout: 120000, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  importCodeman: () => loomJSON('/api/agents/import-codeman', { method: 'POST', timeout: 120000, headers: { 'Content-Type': 'application/json' }, body: '{}' }),
 };
 
 // ---------- sessions ----------
@@ -68,15 +72,19 @@ export const api = {
   remove: (id, killMux = true) => cm.del('/sessions/' + enc(id) + '?killMux=' + (killMux ? 'true' : 'false')),
   rename: (id, name) => cm.put('/sessions/' + enc(id) + '/name', { name }),
   input: (id, body, opts) => cm.post('/sessions/' + enc(id) + '/input', body, opts),
-  transcript: id => cm.get('/sessions/' + enc(id) + '/last-response?context=full'),
-  terminal: (id, query = 'tail=400000') => cm.get('/sessions/' + enc(id) + '/terminal?' + query, { timeout: 45000 }),
-  activeTools: id => cm.get('/sessions/' + enc(id) + '/active-tools'),
+  transcript: (id, opts) => cm.get('/sessions/' + enc(id) + '/last-response?context=full', opts),
+  terminal: (id, query = 'tail=400000', opts) => cm.get('/sessions/' + enc(id) + '/terminal?' + query, { timeout: 45000, ...opts }),
+  activeTools: (id, opts) => cm.get('/sessions/' + enc(id) + '/active-tools', opts),
+  backgroundTasks: (id, opts) => cm.get('/sessions/' + enc(id) + '/background', opts),
   runSummary: id => cm.get('/sessions/' + enc(id) + '/run-summary'),
   gitStatus: (id, fresh) => cm.get('/sessions/' + enc(id) + '/git-status' + (fresh ? '?fresh=1' : ''), { timeout: 45000 }),
   gitDiff: (id, f) => cm.get('/sessions/' + enc(id) + '/git-diff?repo=' + enc(f.repo) + '&path=' + enc(f.path) + '&kind=' + enc(f.kind), { timeout: 45000 }),
   files: id => cm.get('/sessions/' + enc(id) + '/files', { timeout: 20000 }),
-  fileContent: (id, path) => cm.get('/sessions/' + enc(id) + '/file-content?path=' + enc(path)),
+  registerPreviewAttachment: (id, path) => cm.post('/sessions/' + enc(id) + '/attachments', { path, notify: false }),
+  fileContent: (id, path, query = '') => cm.get('/sessions/' + enc(id) + '/file-content?path=' + enc(path) + query),
   subagents: id => cm.get('/sessions/' + enc(id) + '/subagents'),
+  edits: (id, sync, opts) => cm.get('/sessions/' + enc(id) + '/edits' + (sync ? '?sync=1' : ''), { timeout: 20000, ...opts }),
+  editDiff: (id, entryId) => cm.get('/sessions/' + enc(id) + '/edits/' + enc(entryId)),
   subagentTranscript: agentId => cm.get('/subagents/' + enc(agentId) + '/transcript?format=formatted'),
   upload: (id, file) => { const f = new FormData(); f.append('image', file, file.name); return cm.post('/sessions/' + enc(id) + '/paste-image' + (/^video\//.test(file.type) ? '?kind=video' : ''), f, { timeout: 300000 }); },
   settings: () => cm.get('/settings'),
@@ -91,7 +99,7 @@ export const api = {
   autoClear: (id, enabled, threshold) => cm.post('/sessions/' + enc(id) + '/auto-clear', { enabled, ...(threshold ? { threshold } : {}) }),
   approvals: () => cm.get('/approvals'),
   answer: (itemId, body) => cm.post('/approvals/' + enc(itemId) + '/answer', body),
-  dismiss: itemId => cm.post('/approvals/' + enc(itemId) + '/dismiss'),
+  menuKeys: (itemId, keys, text = '') => cm.post('/approvals/' + enc(itemId) + '/keys', { keys, text }),
   viewed: sessionId => cm.post('/approvals/session/' + enc(sessionId) + '/viewed'),
   rebootRestore: () => cm.get('/reboot-restore'),
   restore: sessionIds => cm.post('/reboot-restore/restore', sessionIds ? { sessionIds } : {}, { timeout: 120000 }),
@@ -106,6 +114,10 @@ export const api = {
   cronDelete: id => cm.del('/cron/jobs/' + enc(id)),
   updateCheck: () => cm.get('/system/update/check', { timeout: 20000 }),
   status: () => cm.get('/status'),
+  compatibility: () => cm.get('/compatibility'),
+  commands: id => cm.get('/sessions/' + enc(id) + '/commands'),
+  controls: (id, body) => cm.post('/sessions/' + enc(id) + '/controls', body),
+  models: id => cm.get('/sessions/' + enc(id) + '/models'),
 };
 
 // ---------- envoi fiable d'un prompt ----------
@@ -125,8 +137,17 @@ const clientId = () => cid;
 // Une ligne par appel : Codeman retire les sauts de ligne, et n'envoie Entrée
 // que si l'entrée se termine par \r.
 export const flattenPrompt = text => String(text || '').replace(/\r?\n+/g, ' ').replace(/\s+$/g, '');
+// Le moteur de Loom colle le texte d'un seul bloc (collage délimité) : les
+// sauts de ligne arrivent tels quels dans le CLI. Un serveur Codeman n'envoie
+// qu'une ligne.
+let multiline = false;
+export const setMultiline = on => { multiline = !!on; };
+export const keepsLines = () => multiline;
+export const promptText = text => multiline
+  ? String(text || '').replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+  : flattenPrompt(text);
 export async function sendPrompt(sessionId, text) {
-  const line = flattenPrompt(text);
+  const line = promptText(text);
   if (!line) return null;
   const r = await api.input(sessionId, { input: line + '\r', useMux: true, clientId: clientId(), seq: nextSeq(sessionId) });
   if (r && r.delivered === false && !r.duplicate) throw new CodemanError('not delivered', 'NOT_DELIVERED', 0);

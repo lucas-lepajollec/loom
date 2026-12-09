@@ -7,16 +7,38 @@ import { visibleRefresh, singleFlight } from './poll.js';
 import { validShape, validData } from './shape.js';
 import { isPhone } from './viewport.js';
 
+// Le mode (Discussion ou Agents) choisit la liste de sessions de la barre
+// latérale. Ouvrir une page ne le change pas : seule une session le fait.
+export const WORKSPACE_MODES = ['chat', 'agents'];
+const validMode = m => (WORKSPACE_MODES.includes(m) ? m : 'chat');
+function modeForRoute(route, fallback) {
+  const sec = route?.section || '';
+  if (sec === 'chat') return 'chat';
+  if (sec === 'agents' && ['s', 'new', 'grid'].includes(route.sub)) return 'agents';
+  return validMode(fallback);
+}
+function savedWorkspaceMode() {
+  try { return validMode(localStorage.getItem('loom.workspaceMode')); } catch (_) { return 'chat'; }
+}
+
+const initialRoute = parseRoute();
 const observation = url => value => value === null || validData(value, url);
 export const app = createStore({
-  route: parseRoute(),
+  route: initialRoute,
+  workspaceMode: modeForRoute(initialRoute, savedWorkspaceMode()),
   theme: localStorage.getItem('loom-theme') || 'dark',
-  palette: false, inspector: innerWidth > 1100 && localStorage.getItem('loom.next.insp') !== '0', phoneDraft: null, phoneChatRevision: 0,
+  palette: false, inspector: false, phoneDraft: null, phoneChatRevision: 0,
   status: null, serverInfo: null, gpus: [], ram: null, engineNode: null,
   workspace: null, presets: [], models: [],
   nav: { conversations: [], projects: [], active: '' }, unavailable: {},
 }, { models: v => validData(v, '/api/models'), presets: v => validData(v, '/api/presets'), gpus: v => validData(v, '/api/vram'), status: observation('/api/status'), serverInfo: observation('/api/ping'), ram: observation('/api/ram'), engineNode: value => value === null || typeof value?.remote === 'boolean' && validData(value, '/api/engine/node'),
   workspace: observation('/api/workspace'), nav: { conversations: [], projects: [], active: '' }, unavailable: {}, voiceMode: value => value === null || validShape(value, { discussion: '', internet: false }), welcome: false, newPreset: false });
+
+export function setWorkspaceMode(mode) {
+  const next = validMode(mode);
+  try { localStorage.setItem('loom.workspaceMode', next); } catch (_) {}
+  if (app.get().workspaceMode !== next) app.set({ workspaceMode: next });
+}
 
 // ---------- routes : #/section/sous-section/id ----------
 export function parseRoute() {
@@ -33,8 +55,11 @@ export function parseRoute() {
     history.replaceState(null, '', '#/settings/startup');
     return { section: 'settings', sub: 'startup', id: '' };
   }
-  // Engine and workspaces moved to their domain pages.
-  if (section === 'settings' && ['engine', 'workspaces'].includes(sub)) {
+  if (section === 'engine' || (['local', 'settings'].includes(section) && sub === 'engine')) {
+    history.replaceState(null, '', '#/engines');
+    return { section: 'engines', sub: '', id: '' };
+  }
+  if (section === 'settings' && sub === 'workspaces') {
     history.replaceState(null, '', '#/' + sub);
     return { section: sub, sub: '', id: '' };
   }
@@ -52,7 +77,9 @@ addEventListener('hashchange', () => {
   const route = parseRoute();
   if (isPhone()) markBack(true);
   const phoneDraft = route.section === 'chat' && !route.sub ? app.get().phoneDraft : null;
-  app.set({ route, phoneDraft, inspector: isPhone() ? false : app.get().inspector,
+  const workspaceMode = modeForRoute(route, app.get().workspaceMode);
+  try { localStorage.setItem('loom.workspaceMode', workspaceMode); } catch (_) {}
+  app.set({ route, workspaceMode, phoneDraft, inspector: isPhone() ? false : app.get().inspector,
     voiceMode: route.section === 'chat' ? app.get().voiceMode ?? null : null });
 });
 globalThis.matchMedia?.('(max-width: 760px)').addEventListener('change', () => {
@@ -67,17 +94,24 @@ export function enterPhoneChat(draft) {
   app.set({ route: parseRoute(), phoneDraft: draft, phoneChatRevision: app.get().phoneChatRevision + 1 });
 }
 
-export function phoneTab({ section, sub }) {
-  if (section === 'sessions' || section === 'inbox' || (section === 'more' && !sub)) return section;
+export function phoneTab({ section, sub, id }) {
+  if (section === 'sessions' || section === 'inbox') return section;
+  if (section === 'files' && !id) return 'files';
+  if (section === 'machines' && !sub) return 'machines';
   if (['quotas', 'usage', 'market'].includes(section)) return 'usage';
   return '';
+}
+
+export function phoneDrawerSection({ section, sub }) {
+  if (section === 'settings' && sub) return false;
+  if (section === 'agents' && ['s', 'grid', 'new'].includes(sub)) return false;
+  return ['local', 'cloud', 'voice', 'jarvis', 'harnesses', 'engines', 'agents', 'connections', 'tools', 'settings'].includes(section);
 }
 
 export function phoneParent({ section, sub }) {
   if (section === 'machines' && sub) return 'machines';
   if (section === 'settings' && sub) return 'settings';
-  if (section === 'agents' && ['s', 'grid'].includes(sub)) return '';
-  return ['local', 'cloud', 'voice', 'jarvis', 'engine', 'agents', 'machines', 'settings'].includes(section) ? 'more' : '';
+  return '';
 }
 
 export function phoneBack() {
@@ -87,7 +121,7 @@ export function phoneBack() {
   if (history.state?.loomBack) return history.back();
   const { section, sub, id } = route;
   const session = section === 'chat' || (section === 'agents' && ['s', 'grid'].includes(sub));
-  const parent = session ? 'sessions' : section === 'files' && id ? 'files' : 'more';
+  const parent = session ? 'sessions' : section === 'agents' && sub === 'new' ? 'agents' : section === 'terminals' ? 'machines' : section === 'files' && id ? 'files' : 'sessions';
   history.replaceState({ ...history.state, loomBack: false }, '', '#/' + parent);
   app.set({ route: parseRoute(), inspector: false, phoneDraft: null, voiceMode: null });
 }
@@ -97,7 +131,7 @@ export function setTheme(localT) {
   document.documentElement.dataset.theme = localT;
   try { localStorage.setItem('loom-theme', localT); } catch (_) {}
   const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = localT === 'light' ? '#f3f3f4' : '#09090a';
+  if (meta) meta.content = localT === 'light' ? '#ffffff' : '#101012'; // fond des pages : la barre d'état s'y fond
   app.set({ theme: localT });
 }
 
@@ -123,7 +157,7 @@ export const refreshStatus = singleFlight(() => Promise.allSettled([
   read('status', '/api/status', {}), read('serverInfo', '/api/ping', {}),
 ]));
 export const refreshHardware = singleFlight(async () => {
-  if (!document.hidden) await read('gpus', '/api/vram', []);
+  if (!document.hidden) await Promise.allSettled([read('gpus', '/api/vram', []), read('ram', '/api/ram', {})]);
 });
 export const refreshWorkspace = singleFlight(() => read('workspace', '/api/workspace', {}));
 export const refreshLibrary = singleFlight(() => Promise.allSettled([
@@ -166,11 +200,31 @@ export function engineState(s) {
 }
 
 let stopPolling;
+const ENGINE_SECTIONS = new Set(['chat', 'local', 'engines', 'machines', 'voice', 'jarvis']);
 export function startPolling() {
   if (stopPolling) return stopPolling;
 
+  // Quand le moteur local est arrêté et qu'on travaille sur une autre section
+  // (sessions d'agent, fichiers, réglages…), inutile de sonder le GPU et l'état
+  // toutes les 4 s : on relâche à 12 s tout en restant à 4 s dès qu'il tourne.
+  let statusTicks = 0, hwTicks = 0;
+  const fastPoll = () => {
+    const s = app.get();
+    return !s.status || s.status.active || !!s.status.model || ENGINE_SECTIONS.has(s.route?.section);
+  };
+  const tickStatus = () => {
+    if (!fastPoll() && ++statusTicks % 3 !== 0) return;
+    statusTicks = 0;
+    return refreshStatus();
+  };
+  const tickHardware = () => {
+    if (!fastPoll() && ++hwTicks % 3 !== 0) return;
+    hwTicks = 0;
+    return refreshHardware();
+  };
+
   // A suspended initial load must recover without forcing a page reload.
-  const stops = [visibleRefresh(refreshStatus, 4000), visibleRefresh(refreshHardware, 4000), visibleRefresh(() => Promise.allSettled([refreshEngineNode(), refreshWorkspace(), refreshNav(), refreshLibrary()]), 30000)];
+  const stops = [visibleRefresh(tickStatus, 4000), visibleRefresh(tickHardware, 4000), visibleRefresh(() => Promise.allSettled([refreshEngineNode(), refreshWorkspace(), refreshNav(), refreshLibrary()]), 30000)];
   stopPolling = () => { stops.forEach(stop => stop()); stopPolling = null; };
   return stopPolling;
 }

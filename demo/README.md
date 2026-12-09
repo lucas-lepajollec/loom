@@ -7,7 +7,7 @@ The demo defaults to **English (`en`)**, supports live switching to **French (`f
 ## Security & Isolation Contract
 
 - **Client-Side Simulation**: All `/api/*` HTTP calls, SSE streams, and WebSocket terminal sessions are intercepted in the browser by [`mock-engine.js`](mock-engine.js). No Go backend, local `llama-server`, GPU, or external API key is used.
-- **100% Fictional Sandbox State**: Hostnames (`workstation.local`, `gpu-node.local`, `nas-node.local`, `codeman.demo.invalid`), models, discussions, Codeman agent sessions, Second Brain notes, quotas, and policy rules are synthetic fixtures with zero personal data or private LAN IP addresses.
+- **100% Fictional Sandbox State**: Hostnames (`workstation.local`, `gpu-node.local`, `nas-node.local`), models, discussions, agent sessions, Second Brain notes, quotas, and policy rules are synthetic fixtures with zero personal data or private LAN IP addresses.
 - **Session-Scoped Edits & Reset**: Edits (messages, Second Brain Markdown notes, folders, preferences) stay inside browser storage and can be wiped at any time via the bottom-right **Demo → Reset** control (`lh-demo-intro-seen`, `loom_demo_*`, `loom-*`, `loom.*`).
 - **3-Layer Search Engine Isolation**:
   1. `<meta name="robots" content="noindex, nofollow, noarchive">` in [`index.html`](index.html)

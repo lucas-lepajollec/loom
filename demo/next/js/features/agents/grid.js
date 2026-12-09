@@ -43,15 +43,15 @@ function Tile({ s, i, focused, hidden }) {
       onPointerDownCapture=${() => focusCell(i)} ...${dropProps(i, setOver)} aria-label=${s.name || s.id.slice(0, 8)}>
     <header class="cm-tile-h" draggable="true" onDblClick=${toggleZoom}
         onDragStart=${e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData(DRAG_TYPE, s.id); }}>
-      <${StateDot} state=${state} /><${CliMark} mode=${s.mode} size="xs" />
-      <span class="cm-tile-t trunc"><b>${s.name || s.id.slice(0, 8)}</b><small>${state === 'idle' ? projectOf(s.workingDir) : lt('state', state)}${s.displayModel?.model ? ' · ' + s.displayModel.model : ''}</small></span>
+      ${(state === 'working' || state === 'starting') && html`<span class="loom-pulse sm" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}<${CliMark} mode=${s.mode} size="xs" />
+      <span class="cm-tile-t trunc"><b class=${cls((state === 'working' || state === 'starting') && 'shimmer-text')}>${s.name || s.id.slice(0, 8)}</b><small>${state === 'idle' ? projectOf(s.workingDir) : lt('state', state)}${s.displayModel?.model ? ' · ' + s.displayModel.model : ''}</small></span>
       ${hasConversation(s.mode) && html`<button class="icon-btn" aria-label=${term ? t('agents.view.chat') : t('agents.view.terminal')} title=${term ? t('agents.view.chat') : t('agents.view.terminal')}
         onClick=${() => pick(term ? 'chat' : 'term')}><${Icon} n=${term ? 'chat' : 'terminal'} /></button>`}
       <button class="icon-btn" aria-label=${zoom && focused ? t('agents.grid.unzoom') : t('agents.grid.zoom')} title=${zoom && focused ? t('agents.grid.unzoom') : t('agents.grid.zoom_hint')}
         onClick=${() => { focusCell(i); toggleZoom(); }}><${Icon} n=${zoom && focused ? 'shrink' : 'expand'} /></button>
       <button class="icon-btn" aria-label=${t('agents.grid.remove')} title=${t('agents.grid.remove')} onClick=${() => clearCell(i)}><${Icon} n="close" /></button>
     </header>
-    <div class="cm-tile-b">${term ? html`<${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} />`
+    <div class="cm-tile-b">${term ? html`<div class="cm-term-wrap"><${AgentTerminal} key=${'t' + s.id} sessionId=${s.id} mode=${s.mode} workingDir=${s.workingDir} shell=${s.mode === 'shell'} scrollback=${10000} fontSize=${12.5} focus=${focused} /></div>`
       : html`<${Conversation} key=${'c' + s.id} session=${s} compact onTerminal=${() => pick('term')} />`}</div>
   </section>`;
 }
@@ -73,7 +73,10 @@ function EmptyCell({ i, focused, hidden, shown }) {
 // Séparateur déplaçable : ajuste la part des deux colonnes (ou rangées)
 // voisines, en gardant chaque volet lisible.
 function Divider({ axis, index, style, box, onLive }) {
+  const cancel = useRef(null);
+  useEffect(() => () => cancel.current?.(), []);
   const down = e => {
+    if (cancel.current) return;
     e.preventDefault();
     const l = layout.get();
     const fr = [...(axis === 'col' ? l.colFr : l.rowFr)];
@@ -83,22 +86,33 @@ function Divider({ axis, index, style, box, onLive }) {
     const start = axis === 'col' ? e.clientX : e.clientY;
     const min = sum * Math.min(0.45, MIN_PX / span);
     let next = fr;
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const move = ev => {
+      if (ev.pointerId !== e.pointerId) return;
       const d = ((axis === 'col' ? ev.clientX : ev.clientY) - start) * sum / span;
       const pair = fr[index] + fr[index + 1];
       const a = Math.max(min, Math.min(pair - min, fr[index] + d));
       next = [...fr]; next[index] = a; next[index + 1] = pair - a;
       onLive(axis, next);
     };
-    const up = () => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    cancel.current = () => {
+      listeners.abort();
+      cancel.current = null;
       document.body.classList.remove('cm-dragging');
+    };
+    const up = ev => {
+      if (ev.type !== 'blur' && ev.pointerId !== e.pointerId) return;
+      cancel.current();
       const cur = layout.get();
       setFractions(axis === 'col' ? next : cur.colFr, axis === 'row' ? next : cur.rowFr);
       onLive(axis, null);
     };
     document.body.classList.add('cm-dragging');
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
+    addEventListener('pointermove', move, { signal });
+    addEventListener('pointerup', up, { signal });
+    addEventListener('pointercancel', up, { signal });
+    addEventListener('blur', up, { signal });
   };
   const reset = () => { const l = layout.get(); setFractions(axis === 'col' ? l.colFr.map(() => 1) : l.colFr, axis === 'row' ? l.rowFr.map(() => 1) : l.rowFr); };
   return html`<div class=${cls('cm-div', axis)} style=${style} role="separator" aria-orientation=${axis === 'col' ? 'vertical' : 'horizontal'}
@@ -108,7 +122,7 @@ function Divider({ axis, index, style, box, onLive }) {
 export function Grid() {
   const l = useStore(layout, x => x);
   const loaded = useStore(agents, s => s.loaded);
-  useStore(agents, s => [s.order, s.sessions, s.approvals]);
+  useStore(agents, s => ({ order: s.order, sessions: s.sessions, approvals: s.approvals }));
   const sessions = agents.get().sessions;
   const box = useRef();
   const [live, setLive] = useState({ col: null, row: null });

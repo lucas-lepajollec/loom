@@ -18,10 +18,13 @@ export function ask(spec) {
 export const confirm = (title, message, opts = {}) => ask({ title, message, ok: opts.ok || t("ui.dialog.continuer"), danger: opts.danger }).then(v => v === true);
 export const prompt = (title, opts = {}) => ask({ title, message: opts.message, input: { placeholder: opts.placeholder, value: opts.value }, ok: opts.ok || t("ui.dialog.enregistrer") });
 
-export function toast(text, kind) {
+// action : { label, run } ajoute un bouton (ex. « Annuler ») et laisse le
+// toast plus longtemps à l'écran.
+export function toast(text, kind, action) {
   const id = ++seq;
-  layers.set(s => ({ toasts: [...s.toasts.slice(-2), { id, text, kind }] }));
-  setTimeout(() => layers.set(s => ({ toasts: s.toasts.filter(localT => localT.id !== id) })), kind === 'err' ? 4200 : 2200);
+  const drop = () => layers.set(s => ({ toasts: s.toasts.filter(localT => localT.id !== id) }));
+  layers.set(s => ({ toasts: [...s.toasts.slice(-2), { id, text, kind, action: action && { label: action.label, run: () => { drop(); action.run(); } } }] }));
+  setTimeout(drop, action ? 8000 : kind === 'err' || kind === 'notice' ? 4200 : 2200);
 }
 
 // Rendu directement dans <body> : un dialogue ouvert depuis une section animée
@@ -39,6 +42,12 @@ export function Portal({ children }) {
 
 // Dialogue générique (composant) : scrim + panneau, Échap et clic extérieur ferment.
 export const topModal = () => [...document.querySelectorAll('.dialog[aria-modal="true"]')].at(-1);
+let activeModals = 0;
+function setBackgroundInert(delta) {
+  activeModals = Math.max(0, activeModals + delta);
+  const root = document.getElementById('app');
+  if (root && 'inert' in root) root.inert = activeModals > 0;
+}
 
 export function Modal({ title, sub, onClose, children, foot, wide, class: c, focusField = true }) {
   const box = useRef(), close = useRef(onClose), previous = useRef(document.activeElement);
@@ -70,6 +79,7 @@ export function Modal({ title, sub, onClose, children, foot, wide, class: c, foc
     return () => document.removeEventListener('keydown', key);
   }, []);
   useEffect(() => {
+    setBackgroundInert(1);
     const prev = previous.current;
     const panel = box.current;
     const frame = requestAnimationFrame(() => {
@@ -80,6 +90,7 @@ export function Modal({ title, sub, onClose, children, foot, wide, class: c, foc
     });
     return () => {
       cancelAnimationFrame(frame);
+      setBackgroundInert(-1);
       const current = topModal();
       if (prev?.isConnected && (!current || current === panel || current.contains(prev))) prev.focus({ preventScroll: true });
     };
@@ -122,5 +133,5 @@ function AskDialog({ d }) {
 export function Layers() {
   const { dialogs, toasts } = useStore(layers);
   return html`${dialogs.map(d => html`<${AskDialog} key=${d.id} d=${d} />`)}
-    <div class="toasts" aria-live="polite">${toasts.map(localT => html`<div key=${localT.id} class=${cls('toast', localT.kind === 'err' && 'err')}>${localT.text}</div>`)}</div>`;
+    <div class="toasts" aria-live="polite">${toasts.map(localT => html`<div key=${localT.id} class=${cls('toast', localT.kind === 'err' && 'err', localT.action && 'has-action')}>${localT.text}${localT.action && html`<button type="button" class="toast-act" onClick=${localT.action.run}>${localT.action.label}</button>`}</div>`)}</div>`;
 }
