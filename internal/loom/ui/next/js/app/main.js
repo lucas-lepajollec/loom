@@ -9,6 +9,7 @@ import { app, phoneParent, phoneDrawerSection, phoneTab, startPolling, setTheme 
 import { usePhone } from '../core/viewport.js';
 import { Layers } from '../ui/dialog.js';
 import { Lightbox } from '../ui/lightbox.js';
+import { Viewer } from '../features/previews/viewer.js';
 import { Activity } from './activity.js';
 import { Sidebar, useShortcuts } from './shell.js';
 import { init as initChat } from '../features/chat/engine.js';
@@ -113,6 +114,7 @@ function App() {
     <${NewSessionHost} phone=${phone} />
     <${Layers} />
     <${Lightbox} />
+    <${Viewer} />
     <${Welcome} />
   </div>`;
 }

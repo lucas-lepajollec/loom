@@ -35,7 +35,7 @@ func gatewayToolNames(upstream []tools.MCPGatewayTool) []string {
 		"loom_gateway_status": true, "loom_overview": true, "loom_machines": true, "loom_machine_run": true,
 		"loom_subagent_catalog": true, "loom_subagent_spawn": true, "loom_subagent_list": true, "loom_subagent_send": true,
 		"loom_subagent_wait": true, "loom_subagent_read": true, "loom_subagent_stop": true,
-		"loom_preview_open": true, "loom_board_post": true, "loom_board_read": true,
+		"loom_show": true, "loom_board_post": true, "loom_board_read": true,
 		"brain_search": true, "brain_pack": true, "brain_read": true, "brain_write": true, "brain_edit": true,
 		"remember": true, "update_memory": true, "forget_memory": true, "list_memory": true,
 	}

@@ -539,7 +539,7 @@ html,body{overscroll-behavior:none}
 .engine-card:hover{background:var(--hover);border:0}
 .me{padding:4px 2px 0 8px}
 .view,.btn,.btn.primary,[data-theme="light"] .btn.primary{box-shadow:none}
-:is(.btn,.icon-btn,.cm-ptab,.cv-doc-chip,.ses-row,.side-search,.side-new-btn):active:where(:not(:disabled)){transform:scale(.98)}
+:is(.btn,.icon-btn,.cm-ptab,.cv-pv-card,.ses-row,.side-search,.side-new-btn):active:where(:not(:disabled)){transform:scale(.98)}
 
 /* ---------- champ vivant pixel-matrix (100 % plat) ---------- */
 .ambient-field{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}

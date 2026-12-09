@@ -19,7 +19,7 @@ func gatewayToolFallback(subject string) policy.Decision {
 	case "mcp.tool:loom/" + mcpListTool, "mcp.tool:loom/" + mcpSearchTool, "mcp.tool:loom/" + mcpDescribeTool,
 		"mcp.tool:loom/" + connHistoryTool,
 		"mcp.tool:loom/loom_overview",
-		"mcp.tool:loom/loom_preview_open",
+		"mcp.tool:loom/loom_show",
 		"mcp.tool:loom/loom_machines",
 		"mcp.tool:loom/loom_gateway_status",
 		"mcp.tool:loom/loom_subagent_catalog",
@@ -114,7 +114,7 @@ func authorizeGatewayTool(ctx context.Context, name, subject string, raw json.Ra
 		}
 		in.MachineID = resolved
 		in.Fallback = gatewayMachineRunFallback(args.Command)
-	} else if name == "loom_preview_open" {
+	} else if name == "loom_show" {
 		in.MachineID = firstNonEmpty(args.Target, "local")
 	} else if strings.TrimSpace(args.Machine) != "" {
 		if resolved, err := resolveAgentMachine(args.Machine); err == nil {

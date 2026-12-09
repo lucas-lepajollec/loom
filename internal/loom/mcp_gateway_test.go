@@ -125,7 +125,7 @@ func TestGatewayDiscoveryProxyAndStatus(t *testing.T) {
 		"loom_gateway_status", "loom_overview", "loom_machines", "loom_machine_run",
 		"loom_subagent_catalog", "loom_subagent_spawn", "loom_subagent_list", "loom_subagent_send",
 		"loom_subagent_wait", "loom_subagent_read", "loom_subagent_stop",
-		"loom_board_post", "loom_board_read", "loom_preview_open",
+		"loom_board_post", "loom_board_read", "loom_show",
 		"loom_skill_edit", "loom_connections_history", "loom_connections_restore", "loom_connection_logo",
 		"ok-server__echo",
 	} {

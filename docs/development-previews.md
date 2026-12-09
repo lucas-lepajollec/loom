@@ -1,8 +1,10 @@
 # Session previews
 
 Start the development server in a Loom terminal on the control-plane machine
-or a saved SSH machine. In the session inspector, choose **Preview → Preview menu → Add web preview**
-(or **Terminals → Application previews** for a separate browser tab). Select its
+or a saved SSH machine. An agent that names `http://localhost:PORT` in its
+answer, or shows the port with `loom_show`, adds a card for it under that
+answer; **Terminals → Application previews** opens one in a separate browser
+tab. Select its
 machine and HTTP port, then confirm opening the preview. An application listening
 on `127.0.0.1:5173` on that machine becomes reachable through the preview's own
 browser origin. It need not listen on the public network.
@@ -15,12 +17,24 @@ ports and existing preview listeners are rejected.
 
 ## Inside a session
 
-The preview menu groups **Favorites**, **Recent**, and **History**. Search by
-filename, title, or path. Use the star to keep a preview at the top of this
-session’s menu in this browser. Closing a preview moves it to the history.
-Clearing the history preserves favorites. Files follow the Codeman session’s
-workspace and machine. Opening an absolute path outside the workspace uses
-Codeman’s attachment permissions. Edited files can reload when cited again.
+Under each agent answer, Loom shows what that answer is about: files it
+names, images the agent wrote, local apps it names, and anything the agent
+sent with `loom_show`. Images and videos display at full width under the
+latest message; other files and apps are cards. Older messages fold them into
+one line, which a click unfolds. Code files the agent changed stay under
+**Files changed** unless the answer names them.
+
+A click opens the full-screen viewer, which renders every supported type
+(images, PDF, audio and video, code, Markdown, HTML, 3D, local apps). Arrows go
+through the items of the answer and **Escape** closes. Files opened from the
+file tree, **Files changed** or a link in the conversation or terminal open in
+the same viewer. Files follow the Codeman session's workspace and machine;
+an absolute path outside the workspace uses Codeman's attachment permissions.
+
+The pin keeps an item beside the conversation: the session panel then shows
+a **Preview** tab with the pinned items as a grid, each with full screen and
+unpin. The tab disappears when nothing is pinned. Pins are kept per session
+in this browser.
 
 In Local or Cloud Discussions, the **Preview** button next to an HTML, SVG or
 Markdown block opens it next to the conversation. These previews use the
@@ -33,7 +47,6 @@ page. The reader works with server-rendered pages. Live apps use the existing
 web preview flow on a local or SSH machine. The launcher offers detected local
 Linux listening ports and manual machine and port selection on every platform.
 
-**Expand** keeps the current viewer mounted. **Escape** returns it to the panel.
 Web and standalone HTML views have automatic sizing and four simulated widths
 (1280, 768, 390 and 320 CSS pixels), with rotation. The browser bar keeps a
 history of paths entered there. Navigation inside the isolated app belongs to
@@ -137,7 +150,7 @@ the last item releases the session entry. Suggestions live in memory, with up
 to 48 per session and 512 sessions per server.
 
 The MCP gateway at `/mcp/loom` accepts the same item fields through
-`loom_preview_open`. A session-scoped caller can omit `session_id` and can
+`loom_show`. A session-scoped caller can omit `session_id` and can
 publish only to its own session. An unscoped caller supplies the session ID.
 An orchestration SSE event named `preview` with `{session_id}` invalidates the
 panel's list. Publishing a suggestion performs no file reads, listener creation

@@ -1,4 +1,4 @@
-import { extractMentionedFiles, visualEdits } from './panel-helpers.js';
+import { turnPreviewItems } from './panel-helpers.js';
 // Conversation d'une session : les blocs que Codeman reconstitue pour chaque
 // CLI (prompt, réponses, statuts, outils), rangés en tours avec le kit commun
 // (features/conversation). Pour Claude ils viennent de sa transcription JSONL,
@@ -22,6 +22,11 @@ import { SessionApprovals } from './approvals.js';
 import { AgentTerminal } from './terminal.js';
 import { filesOf, hasFiles, quotePath, uploadFiles, sessionFileURL } from './attach.js';
 import { openImages, IMAGE_EXT, Thumb } from '../../ui/lightbox.js';
+import { openViewer } from '../previews/viewer.js';
+import { pins, pinsOf, togglePin } from '../previews/pins.js';
+import { previewKey } from '../previews/deck.js';
+import { matchRenderer } from '../previews/renderers.js';
+import { itemTitle, useShownItems } from '../previews/open.js';
 import { buildTurns, changedFiles, duration } from '../conversation/turns.js';
 import { WorkFold, workLabel, Step, Changes, TurnFoot, JumpBottom } from '../conversation/kit.js';
 import { WorkItems, CommandTurn } from '../conversation/work.js';
@@ -276,59 +281,72 @@ function Prompt({ text, sessionId }) {
     ${rest && html`<div class="bubble">${rest}</div>`}</div>`;
 }
 
-// Images d'une réponse : grandes sous le dernier message, repliées en une
-// ligne de miniatures sur les plus anciens (un clic les redéplie). Un clic
-// sur une image l'ouvre dans la visionneuse.
-export function TurnImages({ paths, sessionId, last, onPreview }) {
+// Ce qu'une réponse montre : fichiers cités, images écrites par l'agent,
+// sites locaux et éléments envoyés par loom_show. Sous le dernier message, les
+// images et vidéos s'affichent en grand et les autres fichiers en cartes ;
+// sur les plus anciens, tout se replie en une ligne (un clic redéplie). Un clic
+// ouvre la visionneuse plein écran ; l'épingle garde l'élément à côté du fil.
+const VIDEO_FILE = /\.(?:mp4|webm|mov|m4v)$/i;
+const kindOf = it => it.kind === 'port' ? 'site' : IMAGE_EXT.test(it.path) ? 'image' : VIDEO_FILE.test(it.path) ? 'video' : 'file';
+const dirOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const NO_SHOWN = [];
+export function TurnPreviews({ items, sessionId, last }) {
   const [open, setOpen] = useState(null);
-  const unfolded = open ?? last;
-  const items = useMemo(() => paths.map(p => ({ path: p, name: p.slice(p.lastIndexOf('/') + 1), src: sessionFileURL(sessionId, p) })), [paths, sessionId]);
   const [gone, setGone] = useState(() => new Set());
-  const visible = items.filter(x => !gone.has(x.path));
+  const pinned = useStore(pins, st => pinsOf(st, sessionId));
+  const session = useMemo(() => ({ id: sessionId, agent: true }), [sessionId]);
+  const visible = items.filter(x => !gone.has(previewKey(x)));
   if (!visible.length) return null;
-  const lost = path => setGone(g => new Set(g).add(path));
-  const show = x => openImages(visible, visible.indexOf(x));
-  const size = visible.length === 1 ? 'one' : visible.length === 2 ? 'two' : 'many';
-  return html`<div class=${cls('cv-media', unfolded ? 'open ' + size : 'folded')}>
-    ${visible.map(x => html`<div key=${x.path} class="cv-media-item">
-      <${Thumb} class="cv-media-img" src=${x.src} name=${x.name} onOpen=${() => (unfolded ? show(x) : setOpen(true))} fallback=${null} onFail=${() => lost(x.path)} />
-      ${unfolded && html`<button type="button" class="cv-media-open" title=${t('conv.media.preview')} aria-label=${t('conv.media.preview')} onClick=${() => onPreview(x.path)}><${Icon} n="expand" /></button>`}
-    </div>`)}
-    <button type="button" class="cv-media-fold" aria-expanded=${String(unfolded)} onClick=${() => setOpen(!unfolded)}>
-      ${unfolded ? t('conv.media.fold') : t('conv.media.unfold', { n: visible.length })}<${Icon} n="chevron" class="caret" /></button>
+  const unfolded = open ?? last;
+  const lost = it => setGone(g => new Set(g).add(previewKey(it)));
+  const show = it => openViewer(visible, visible.indexOf(it), session);
+  const isPin = it => pinned.some(p => previewKey(p) === previewKey(it));
+  const pinBtn = it => html`<button type="button" class=${cls('cv-pv-pin', isPin(it) && 'on')} aria-pressed=${isPin(it)}
+    title=${t(isPin(it) ? 'viewer.unpin' : 'viewer.pin')} aria-label=${t(isPin(it) ? 'viewer.unpin' : 'viewer.pin')}
+    onClick=${e => { e.stopPropagation(); togglePin(sessionId, it); }}><${Icon} n="pin" /></button>`;
+  const media = visible.filter(it => kindOf(it) === 'image'), videos = visible.filter(it => kindOf(it) === 'video');
+  const cards = visible.filter(it => kindOf(it) === 'file' || kindOf(it) === 'site');
+  const size = media.length === 1 ? 'one' : media.length === 2 ? 'two' : 'many';
+  const icon = it => it.kind === 'port' ? 'globe' : matchRenderer(it)?.icon || 'file';
+  if (!unfolded) return html`<div class="cv-media folded">
+    ${visible.map(it => kindOf(it) === 'image'
+      ? html`<${Thumb} key=${previewKey(it)} class="cv-media-img" src=${sessionFileURL(sessionId, it.path)} name=${itemTitle(it)} onOpen=${() => setOpen(true)} onFail=${() => lost(it)} />`
+      : html`<button type="button" key=${previewKey(it)} class="cv-pv-chip" title=${it.path} onClick=${() => setOpen(true)}><${Icon} n=${icon(it)} /><span class="trunc">${itemTitle(it)}</span></button>`)}
+    <button type="button" class="cv-media-fold" aria-expanded="false" onClick=${() => setOpen(true)}>${t('conv.media.unfold', { n: visible.length })}<${Icon} n="chevron" class="caret" /></button>
+  </div>`;
+  return html`<div class="cv-pv">
+    ${media.length > 0 && html`<div class=${cls('cv-media open', size)}>${media.map(it => html`<div key=${previewKey(it)} class="cv-media-item">
+      <${Thumb} class="cv-media-img" src=${sessionFileURL(sessionId, it.path)} name=${itemTitle(it)} onOpen=${() => show(it)} onFail=${() => lost(it)} />
+      ${pinBtn(it)}</div>`)}</div>`}
+    ${videos.map(it => html`<div key=${previewKey(it)} class="cv-media-item cv-video">
+      <video controls playsinline preload="metadata" src=${sessionFileURL(sessionId, it.path)} onError=${() => lost(it)}></video>${pinBtn(it)}</div>`)}
+    ${cards.length > 0 && html`<div class="cv-pv-cards">${cards.map(it => html`<div key=${previewKey(it)} role="button" tabIndex="0" class="cv-pv-card"
+      title=${it.path} onClick=${() => show(it)} onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(it); } }}>
+      <span class="cv-pv-ico"><${Icon} n=${icon(it)} /></span>
+      <span class="cv-pv-txt"><b class="trunc">${itemTitle(it)}</b><small class="trunc">${it.kind === 'port' ? 'localhost:' + it.port + (it.path || '') : dirOf(it.path) || t('conv.media.file')}</small></span>
+      ${pinBtn(it)}<${Icon} n="expand" class="cv-pv-go" /></div>`)}</div>`}
+    ${!last && html`<button type="button" class="cv-media-fold" aria-expanded="true" onClick=${() => setOpen(false)}>${t('conv.media.fold')}<${Icon} n="chevron" class="caret" /></button>`}
   </div>`;
 }
 
-function Turn({ turn, tools, waiting, loadDiff, model, workingDir, onPreview, onReview, sessionId, last }) {
+function Turn({ turn, tools, waiting, loadDiff, model, workingDir, onReview, sessionId, last, shownByAgent }) {
   const changes = useMemo(() => changedFiles(turn.edits), [turn.edits]);
   const answerHtml = useMemo(() => (turn.answer ? md(turn.answer) : ''), [turn.answer]);
-  // Ce que la réponse cite, plus les images que l'agent a écrites : les
-  // images s'affichent, les autres fichiers restent des puces.
-  const shown = useMemo(() => {
-    const all = extractMentionedFiles([turn], workingDir);
-    for (const p of visualEdits(turn, workingDir)) if (IMAGE_EXT.test(p) && !all.includes(p)) all.push(p);
-    return { images: all.filter(p => IMAGE_EXT.test(p)).slice(0, 8), docs: all.filter(p => !IMAGE_EXT.test(p)).slice(0, 4) };
-  }, [turn.answer, turn.items, turn.work, turn.edits, workingDir]);
-  const docs = shown.docs;
+  const shown = useMemo(() => turnPreviewItems(turn, workingDir, shownByAgent), [turn.answer, turn.items, turn.work, turn.edits, workingDir, shownByAgent]);
   if (turn.live) {
     return html`<div class="cv-turn msg-ai" data-mark="ai">
       <${WorkItems} items=${turn.items} live />
       ${waiting ? html`<${Step} live>${t('agents.tray.waiting')}</${Step}>`
         : tools.length ? tools.map(x => html`<${Step} key=${x.id || x.command} live since=${x.startedAt}>${t('conv.running')} <code>${x.command}</code></${Step}>`)
         : html`<${Step} live since=${turn.start || Date.now()}>${t('conv.working')}</${Step}>`}
+      ${shown.length > 0 && html`<${TurnPreviews} items=${shown} sessionId=${sessionId} last=${true} />`}
       <${Changes} changes=${changes} loadDiff=${loadDiff} onReview=${onReview} />
     </div>`;
   }
   return html`<div class="cv-turn msg-ai" data-mark="ai">
     ${turn.work.length > 0 && html`<${WorkFold} label=${workLabel(turn.ms)}><${WorkItems} items=${turn.work} /></${WorkFold}>`}
     ${answerHtml && html`<div class="md" dangerouslySetInnerHTML=${{ __html: answerHtml }}></div>`}
-    ${shown.images.length > 0 && html`<${TurnImages} paths=${shown.images} sessionId=${sessionId} last=${last} onPreview=${onPreview} />`}
-    ${docs.length > 0 && html`<div class="cv-docs">${docs.map(p => {
-      const name = p.slice(p.lastIndexOf('/') + 1);
-      return html`<button type="button" key=${p} class="cv-doc-chip" title=${p} onClick=${() => onPreview(p)}>
-        <${Icon} n="file" /><span class="trunc">${name}</span><${Icon} n="eye" class="cv-doc-eye" />
-      </button>`;
-    })}</div>`}
+    ${shown.length > 0 && html`<${TurnPreviews} items=${shown} sessionId=${sessionId} last=${last} />`}
     <${Changes} changes=${changes} loadDiff=${loadDiff} onReview=${onReview} />
     ${turn.answer && html`<${TurnFoot} parts=${[turn.ms >= 1000 && duration(turn.ms), model]} copy=${turn.answer} />`}
   </div>`;
@@ -491,6 +509,19 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
   }, [blocks, edits, pending, state, tools.length]);
 
   const turns = useMemo(() => buildTurns(blocks, edits, live), [blocks, edits, live]);
+  // Ce que l'agent a montré avec loom_show, rangé sous le message de son heure.
+  const shownList = useShownItems(id);
+  const agentShown = useMemo(() => {
+    const byTurn = new Map();
+    for (const it of shownList) {
+      const at = Number(it.at) || 0;
+      const i = turns.findLastIndex(tu => !tu.command && (tu.start || 0) <= at);
+      const turn = turns[i >= 0 ? i : turns.length - 1];
+      if (!turn) continue;
+      byTurn.set(turn.key, [...(byTurn.get(turn.key) || []), it]);
+    }
+    return byTurn;
+  }, [shownList, turns]);
   // Tout ce que la session a cité, tour par tour : les aperçus suivent chaque
   // nouveau message, les plus anciens passent dans l'historique.
   useEffect(() => { notePreviewMentions(id, collectTurnMentions(turns, session.workingDir)); }, [id, turns, session.workingDir]);
@@ -544,7 +575,7 @@ export function Conversation({ session, onTerminal, terminalVisible, compact, ph
           ${turns.length > count && html`<button type="button" class="cv-more" onClick=${() => { stick.current = false; setCount(count + 30); }}>${t('conv.earlier', { n: turns.length - count })}</button>`}
           ${turns.slice(-count).map(turn => turn.command ? html`<${CommandTurn} key=${turn.key} command=${turn.command} />` : html`<div key=${turn.key} class="cv-pair">
             <${Prompt} text=${turn.prompt} sessionId=${id} />
-            <${Turn} turn=${turn} sessionId=${id} last=${turn === turns[turns.length - 1]} tools=${turn.live ? tools : EMPTY_TOOLS} waiting=${turn.live && pending > 0} loadDiff=${loadDiff} model=${model} workingDir=${session.workingDir} onPreview=${onPreview} onReview=${onReview} />
+            <${Turn} turn=${turn} sessionId=${id} last=${turn === turns[turns.length - 1]} shownByAgent=${agentShown.get(turn.key) || NO_SHOWN} tools=${turn.live ? tools : EMPTY_TOOLS} waiting=${turn.live && pending > 0} loadDiff=${loadDiff} model=${model} workingDir=${session.workingDir} onPreview=${onPreview} onReview=${onReview} />
           </div>`)}
           ${showSent && html`<div class="cv-pair cv-sent" key="sent">
             <${Prompt} text=${sent.text} sessionId=${id} />
