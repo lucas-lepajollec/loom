@@ -176,47 +176,56 @@ func visionEnabled() bool {
 	return strings.TrimSpace(ReadConfig()["MMPROJ"]) != ""
 }
 
-// userMessageContent construit le champ Content du message utilisateur. Cas
-// courant : une simple chaîne (note des fichiers joints + texte). Quand la vision
-// est active ET qu'au moins une pièce jointe est une image, on renvoie le format
-// multimodal d'OpenAI — une partie `text` suivie d'une partie `image_url` par
-// image (data URI base64) — que llama-server comprend une fois --mmproj chargé :
-// le modèle VOIT alors l'image au lieu de devoir l'ouvrir comme un fichier binaire.
-// Les images ainsi intégrées sortent de la note textuelle (inutile de dire au
-// modèle d'aller ouvrir un fichier qu'il a déjà sous les yeux) ; les autres
-// fichiers, eux, restent annoncés comme avant.
+// localInlineAttachBudget borne le total de texte injecté depuis des pièces
+// jointes (CSV, TXT, MD, JSON…) dans un tour local. Les discussions locales
+// tournent sans outils fichier (caps.Agent = false) : sans injection, le modèle
+// ne verrait qu'un chemin sur disque qu'il ne peut pas ouvrir.
+const localInlineAttachBudget = 256 << 10 // 256 KiB
+
+// userMessageContent construit le champ Content du message utilisateur.
+//   - Images (si la vision est active) : parties `image_url` multimodales OpenAI.
+//   - Fichiers texte / CSV / JSON / MD… : injectés en <loom-file> dans le texte
+//     pour que les modèles locaux puissent les lire directement sans outil bash.
+//   - Fichiers binaires non-image : signalés comme omis (`omitted="binary"`).
 func userMessageContent(files []attachInfo, prompt string) any {
-	if !visionEnabled() {
-		return attachNote(files) + prompt
+	if len(files) == 0 {
+		return prompt
 	}
 	dir, err := uploadsDir()
 	if err != nil {
 		return attachNote(files) + prompt
 	}
+	vision := visionEnabled()
 	var imgParts []map[string]any
-	var textFiles []attachInfo
+	var otherFiles []attachInfo
 	for _, f := range files {
-		mime := imageMime(f.Name)
-		if mime == "" {
-			textFiles = append(textFiles, f)
-			continue
+		if vision {
+			if mime := imageMime(f.Name); mime != "" {
+				if b, err := os.ReadFile(filepath.Join(dir, f.Name)); err == nil {
+					imgParts = append(imgParts, map[string]any{
+						"type": "image_url",
+						"image_url": map[string]any{
+							"url": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b),
+						},
+					})
+					continue
+				}
+			}
 		}
-		b, err := os.ReadFile(filepath.Join(dir, f.Name))
-		if err != nil {
-			textFiles = append(textFiles, f) // illisible ici : au moins l'annoncer comme fichier
-			continue
+		otherFiles = append(otherFiles, f)
+	}
+	text := prompt
+	if len(otherFiles) > 0 {
+		if inlined, err := formatInlineAttachments(dir, otherFiles, localInlineAttachBudget); err == nil {
+			text += inlined
+		} else {
+			text = attachNote(otherFiles) + prompt
 		}
-		imgParts = append(imgParts, map[string]any{
-			"type": "image_url",
-			"image_url": map[string]any{
-				"url": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b),
-			},
-		})
 	}
 	if len(imgParts) == 0 {
-		return attachNote(files) + prompt
+		return text
 	}
-	parts := []map[string]any{{"type": "text", "text": attachNote(textFiles) + prompt}}
+	parts := []map[string]any{{"type": "text", "text": text}}
 	return append(parts, imgParts...)
 }
 
