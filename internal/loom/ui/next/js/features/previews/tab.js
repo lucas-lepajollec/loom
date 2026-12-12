@@ -4,8 +4,6 @@ import { get, post, request } from '../../core/api.js';
 import { Icon } from '../../ui/icons.js';
 import { copyText } from '../../ui/clipboard.js';
 import { toast } from '../../ui/dialog.js';
-import { api } from '../agents/client.js';
-import { useOrchestrationLive } from '../agents/orchestration.js';
 import { matchRenderer } from './renderers.js';
 import { appPath, previewFileURL, useAgentFiles } from './navigation.js';
 import { arrange, mergeMentions, previewKey, loadUserPrefs, saveUserPrefs, touchPref, closePref, clearHistoryPref, toggleFavorite, favoriteEntries } from './deck.js';
@@ -69,7 +67,6 @@ function WebLauncher({ suggestion, onOpen, cancel }) {
 
 function useSuggestions(id) {
   const [items, setItems] = useState([]);
-  useOrchestrationLive();
   useEffect(() => {
     if (!id) return;
     let revision = 0;
@@ -204,7 +201,7 @@ export function PreviewTab({ session, preview, onClose, panelClose = false }) {
         const probe = await request(previewFileURL(raw, session), { method: 'HEAD', timeout: 15000 });
         if (seq !== selection.current) return;
         if (probe.status === 404) {
-          const attachment = await api.registerPreviewAttachment(session.id, raw.path);
+          throw new Error(t('preview.file_missing'));
           if (seq !== selection.current) return;
           if (typeof attachment?.attachmentId !== 'string' || !attachment.attachmentId) throw new Error(t('preview.file_missing'));
           result = { ...raw, attachmentId: attachment.attachmentId };

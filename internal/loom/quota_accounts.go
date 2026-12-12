@@ -16,16 +16,11 @@ import (
 	"time"
 )
 
-// Comptes d'abonnement des harness installés sur cette machine, lus auprès de
+// Comptes d'abonnement des CLIs installés sur cette machine, lus auprès de
 // chaque CLI par son moyen officiel, sans jeton ni appel privé :
-//   - Claude Code : le relevé qu'il garde dans ~/.claude.json, rafraîchi au
-//     besoin par « claude -p /usage » (commande locale, aucun token) ;
-//   - Codex : son serveur d'application (account/rateLimits/read), qui donne
-//     aussi les crédits de réinitialisation et permet d'en utiliser un ;
-//   - Antigravity : « agy -p /quota » et « agy -p /credits » en JSON ;
-//   - Copilot : relevé par Codeman (requête mensuelle).
-// Les quotas sont ceux du compte : peu importe la machine qui les lit. Ce que
-// Codeman relève complète les comptes absents d'ici.
+//   - Claude Code : ~/.claude.json, rafraîchi au besoin par « claude -p /usage »
+//   - Codex : son serveur d'application (account/rateLimits/read)
+//   - Antigravity : « agy -p /quota » et « agy -p /credits » en JSON
 
 const (
 	quotaAccountsMaxAge = 3 * time.Minute
@@ -75,31 +70,17 @@ type quotaAccount struct {
 	Stale bool `json:"stale,omitempty"`
 }
 
-// Comptes relevés par Codeman mais absents d'ici (CLI sur une autre machine).
-func mergeCodemanAccounts(list []quotaAccount) []quotaAccount {
-	codemanQuotas.Lock()
-	latest := codemanQuotas.latest
-	codemanQuotas.Unlock()
-	have := map[string]bool{}
-	for _, a := range list {
-		have[a.ID] = true
+func handleQuotaAccounts(w http.ResponseWriter, r *http.Request) {
+	if !workspaceMethod(w, r, http.MethodGet) {
+		return
 	}
-	for _, src := range []struct {
-		id string
-		w  map[string]quotaWindow
-	}{{"claude", latest.Claude}, {"codex", latest.Codex}, {"copilot", latest.Copilot}} {
-		if have[src.id] || len(src.w) == 0 {
-			continue
-		}
-		a := quotaAccount{ID: src.id, Source: "codeman", CheckedAt: latest.At}
-		for _, win := range []string{"5h", "7d", "month"} {
-			if q, ok := src.w[win]; ok {
-				a.Limits = append(a.Limits, quotaLimit{ID: src.id + "-" + win, Window: win, Used: q.Used, ResetAt: q.ResetAt})
-			}
-		}
-		list = append(list, a)
+	force := r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("force") == "1"
+	maxAge := quotaAccountsMaxAge
+	if force {
+		maxAge = 0
 	}
-	return list
+	accounts, busy := quotaAccountsSnapshot(r.Context(), maxAge, false)
+	sendJSON(w, 200, map[string]any{"ok": true, "accounts": accounts, "refreshing": busy})
 }
 
 func clampPercent(v float64) float64 {

@@ -49,6 +49,22 @@ const (
 	jsShellHTMLMin = 15000 // HTML au-dessus duquel « rien à lire » devient suspect
 )
 
+// HTTPDoer is satisfied by *http.Client.
+type HTTPDoer interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
+func formatBytesShort(n int) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
 // GoFetch effectue le GET et renvoie le corps (plafonné), le Content-Type et
 // l'URL finale après redirections.
 func GoFetch(client HTTPDoer, ctx context.Context, target string) (body []byte, contentType, finalURL string, err error) {
@@ -155,9 +171,7 @@ func PageMarkdown(body []byte, contentType, finalURL string) (string, error) {
 	// anti-boucle de chat_agent.go) : on lui dit explicitement de changer de source.
 	if len(strings.TrimSpace(md)) < jsShellTextMax && len(body) > jsShellHTMLMin {
 		return "", fmt.Errorf("page retrieved (%s of HTML) but only %d text characters: "+
-			"it is most likely rendered using JavaScript, which the built-in web engine does not execute. "+
-			"Do NOT retry this URL — find another source (official documentation, project repository, "+
-			"an article about it)", FormatBytes(len(body)), len(strings.TrimSpace(md)))
+			"it is most likely rendered using JavaScript, which the built-in web engine does not execute.", formatBytesShort(len(body)), len(strings.TrimSpace(md)))
 	}
 	return md, nil
 }
@@ -210,129 +224,4 @@ func BaseString(u *url.URL) string {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host
-}
-
-// GoSearch interroge le point d'entrée HTML de DuckDuckGo et lit les résultats
-// directement dans le DOM.
-//
-// Le chemin Crawl4AI passe par une conversion en Markdown avant de reparser le
-// texte à coups de regex (duckduckgoSearch) ; ici on lit la structure réelle
-// (.result__a, .result__snippet), ce qui est nettement plus robuste.
-func GoSearch(client HTTPDoer, query string, limit int) ([]SearchResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), GoFetchTimeout)
-	defer cancel()
-
-	target := "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query)
-	body, contentType, _, err := GoFetch(client, ctx, target)
-	if err != nil {
-		return nil, err
-	}
-	if strings.Contains(string(body), "anomaly-modal") || strings.Contains(string(body), "anomaly.js") {
-		return nil, fmt.Errorf("DuckDuckGo returned an anti-bot challenge")
-	}
-	doc, err := GoParseHTML(body, contentType)
-	if err != nil {
-		return nil, fmt.Errorf("unreadable HTML: %v", err)
-	}
-
-	var results []SearchResult
-	seen := map[string]bool{}
-	for _, block := range GoFindByClass(doc, "result") {
-		if len(results) >= limit {
-			break
-		}
-		link := GoFirstByClass(block, "result__a")
-		if link == nil {
-			continue
-		}
-		href := DecodeUddg(GoAttr(link, "href"))
-		title := GoText(link)
-		if title == "" || href == "" || strings.Contains(href, "duckduckgo.com") || seen[href] {
-			continue
-		}
-		snippet := ""
-		if s := GoFirstByClass(block, "result__snippet"); s != nil {
-			snippet = GoText(s)
-		}
-		seen[href] = true
-		results = append(results, SearchResult{Title: title, URL: href, Snippet: snippet})
-	}
-	return results, nil
-}
-
-func GoHasClass(n *html.Node, class string) bool {
-	if n.Type != html.ElementNode {
-		return false
-	}
-	for _, f := range strings.Fields(GoAttr(n, "class")) {
-		if f == class {
-			return true
-		}
-	}
-	return false
-}
-
-func GoAttr(n *html.Node, name string) string {
-	if n == nil {
-		return ""
-	}
-	for _, a := range n.Attr {
-		if a.Key == name {
-			return a.Val
-		}
-	}
-	return ""
-}
-
-// GoFindByClass renvoie tous les nœuds portant la classe, sans descendre dans
-// un nœud déjà retenu (les résultats DDG ne s'imbriquent pas).
-func GoFindByClass(root *html.Node, class string) []*html.Node {
-	var out []*html.Node
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if GoHasClass(n, class) {
-			out = append(out, n)
-			return
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(root)
-	return out
-}
-
-func GoFirstByClass(root *html.Node, class string) *html.Node {
-	var found *html.Node
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if found != nil {
-			return
-		}
-		if GoHasClass(n, class) {
-			found = n
-			return
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(root)
-	return found
-}
-
-// GoText concatène le texte d'un sous-arbre, espaces normalisés.
-func GoText(n *html.Node) string {
-	var sb strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if n.Type == html.TextNode {
-			sb.WriteString(n.Data)
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(n)
-	return strings.TrimSpace(wsRe.ReplaceAllString(sb.String(), " "))
 }

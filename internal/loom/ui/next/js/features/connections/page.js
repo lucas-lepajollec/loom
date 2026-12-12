@@ -12,8 +12,8 @@ import { Modal, toast } from '../../ui/dialog.js';
 import { Drawer } from '../../ui/drawer.js';
 import { Seg, Empty } from '../../ui/controls.js';
 import { FolderPicker } from '../../ui/folder.js';
-import { md } from '../chat/md.js';
-import { AgentAccess } from '../settings/agent-access.js';
+import { md } from '../../ui/md.js';
+import { T3MCPSyncCard } from './t3-sync.js';
 import { skillCards, matches } from './cards.js';
 import { MCPBudget, MCPServerDialog, MCPServerDrawer, exposureBadge, serverStatus, transportBadge, useMCPServers } from './mcp-servers.js';
 import { ConnTile, LogoField, RecentChanges, SkillEditor, NewSkillDialog, deleteSkill } from './manage.js';
@@ -108,16 +108,12 @@ function FamilyDetail({ card, onOpen }) {
   </div>`;
 }
 
-function Detail({ open, onClose, onMCPModeChanged, onChanged }) {
+function Detail({ open, onClose, onChanged }) {
   const [inner, setInner] = useState('');
   useEffect(() => setInner(''), [open]);
-  const title = open.kind === 'mcp' ? 'Loom MCP' : t('connections.kind.skill');
+  const title = t('connections.kind.skill');
   return html`<${Drawer} title=${title} class="cx-drawer" onClose=${onClose}>
-    ${open.kind === 'mcp' ? html`<div class="cx-detail">
-        <div class="cx-detail-head"><${ConnTile} icon="loom" /><p class="cx-lead">${t('connections.loom_lead')}</p></div>
-        <div class="set-body cx-access"><${AgentAccess} onMCPModeChanged=${onMCPModeChanged} /></div>
-      </div>`
-      : open.kind === 'family' && !inner ? html`<${FamilyDetail} card=${open} onOpen=${setInner} />`
+    ${open.kind === 'family' && !inner ? html`<${FamilyDetail} card=${open} onOpen=${setInner} />`
       : html`<${SkillDetail} name=${inner || open.id} onChanged=${onChanged} onClose=${onClose} onBack=${inner ? Object.assign(() => setInner(''), { label: open.name }) : null} />`}
   </${Drawer}>`;
 }
@@ -149,7 +145,6 @@ export function ConnectionsPage() {
   const cards = skillCards(state?.skills);
   const needle = q.trim().toLowerCase();
   const shownSkills = filter === 'mcp' ? [] : cards.filter(c => matches(c, needle));
-  const mcp = { kind: 'mcp', id: 'loom', name: 'Loom', description: t('connections.loom_desc') };
   const servers = mcpData?.servers || [];
   const visibleServers = servers.filter(server => matches(server, needle));
   const externalServer = servers.find(server => server.name === external);
@@ -166,7 +161,7 @@ export function ConnectionsPage() {
       <${Seg} label=${t('connections.filter')} value=${filter} onChange=${setFilter} options=${[
         { value: 'all', label: t('connections.all') },
         { value: 'skills', label: t('connections.kind.skills'), count: skillCount || '' },
-        { value: 'mcp', label: 'MCP', count: 1 + servers.length },
+        { value: 'mcp', label: 'MCP', count: servers.length },
       ]} />
       <label class="search cx-search"><${Icon} n="search" /><input type="search" aria-label=${t('connections.search')} placeholder=${t('connections.search')} value=${q} onInput=${e => setQ(e.target.value)} /></label>
     </div>
@@ -192,16 +187,15 @@ export function ConnectionsPage() {
         <h2 class="cx-group-h">MCP</h2>
         <button type="button" class="btn sm cx-mcp-add" aria-haspopup="dialog" onClick=${() => setMCPDialog({})}><${Icon} n="plus" />${t('connections.mcp.add')}</button>
       </div>
-      ${servers.length > 0 && html`<${MCPBudget} budget=${mcpData.token_budget} />`}
+      <${T3MCPSyncCard} onSynced=${reloadMCP} />
       ${mcpError && html`<p class="cx-note msg-err" role="status">${mcpError}</p>`}
       <div class="cx-grid">
-        ${matches(mcp, needle) && html`<${Card} icon="loom" name=${mcp.name} description=${mcp.description} meta=${t('connections.loom_meta')} onOpen=${() => setOpen(mcp)} />`}
         ${visibleServers.map(server => html`<${Card} key=${server.name} icon="plug" logoKey=${'mcp:' + server.name} name=${server.name} description=${server.description || serverStatus(server)}
           meta=${html`<span class="cx-mcp-tags"><span class="tag">${transportBadge(server)}</span><span class="tag">${exposureBadge(server, mode)}</span>
             ${server.description && html`<span>${serverStatus(server)}</span>`}</span>`}
           onOpen=${() => setExternal(server.name)} />`)}
       </div>
-      ${needle && !matches(mcp, needle) && visibleServers.length === 0 && html`<p class="cx-note">${t('connections.no_match')}</p>`}
+      ${needle && visibleServers.length === 0 && html`<p class="cx-note">${t('connections.no_match')}</p>`}
     </section>`}
 
     ${filter !== 'mcp' && html`<section class="cx-group">
@@ -219,7 +213,7 @@ export function ConnectionsPage() {
     <${RecentChanges} version=${changes + ':' + (mcpData ? servers.length : 0)} onRestored=${() => { reloadSkills(); reloadMCP(); }} />
     <p class="cx-note">${t('connections.footnote', { clients: links.names || 'Claude Code' })}</p>
 
-    ${open && html`<${Detail} open=${open} onClose=${() => setOpen(null)} onMCPModeChanged=${reloadMCP} onChanged=${reloadSkills} />`}
+    ${open && html`<${Detail} open=${open} onClose=${() => setOpen(null)} onChanged=${reloadSkills} />`}
     ${newSkill && html`<${NewSkillDialog} onClose=${() => setNewSkill(false)} onCreated=${r => { setNewSkill(false); reloadSkills(r); }} />`}
     ${externalServer && !mcpDialog && html`<${MCPServerDrawer} server=${externalServer} mode=${mode} onClose=${() => setExternal('')}
       onChange=${setMCP} onEdit=${() => setMCPDialog({ server: externalServer })}

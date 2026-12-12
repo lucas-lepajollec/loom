@@ -32,10 +32,6 @@ func registerPWAAssets(mux *http.ServeMux) { webAssets().RegisterPWA(mux) }
 func registerWebAssets(mux *http.ServeMux) { webAssets().Register(mux) }
 func webAPI(mux *http.ServeMux) func(string, http.HandlerFunc) {
 	return func(path string, handler http.HandlerFunc) {
-		if path == "/api/chat" || path == "/api/discussion/events" || path == "/api/voice/stream" {
-			handler = revocableControlStream(handler)
-		}
-		handler = nodeAware(path, handler)
 		if path == "/api/update/apply" || path == "/api/machines/{id}/node/update/apply" || path == "/api/machines/{id}/node/migrate" {
 			next := handler
 			handler = func(w http.ResponseWriter, r *http.Request) {

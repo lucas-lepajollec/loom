@@ -1,4 +1,4 @@
-import { resolvePreviewFileLink } from '../agents/panel-helpers.js';
+import { resolvePreviewFileLink } from './file-links.js';
 import { documentItem, webPageItem } from './artifacts.js';
 
 export function previewFromClick(event, workingDir) {

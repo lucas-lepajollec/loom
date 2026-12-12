@@ -205,7 +205,7 @@ func handleNodePair(w http.ResponseWriter, r *http.Request) {
 	}
 	key := readAPIKey()
 	node, err := describeNode()
-	if err != nil || key == "" {
+	if err != nil {
 		sendJSON(w, 503, map[string]any{"ok": false, "error": "node state unavailable"})
 		return
 	}

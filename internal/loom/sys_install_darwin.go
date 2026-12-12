@@ -43,9 +43,12 @@ const launchdPlistTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
-// unitArgs associe chaque service à la sous-commande qu'il exécute.
+func launchdLabel(name string) string     { return "com.loom." + name }
+func launchdPlistPath(name string) string { return filepath.Join("/Library/LaunchDaemons", launchdLabel(name)+".plist") }
+
+// unitArgs associe le service web à la sous-commande qu'il exécute.
 func unitArgs() map[string]string {
-	return map[string]string{serviceName(): "serve", uiUnitName: "web"}
+	return map[string]string{uiUnitName: "web"}
 }
 
 func installServices(targetUser, loomHome string) error {

@@ -166,23 +166,7 @@ func handleMachineRoles(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, map[string]any{"ok": true, "roles": machineRoles()})
 }
 
-// machineRoles names the machine providing each brick ("local" for this one,
-// "" when Codeman is not connected).
+// machineRoles names the machine providing each brick ("local" for this one).
 func machineRoles() map[string]string {
-	roles := map[string]string{"engine": "local", "voice": "local", "codeman": "", "files": filesMachine()}
-	if n := currentEngineNode(); n != nil {
-		roles["engine"] = machineForURL(n.URL)
-		if n.Direct {
-			roles["engine"] = machineForURL(n.V1)
-		}
-	}
-	if v := strings.TrimSpace(getStr(bkState, "voice_machine")); v != "" {
-		roles["voice"] = v
-	}
-	if nativeAgents() {
-		roles["codeman"] = "local"
-	} else if c := loadCodemanConfig().URL; c != "" {
-		roles["codeman"] = machineForURL(c)
-	}
-	return roles
+	return map[string]string{"files": filesMachine()}
 }

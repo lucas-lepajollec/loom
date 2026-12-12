@@ -29,13 +29,6 @@ func controlRequests(path string, next http.HandlerFunc) http.HandlerFunc {
 			if path == "/api/files/write" {
 				limit = filesMaxText + 4096
 			}
-			if path == "/api/voice/test/stt" {
-				limit = 2 << 20
-			}
-			if path == "/api/chat/upload" {
-				limit = 2 * uploadChunkMax
-				deadline = 2 * time.Minute
-			}
 			controller := http.NewResponseController(w)
 			_ = controller.SetReadDeadline(time.Now().Add(deadline))
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))

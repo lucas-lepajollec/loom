@@ -1,479 +1,154 @@
-import { getLang, t } from '../../core/i18n.js';
-import { ListPick } from '../../ui/listpick.js';
-import { html, useState, useEffect, useRef, useStore, cls, fmtBytes, baseName } from '../../core/lib.js';
+// IA locale (Observateur multi-machines via Loom Nodes) : Unsloth Studio,
+// moteurs locaux détectés, GPU en lecture seule et inventaire des modèles sur disque.
+import { html, useState, useEffect, fmtBytes, cls } from '../../core/lib.js';
+import { t } from '../../core/i18n.js';
 import { get, post } from '../../core/api.js';
-import { app, go, engineState, refreshLibrary, refreshStatus } from '../../core/state.js';
-import { SectionTabs } from '../../app/sections.js';
-import { usePhone } from '../../core/viewport.js';
 import { Icon } from '../../ui/icons.js';
-import { OverflowMenu, Empty, Tip, Seg } from '../../ui/controls.js';
-import { confirm, toast, Modal } from '../../ui/dialog.js';
-import { Drawer, inspectTrigger } from '../../ui/drawer.js';
-import { ParamsEditor, draftSource, liveSource } from '../inspector/params.js';
-import { Config } from '../inspector/config.js';
-import { useVllm, VllmLibrary, VllmLibraryStatus, VllmHub, ownsVllm } from '../settings/vllm.js';
-import { Hub } from './hub.js';
-import { KIND_LABEL } from '../../core/engine-kinds.js';
-import { refreshEngineSelection, selectLibrary } from './engines.js';
-import { HardwareMeters } from '../engines/meters.js';
-import { unloadAll, unloadModel } from './unload.js';
-import { backToLlama, buildName, kindLabel, linkedEngineActive, loadLinks, useLink } from '../engines/inventory.js';
+import { Modal, toast } from '../../ui/dialog.js';
+import { usePhone } from '../../core/viewport.js';
+import { PhoneHeader } from '../../app/phone-nav.js';
+import { openTerminalWith } from '../terminals/page.js';
 
-const modelName = name => (name || '').replace(/\.gguf$/i, '');
-const QUANT = /(?:^|[-_.])((?:I?Q\d(?:_[A-Z0-9]+)*)|F16|BF16|F32)(?=[-_.]|$)/i;
-export const quantOf = name => (modelName(name).match(QUANT) || [])[1]?.toUpperCase() || '';
-const gib = mb => new Intl.NumberFormat(getLang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mb / 1024);
-
-function ModelEstimate({ model, 'data-label': label }) {
-  const [estimate, setEstimate] = useState(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    post('/api/estimate', { model: model.value || model.path }, { signal: controller.signal, retryAuth: false }).then(r => {
-      if (!controller.signal.aborted && r.ok) setEstimate(r);
-    });
-    return () => controller.abort();
-  }, [model.value, model.path]);
-  const spill = estimate?.ram_offload_mb > 64;
-  const fitsVRAM = estimate?.gpu_mb > 0 && estimate.gpu_mb <= estimate.vram_total_mb;
-  const fit = spill ? t('models.library.ram_spill') : fitsVRAM ? t('local.page.tient_en_vram') : '';
-  const context = estimate?.native_ctx;
-  const contextLabel = context >= 1000 ? Math.round(context / 1000) + ' k' : context;
-  const details = [context > 0 && t('models.library.native_context', { context: contextLabel }), fit].filter(Boolean);
-  const memory = [
-    estimate?.gpu_mb > 0 && `${gib(estimate.gpu_mb)} ${t('local.page.go')} ${t('models.library.in_vram')}`,
-    spill && '+' + gib(estimate.ram_offload_mb) + t('inspector.params.go_en_ram'),
-  ].filter(Boolean).join(' · ');
-  if (!details.length && !memory) return null;
-  return html`<span data-label=${label} class=${cls(spill && 'models-warning')} title=${[label, memory].filter(Boolean).join(' · ')}>
-    <span class="sr">${label} </span>${(details.length ? details : [memory]).join(' · ')}
-  </span>`;
-}
-
-export async function controlEngine(action) {
-  const result = await post('/api/' + action, {});
-  if (!result.ok) toast(result.out || result.error || t('local.page.action_impossible'), 'err');
-  await refreshStatus();
-}
-
-function LibraryStatus({ onUnload, phone }) {
-  const { status, node, unavailable } = useStore(app, s => ({
-    status: s.status, node: s.engineNode, unavailable: s.unavailable.status,
-  }));
-  const server = useEngineServer();
-  const linked = linkedEngineActive(status) || !!node?.direct && !node.managed;
-  const [pending, setPending] = useState('');
-  const toggle = async () => {
-    const action = status.active ? 'stop' : 'start';
-    setPending(action);
-    try { await controlEngine(action); }
-    finally { setPending(''); }
-  };
-  const st = engineState(status);
-  const name = modelName(status?.preset_name || status?.model_name || baseName(status?.model));
-  const activeModel = status?.active && name && !status.load_error;
-  const starting = pending === 'start' || status?.active && !status.health && !status.load_error;
-  const kind = engineKind(status?.engine_kind || server?.engine_kind);
-  const state = starting ? t('models.engine.starting') : status?.active ? t('models.engine.running') : t('local.page.arrete');
-  const title = unavailable ? t('models.engine.unavailable') : !status ? st.label
-    : t('models.engine.state', { engine: phone ? t('local.page.moteur') : kind, state });
-  const host = node?.hostname || status?.hostname;
-  const model = activeModel && (status.health ? t('models.library.loaded', { name }) : t('models.library.loading', { name }));
-  const detail = [phone && kind, !unavailable && model, host, ...(!unavailable && status?.active ? serverActivity(server) : [])].filter(Boolean).join(' · ');
-  return html`<section class="models-card models-status" aria-label=${t('local.page.moteur')}>
-    <i class=${cls('dot', unavailable || starting ? 'amber' : st.tone)} aria-hidden="true"></i>
-    <div class="models-row-main">
-      <b>${title}</b>
-      ${detail && html`<small>${detail}</small>`}
-      ${status?.load_error && !unavailable && html`<small class="models-warning">${status.load_error}</small>`}
-    </div>
-    <${HardwareMeters} />
-    <div class="models-actions">
-      ${!unavailable && html`<button class="btn" onClick=${activeModel && status.health ? onUnload : unloadAll}>${t('local.page.decharger')}</button>`}
-      ${linked ? html`<a class="btn" href="#/engines">${t('engines.title')}</a>` : html`<button class=${cls('btn', !status?.active && 'primary')} disabled=${!!pending || unavailable || !status} onClick=${toggle}>
-        ${status?.active ? t('local.page.arreter') : t('local.page.demarrer')}
-      </button>`}
-    </div>
-  </section>`;
-}
-
-function NewPreset({ models, onClose, onCreated }) {
-  const [name, setName] = useState('');
-  const [model, setModel] = useState(models[0]?.value || models[0]?.path || '');
+function ConfigModal({ config, machines, onClose, onSaved }) {
+  const [dirs, setDirs] = useState((config?.model_dirs || []).join('\n'));
+  const [urls, setUrls] = useState({ ...(config?.unsloth_url || {}) });
   const [busy, setBusy] = useState(false);
-  const create = async () => {
-    if (!name.trim() || !model || busy) return;
+
+  const save = async () => {
     setBusy(true);
-    const r = await post('/api/preset/save', { id: '', name: name.trim(), content: 'MODEL=' + model + '\n' });
+    const model_dirs = dirs.split('\n').map(s => s.trim()).filter(Boolean);
+    const r = await post('/api/local-ai/config', { model_dirs, unsloth_url: urls }).catch(e => ({ ok: false, error: e.message }));
     setBusy(false);
-    if (!r.ok) return toast(r.error || t('local.page.creation_impossible'), 'err');
-    toast(t('local.page.preset_cree_regle_le_dans_le_panneau'));
-    onCreated({ id: r.id, name: name.trim(), model });
+    if (!r.ok) return toast(r.error || t('v2.local.config_err'), 'err');
+    toast(t('v2.local.config_saved'));
+    onSaved();
+    onClose();
   };
-  return html`<${Modal} title=${t('local.page.nouveau_preset')} sub=${t('local.page.choisis_le_modele_tu_regleras_ensuite_ses_parametres_dans_le_pann')} onClose=${onClose}
-      foot=${html`<button class="btn" onClick=${onClose}>${t('local.page.annuler')}</button><button class="btn primary" disabled=${busy || !name.trim() || !model} onClick=${create}>${t('local.page.creer')}</button>`}>
-    <label class="field"><span>${t('local.page.nom')}</span><input class="input" autofocus placeholder=${t('local.page.ex_qwen_27b_long_contexte')} value=${name} onInput=${e => setName(e.target.value)} onKeyDown=${e => e.key === 'Enter' && create()} /></label>
-    <label class="field"><span>${t('local.page.modele')}</span>
-      <${ListPick} value=${model} onChange=${setModel} disabled=${!models.length}
-        options=${models.map(m => ({ value: m.value || m.path, label: modelName(m.name) }))} /></label>
-    ${!models.length && html`<p class="note">${t('local.page.aucun_modele_dans_la_bibliotheque_telecharge_en_un_depuis_le_hub')}</p>`}
+
+  return html`<${Modal} title=${t('v2.local.config_title')} sub=${t('v2.local.config_sub')} onClose=${onClose}
+      foot=${html`<button type="button" class="btn" onClick=${onClose}>${t('v2.common.cancel')}</button>
+        <button type="button" class="btn primary" disabled=${busy} onClick=${save}>${t('v2.common.save')}</button>`}>
+    <label class="field">
+      <span>${t('v2.local.extra_dirs')}</span>
+      <textarea class="textarea mono" rows="3" value=${dirs} placeholder="/home/lucas/IA/models" onInput=${e => setDirs(e.target.value)}></textarea>
+    </label>
+    ${(machines || []).map(m => html`<label class="field" key=${m.machine_id}>
+      <span>${t('v2.local.unsloth_url', { name: m.machine_name || m.hostname })}</span>
+      <input class="input mono" placeholder="https://lucas-tour-1.tailc9a458.ts.net/" value=${urls[m.machine_id] || ''}
+        onInput=${e => setUrls({ ...urls, [m.machine_id]: e.target.value })} />
+    </label>`)}
   </${Modal}>`;
 }
 
-function RowMenu({ name, items }) {
-  return html`<${OverflowMenu} label=${t('models.row.actions', { name })} items=${items} />`;
+function MachineLocalAICard({ m }) {
+  const u = m.unsloth;
+  const gpus = m.gpus || [];
+  const models = m.models || [];
+  const engines = m.engines || [];
+  const hasAnything = (u && u.installed) || engines.length > 0 || models.length > 0 || gpus.length > 0;
+
+  return html`<section class="card pad" style="margin-bottom:14px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <i class=${cls('dot', m.online ? 'green' : 'red')}></i>
+      <h2 style="margin:0;font-size:15px">${m.machine_name || m.hostname}</h2>
+      <span class="muted mono" style="font-size:12px">${m.hostname}</span>
+      <span class="grow"></span>
+      ${u?.url && html`<a class="btn sm primary" href=${u.url} target="_blank" rel="noopener noreferrer"><${Icon} n="globe" />${t('v2.local.open_unsloth')}</a>`}
+      ${m.online && html`<button type="button" class="btn sm" onClick=${() => openTerminalWith({ target: m.machine_id, title: 'Terminal · ' + (m.machine_name || m.hostname) })}><${Icon} n="terminal" />${t('v2.common.terminal')}</button>`}
+    </div>
+
+    ${m.error && html`<p class="muted" style="margin:0 0 8px">${t('v2.common.node_offline', { error: m.error })}</p>`}
+
+    ${u && u.installed && html`<div class="set-line" style="padding:8px 0;border-top:1px solid var(--border)">
+      <div class="set-l">
+        <b>Unsloth Studio</b>
+        <span class=${cls('tag', u.running ? 'green' : '')}>${u.running ? t('v2.common.online') : t('v2.common.stopped')}</span>
+        ${u.version && html`<span class="mono muted">v${u.version}</span>`}
+        ${u.up_to_date === true && html`<span class="tag green">${t('v2.common.up_to_date')}</span>`}
+        ${u.up_to_date === false && html`<span class="tag amber">${t('v2.common.update_avail', { version: u.latest })}</span>`}
+      </div>
+      <div class="set-c">
+        ${u.path && html`<span class="mono muted" style="font-size:12px">${u.path}</span>`}
+      </div>
+    </div>`}
+
+    ${gpus.length > 0 && html`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+      ${gpus.map((g, i) => html`<span key=${i} class="tag blue mono">
+        ${g.name || 'GPU'} · ${Math.round((g.used || 0) / 1024 * 10) / 10} / ${Math.round((g.total || 0) / 1024 * 10) / 10} GB VRAM${g.util != null ? ` (${g.util}%)` : ''}
+      </span>`)}
+    </div>`}
+
+    ${engines.length > 0 && html`<div style="margin-top:10px">
+      <div class="muted" style="font-size:12px;margin-bottom:6px">${t('v2.local.engines')}</div>
+      <div class="chips">${engines.map(e => html`<span key=${e.id} class="tag" title=${e.path || ''}>
+        ${e.name}${e.version ? ' · ' + e.version : ''}
+      </span>`)}</div>
+    </div>`}
+
+    ${models.length > 0 && html`<div style="margin-top:12px">
+      <div class="muted" style="font-size:12px;margin-bottom:6px">${t('v2.local.models_count', { n: models.length })}</div>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        ${models.map(mod => html`<div key=${mod.path} class="set-line" style="padding:6px 0;border-top:1px solid var(--border)">
+          <div class="set-l" style="min-width:0">
+            <span class="mono trunc" title=${mod.path}>${mod.name}</span>
+            ${mod.quant && html`<span class="tag">${mod.quant}</span>`}
+            <span class="tag">${mod.format}${mod.shards > 1 ? ` · ${mod.shards} shards` : ''}</span>
+          </div>
+          <div class="set-c"><span class="mono muted">${fmtBytes(mod.size)}</span></div>
+        </div>`)}
+      </div>
+    </div>`}
+
+    ${!hasAnything && !m.error && html`<p class="muted" style="margin:6px 0 0;font-size:13px">${t('v2.local.none')}</p>`}
+  </section>`;
 }
 
-function Library({ enginePicker, phone = false, defaultModel }) {
-  const { models, presets, status, node, unavailable = {} } = useStore(app, s => ({
-    models: s.models, presets: s.presets, status: s.status, node: s.engineNode, unavailable: s.unavailable,
-  }));
-  const [q, setQ] = useState('');
-  const [draft, setDraft] = useState(null);
-  const request = useRef(0);
-  const [creating, setCreating] = useState(() => {
-    const open = app.get().newPreset;
-    if (open) app.set({ newPreset: false });
-    return open;
-  });
-  const [ordering, setOrdering] = useState(false);
-  const orderBusy = useRef(false);
-  useEffect(() => {
-    refreshLibrary();
-    return () => { request.current++; };
-  }, []);
-  const query = q.trim().toLowerCase();
-  const weights = models.filter(m => !m.remote && !m.mmproj && !/mmproj/i.test(m.name));
-  const filteredModels = weights.filter(m => m.name.toLowerCase().includes(query));
-  const filteredPresets = presets.filter(p => [p.name, baseName(p.model)].some(name => name?.toLowerCase().includes(query)));
-  const duplicateNames = new Set(), seen = new Set();
-  for (const m of weights) {
-    if (seen.has(m.name)) duplicateNames.add(m.name);
-    seen.add(m.name);
-  }
-  const linked = linkedEngineActive(status) || !!node?.direct && !node.managed;
-  const current = status?.active && !status.via_api && !unavailable.status && !linked ? status.model : '';
-  const [links, setLinks] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    loadLinks(node).then(r => { if (alive) setLinks(r.links); });
-    return () => { alive = false; };
-  }, [node?.url, node?.direct, status?.engine_url, status?.engine_kind]);
-  const openEditor = async (name, loadSource) => {
-    const token = ++request.current;
-    setDraft({ name, src: null });
+export function LocalPage() {
+  const phone = usePhone();
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [cfgOpen, setCfgOpen] = useState(false);
+
+  const load = async () => {
+    setBusy(true);
     try {
-      const src = await loadSource();
-      if (token === request.current) setDraft({ name, src });
+      const r = await get('/api/local-ai', { timeout: 12000 });
+      if (r.ok) setData(r);
     } catch (e) {
-      if (token === request.current) {
-        setDraft(null);
-        toast(e.message, 'err');
-      }
+      toast(e.message || t('v2.local.probe_err'), 'err');
+    } finally {
+      setBusy(false);
     }
   };
-  const openModel = m => openEditor(m.name, () => {
-    const model = m.value || m.path;
-    return !status?.preset_id && (model === current || m.path === current) ? liveSource() : draftSource(model);
-  });
-  const openPreset = p => openEditor(p.name, async () => {
-    const data = await get('/api/preset?id=' + encodeURIComponent(p.id));
-    if (typeof data.content !== 'string') throw new Error(t('local.page.preset_indisponible'));
-    return {
-      live: !!current && status.preset_id === p.id, mode: 'preset', model: new Config(data.content).get('MODEL'),
-      base: data.content, presetId: p.id, presetName: p.name, presetIndex: app.get().presets.findIndex(x => x.id === p.id) + 1,
-    };
-  });
-  const closeDraft = () => { request.current++; setDraft(null); };
-  const load = async (endpoint, body, name) => {
-    if (linked && !await backToLlama()) return;
-    const r = await post(endpoint, body);
-    if (!r.ok) return toast(r.error || t('local.page.action_impossible'), 'err');
-    toast(t('models.library.loading', { name }));
-    setTimeout(refreshStatus, 800);
-  };
-  const loadPreset = p => {
-    const index = app.get().presets.findIndex(x => x.id === p.id);
-    if (index >= 0) load('/api/switch', { n: index + 1 }, p.name);
-  };
-  const unload = () => unloadModel();
-  const remove = async m => {
-    if (!await confirm(t('local.page.supprimer_le_fichier'), '« ' + m.name + ' » (' + fmtBytes(m.size) + t('local.page.sera_supprime_du_disque'), { ok: t('local.page.supprimer'), danger: true })) return;
-    const r = await post('/api/models/delete', { name: m.path });
-    if (!r.ok) return toast(r.error || t('local.page.action_impossible'), 'err');
-    refreshLibrary();
-  };
-  const removePreset = async p => {
-    if (!await confirm(t('local.page.supprimer_le_preset'), '« ' + p.name + t('local.page.sera_supprime_le_modele_reste_sur_le_disque'), { ok: t('local.page.supprimer'), danger: true })) return;
-    const r = await post('/api/preset/delete', { id: p.id });
-    if (!r.ok) return toast(r.error || t('local.page.action_impossible'), 'err');
-    refreshLibrary();
-  };
-  const movePreset = async (p, step) => {
-    if (orderBusy.current) return;
-    // Reorder the entire library even when a filter hides the adjacent preset.
-    const ids = presets.map(x => x.id), i = ids.indexOf(p.id), j = i + step;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    orderBusy.current = true;
-    setOrdering(true);
-    try {
-      const r = await post('/api/presets/order', { ids });
-      if (!r.ok) return toast(r.error || t('local.page.ordre_des_presets_non_enregistre'), 'err');
-      await refreshLibrary();
-    } finally { orderBusy.current = false; setOrdering(false); }
-  };
-  const modelState = status?.health ? t('local.page.charge') : t('local.page.chargement');
-  const stateClass = cls('models-row-state', status?.health ? 'models-good' : 'models-warning');
-  const create = html`<button class="btn" onClick=${() => setCreating(true)}>${t('local.page.nouveau_preset')}</button>`;
 
-  return html`
-    <${LibraryStatus} onUnload=${unload} phone=${phone} />
-    <div class="models-toolbar">
-      <label class="search"><${Icon} n="search" />
-        <input aria-label=${t('models.library.filter')} placeholder=${t('models.library.filter')} value=${q} onInput=${e => setQ(e.target.value)} />
-      </label>
-      ${enginePicker}
-      ${!phone && create}
-      ${!phone && html`<a class="btn primary" href="#/local/hub">${t('local.page.telecharger_un_modele')}</a>`}
-    </div>
-    <section class="models-group" aria-labelledby="library-presets">
-      <div class=${cls('models-section-head', phone && 'spread')}><h2 id="library-presets">${t('local.page.presets')}</h2>
-        ${phone ? create : html`<small>${t('models.library.preset_hint')}</small>`}</div>
-      <div class="models-card">
-        ${filteredPresets.length ? filteredPresets.map(p => {
-          const on = current && status.preset_id === p.id;
-          const index = presets.findIndex(x => x.id === p.id);
-          const metadata = [
-            p.bin ? buildName(p.bin) : 'llama.cpp', modelName(baseName(p.model)), p.ctx, p.reasoning && t('models.library.reasoning_on'),
-            p.vision && t('inspector.catalog.vision.label'),
-          ].filter(Boolean).join(' · ');
-          const edit = () => openPreset(p);
-          const action = on ? { label: t('local.page.decharger'), run: unload } : { label: t('local.page.charger'), run: () => loadPreset(p) };
-          return html`<div class=${cls('models-row', phone && 'models-compact-row')} key=${p.id}>
-            <div class="models-row-main" ...${inspectTrigger(edit, t('local.page.regler_2') + p.name)}>
-              <b>${p.name}</b>${metadata && html`<small>${metadata}</small>`}
-              ${phone && on && html`<span class=${stateClass}>${modelState}</span>`}
-            </div>
-            <div class=${phone ? '' : 'models-actions'}>
-              ${!phone && html`${on && html`<span class=${stateClass}>${modelState}</span>`}
-                <button class="btn sm" onClick=${action.run}>${action.label}</button>
-                <button class="btn sm" onClick=${edit}>${t('local.page.regler')}</button>`}
-              <${RowMenu} name=${p.name} items=${[
-                ...(phone ? [action, { label: t('local.page.regler'), run: edit }, '-'] : []),
-                { label: t('local.page.monter'), disabled: ordering || index === 0, run: () => movePreset(p, -1) },
-                { label: t('local.page.descendre'), disabled: ordering || index === presets.length - 1, run: () => movePreset(p, 1) },
-                '-', { label: t('local.page.supprimer'), icon: 'trash', danger: true, run: () => removePreset(p) },
-              ]} />
-            </div>
-          </div>`;
-        }) : html`<div class="models-row models-empty">${unavailable.presets ? t('engine.na.unreachable') : query
-          ? t('local.page.aucun_resultat') : t('local.page.aucun_preset_cree_en_un_pour_garder_un_modele_avec_ses_reglages_c')}</div>`}
-      </div>
-    </section>
-    <section class="models-group" aria-labelledby="library-models">
-      <div class="models-section-head"><h2 id="library-models">${t('local.page.modeles')}${phone && filteredModels.length > 0 && html`<span class="muted">${' · ' + filteredModels.length}</span>`}</h2>
-        ${filteredModels.length > 0 && html`<${Tip} text=${t('models.library.estimate_hint')} />`}
-      </div>
-      <div class="models-card">
-        ${filteredModels.length ? filteredModels.map(m => {
-          const name = modelName(m.name);
-          const on = current && !status.preset_id && (current === (m.value || m.path) || current === m.path);
-          const quantLabel = t('local.page.quant'), fileLabel = t('local.page.fichier');
-          const edit = () => openModel(m);
-          const loadModel = () => load('/api/load-model', { model: m.value || m.path }, name);
-          const isDefault = phone && defaultModel && defaultModel === m.path;
-          return html`<div class=${cls('models-row', phone && 'models-compact-row')} key=${m.path}>
-            <div class="models-row-main" ...${inspectTrigger(edit, t('local.page.regler_2') + name)}>
-              <b>${name}</b>
-              <small class="models-metadata">
-                <span class="engine-library-engine">llama.cpp</span>
-                <span data-label=${quantLabel}><span class="sr">${quantLabel} </span>${quantOf(m.name) || '—'}</span>
-                <span data-label=${fileLabel} title=${m.path}><span class="sr">${fileLabel} </span>${fmtBytes(m.size)}${m.shards > 1 ? ' · ' + m.shards + ' ' + t('local.hub.parts') : ''}</span>
-                ${isDefault && html`<span>${t('settings.default.label')}</span>`}
-                <${ModelEstimate} model=${m} data-label=${t('local.page.memoire_estimee')} />
-                ${duplicateNames.has(m.name) && m.dir && html`<span>${m.dir.replace(/^\/home\/[^/]+/, '~')}</span>`}
-              </small>
-              ${phone && on && html`<span class=${stateClass}>${modelState}</span>`}
-            </div>
-            <div class=${phone ? '' : 'models-actions'}>
-              ${!phone && html`${on ? html`<span class=${stateClass}>${modelState}</span>`
-                : html`<button class="btn sm" onClick=${loadModel}>${t('local.page.charger')}</button>`}
-                <button class="btn sm" onClick=${edit}>${t('local.page.regler')}</button>`}
-              <${RowMenu} name=${name} items=${[
-                ...(on ? [{ label: t('local.page.decharger'), run: unload }] : phone ? [{ label: t('local.page.charger'), run: loadModel }] : []),
-                ...(phone ? [{ label: t('local.page.regler'), run: edit }] : []),
-                ...((on || phone) ? ['-'] : []),
-                { label: t('local.page.supprimer_le_fichier'), icon: 'trash', danger: true, run: () => remove(m) },
-              ]} />
-            </div>
-          </div>`;
-        }) : html`<${Empty} icon="chip" title=${unavailable.models ? t('engine.na.unreachable') : query ? t('local.page.aucun_resultat') : t('local.page.aucun_modele')}
-            text=${query ? t('local.page.essaie_un_autre_filtre') : t('models.library.empty')}>
-          ${!phone && !query && html`<a class="btn" href="#/local/hub">${t('local.page.ouvrir_le_hub')}</a>`}
-        </${Empty}>`}
-      </div>
-    </section>
-    <${OtherEngines} links=${links} query=${query} />
-    ${phone && html`<a class="btn models-phone-download" href="#/local/hub">${t('local.page.telecharger_un_modele')}</a>`}
-    ${creating && html`<${NewPreset} models=${weights} onClose=${() => setCreating(false)} onCreated=${async p => {
-      setCreating(false);
-      await refreshLibrary();
-      openPreset(p);
-    }} />`}
-    ${draft && html`<${Drawer} title=${t('local.page.regler_3') + modelName(draft.name)} onClose=${closeDraft}>
-      ${draft.src ? html`<${ParamsEditor} key=${draft.src.model} src=${draft.src} onLoaded=${closeDraft} />` : html`<div class="insp-body"><p class="note">${t('local.page.lecture_des_parametres')}</p></div>`}
-    </${Drawer}>`}`;
-}
+  useEffect(() => { load(); }, []);
 
-// Les modèles servis par les moteurs liés (Strata, Ollama, vLLM…), avec le
-// moteur et la machine de chacun. Celui qui sert peut en proposer plusieurs.
-function OtherEngines({ links, query }) {
-  const { models, status } = useStore(app, s => ({ models: s.models, status: s.status }));
-  const [busy, setBusy] = useState('');
-  const [pull, setPull] = useState(false);
-  const served = models.filter(m => m.remote);
-  const rows = links.filter(p => p.kind !== 'llama.cpp' || !p.machine).flatMap(p => {
-    const names = p.active && served.length ? served.map(m => m.value) : [p.served_model || p.model].filter(Boolean);
-    return (names.length ? names : ['']).map(model => ({ link: p, model, loaded: p.active && (!status?.model || status.model === model || names.length === 1) }));
-  }).filter(r => !query || [r.model, r.link.name, kindLabel(r.link.kind), r.link.host].some(x => x?.toLowerCase().includes(query)));
-  if (!rows.length) return null;
-  const use = async (r, key) => {
-    setBusy(key);
-    try {
-      if (r.link.active && r.model) {
-        const result = await post('/api/load-model', { model: r.model });
-        if (!result.ok) return toast(result.error || t('local.page.action_impossible'), 'err');
-        await refreshEngineSelection();
-        toast(t('local.page.modele_utilise') + r.model);
-      } else await useLink(r.link, r.model);
-    } finally { setBusy(''); }
-  };
-  const ollama = links.find(p => p.active && p.kind === 'ollama');
-  return html`<section class="models-group" aria-labelledby="library-other">
-    <div class=${cls('models-section-head', ollama && 'spread')}><h2 id="library-other">${t('engines.other_engines')}</h2>
-      ${!ollama && html`<${Tip} text=${t('engines.switch_hint')} />`}
-      ${ollama && html`<button class="btn sm" onClick=${() => setPull(true)}><${Icon} n="plus" />${t('engines.ollama.pull')}</button>`}</div>
-    <div class="models-card">${rows.map(r => {
-      const key = r.link.id + '/' + r.model;
-      const on = r.link.active && r.loaded;
-      return html`<div class="models-row engine-other-row" key=${key}>
-        <div class="models-row-main"><b>${modelName(baseName(r.model)) || r.link.name}</b>
-          <small>${[kindLabel(r.link.kind), r.link.name, r.link.host].filter((x, j, a) => x && a.indexOf(x) === j).join(' · ')}</small></div>
-        <div class="models-actions">
-          ${on ? html`<span class="engine-state">${t('engines.serving')}</span>
-            <button class="btn sm" onClick=${() => unloadModel(served.length > 1 ? r.model : '', r.link.id)}>${t('local.page.decharger')}</button>`
-            : html`<button class="btn sm" disabled=${!!busy} onClick=${() => use(r, key)}>${busy === key ? html`<span class="spinner"></span>` : t('local.page.utiliser')}</button>
-              <${RowMenu} name=${modelName(baseName(r.model)) || r.link.name} items=${[{ label: t('local.page.decharger'), run: () => unloadModel('', r.link.id) }]} />`}
+  const machines = (data?.machines || []).slice().sort((a, b) => {
+    const score = m => (m.unsloth?.installed ? 4 : 0) + ((m.models?.length || 0) > 0 ? 2 : 0) + ((m.gpus?.length || 0) > 0 ? 1 : 0);
+    return score(b) - score(a);
+  });
+
+  const actions = phone ? html`
+    <button type="button" class="icon-btn" aria-label=${t('v2.common.configure')} title=${t('v2.common.configure')} onClick=${() => setCfgOpen(true)}><${Icon} n="gear" /></button>
+    <button type="button" class="icon-btn" disabled=${busy} aria-label=${t('v2.common.refresh')} title=${t('v2.common.refresh')} onClick=${load}><${Icon} n="refresh" /></button>
+  ` : html`
+    <button type="button" class="btn sm" onClick=${() => setCfgOpen(true)}><${Icon} n="gear" />${t('v2.common.configure')}</button>
+    <button type="button" class="btn sm" disabled=${busy} onClick=${load}><${Icon} n="refresh" />${busy ? t('v2.common.probing') : t('v2.common.refresh')}</button>
+  `;
+
+  return html`<div class="view page">
+    ${phone && html`<${PhoneHeader} title=${t('v2.local.title')} actions=${actions} />`}
+    <div class="page-in">
+      ${!phone && html`<div class="page-head">
+        <div>
+          <h1>${t('v2.local.title')}</h1>
+          <p>${t('v2.local.lead')}</p>
         </div>
-      </div>`;
-    })}</div>
-    ${pull && html`<${OllamaPull} onClose=${() => setPull(false)} />`}
-  </section>`;
-}
-
-function OllamaPull({ onClose }) {
-  const [model, setModel] = useState('');
-  const [busy, setBusy] = useState(false);
-  const pull = async () => {
-    const name = model.trim();
-    if (!name || busy) return;
-    setBusy(true);
-    try {
-      const r = await post('/api/engines/ollama/pull', { model: name }, { timeout: 60 * 60_000, retryAuth: false }).catch(e => ({ ok: false, error: e.message }));
-      if (!r.ok) return toast(r.error || t('local.page.action_impossible'), 'err');
-      toast(t('engines.ollama.pulled', { model: name }));
-      await refreshLibrary();
-      onClose();
-    } finally { setBusy(false); }
-  };
-  return html`<${Modal} title=${t('engines.ollama.pull')} onClose=${() => { if (!busy) onClose(); }}
-    foot=${html`<button class="btn" disabled=${busy} onClick=${onClose}>${t('local.page.annuler')}</button>
-      <button class="btn primary" disabled=${busy || !model.trim()} onClick=${pull}>${t('engines.ollama.pull')}</button>`}>
-    <label class="field"><span>${t('local.page.modele')}</span><input autofocus class="input" placeholder="qwen3:8b" value=${model} disabled=${busy}
-      onInput=${e => setModel(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') pull(); }} /></label>
-    ${busy && html`<p class="state" role="status"><span class="spinner"></span>${t('engines.ollama.pulling')}</p>`}
-  </${Modal}>`;
-}
-
-export const engineKind = kind => KIND_LABEL[kind] || kind || 'llama.cpp';
-
-export function observedDirectEngine(node, status) {
-  if (node?.direct) return node;
-  if (!node || !status?.engine_direct) return null;
-  return { direct: true, kind: status.engine_kind, managed: status.engine_managed, model: status.model,
-    hostname: status.hostname || node.hostname, url: status.engine_url, reachable: status.health };
-}
-
-export function useEngineServer() {
-  const [server, setServer] = useState(null);
-  useEffect(() => {
-    let mounted = true, pending = false;
-    const load = async () => {
-      if (pending || globalThis.document?.hidden) return;
-      pending = true;
-      try {
-        const result = await get('/api/server', { timeout: 6000 });
-        if (mounted) setServer(result);
-      } catch (_) {} finally { pending = false; }
-    };
-    load();
-    const timer = setInterval(load, 1500);
-    return () => { mounted = false; clearInterval(timer); };
-  }, []);
-  return server;
-}
-
-export function serverActivity(server) {
-  const slots = server?.slots;
-  const active = slots?.ok === false
-    ? null : slots?.busy ?? slots?.items?.filter(s => s.busy).length;
-  const total = slots?.items?.length || server?.np;
-  const rate = server?.stats?.live_toks || server?.stats?.avg_toks;
-  return [
-    Number.isInteger(active) && t('models.engine.active_slots', { n: active, total: total || active }),
-    rate > 0 && new Intl.NumberFormat(getLang(), { maximumFractionDigits: 1 }).format(rate) + ' ' + t('local.page.tok_s'),
-  ].filter(Boolean);
-}
-
-export function LocalPage({ route }) {
-  const phone = usePhone();
-  const { node, status } = useStore(app, a => ({ node: a.engineNode, status: a.status }));
-  const defaultModel = useStore(app, ({ workspace: ws }) => phone ? ws?.models?.find(m => m.kind === 'local' && m.enabled && m.id === ws.chat?.default_choice)?.model : undefined);
-  const v = useVllm();
-  const sglang = useVllm('sglang');
-  const [engine, setEngineState] = useState(() => {
-    try { return localStorage.getItem('loom.local.engine') || ''; } catch (_) { return ''; }
-  });
-  const setEngine = value => {
-    setEngineState(value);
-    selectLibrary(value);
-  };
-  const hub = route.sub === 'hub';
-  const hubQuery = hub ? route.id : '';
-  const direct = observedDirectEngine(node, status);
-  const owned = ownsVllm(direct, v.x) ? v : direct?.managed === 'sglang' ? sglang : null;
-  // vLLM et SGLang gardent leur propre bibliothèque de modèles Hugging Face ;
-  // les GGUF et les moteurs liés sont réunis dans celle de llama.cpp.
-  const options = [
-    { value: 'llama', label: 'llama.cpp' },
-    ...(v.x?.installed ? [{ value: 'vllm', label: 'vLLM' }] : []),
-    ...(sglang.x?.installed ? [{ value: 'sglang', label: 'SGLang' }] : []),
-  ];
-  const fallback = owned?.kind || (sglang.x?.running ? 'sglang' : v.x?.running ? 'vllm' : 'llama');
-  const which = options.some(o => o.value === engine) ? engine : options.some(o => o.value === fallback) ? fallback : 'llama';
-  const enginePicker = options.length > 1 && html`<${Seg} class="engine-library-picker" size="sm" label=${t('vllm.local.engine')} value=${which} onChange=${setEngine} options=${options} />`;
-  const runtime = which === 'sglang' ? sglang : which === 'vllm' ? v : null;
-  const owner = direct?.url || node?.url || 'local';
-  const hubKey = owner + '/' + hubQuery + '/' + which;
-  return html`<div class="view page models-page" key=${route.sub}><div class=${cls('page-in models-layout', !hub && 'models-library')}>
-    <${SectionTabs} />
-    ${!phone && html`<h1 class="sr">${hub ? t('local.page.hub') : t('local.page.bibliotheque')}</h1>`}
-    ${runtime ? (hub ? html`<${VllmHub} key=${hubKey} v=${runtime} enginePicker=${enginePicker} initialQuery=${hubQuery} />`
-        : html`<${VllmLibrary} key=${owner + '/' + which} v=${runtime} onHub=${() => go('local', 'hub')} enginePicker=${enginePicker} phone=${phone} defaultModel=${defaultModel} />`)
-      : hub ? html`<${Hub} key=${hubKey} enginePicker=${enginePicker} initialQuery=${hubQuery} />`
-      : owned?.x ? html`<${VllmLibraryStatus} v=${owned} />
-          <div class="models-toolbar">${enginePicker}</div>
-          <p class="models-row-meta">${t('engines.library.stop_hint', { engine: owned.label })}</p>`
-      : html`<${Library} key=${owner} enginePicker=${enginePicker} phone=${phone} defaultModel=${defaultModel} />`}
-  </div></div>`;
+        <div class="chips">${actions}</div>
+      </div>`}
+      ${!data && html`<div class="skeleton" style="height:180px"></div>`}
+      ${machines.map(m => html`<${MachineLocalAICard} key=${m.machine_id} m=${m} />`)}
+      ${cfgOpen && html`<${ConfigModal} config=${data?.config} machines=${machines} onClose=${() => setCfgOpen(false)} onSaved=${load} />`}
+    </div>
+  </div>`;
 }

@@ -260,10 +260,10 @@ func handleRemoteMachines(w http.ResponseWriter, r *http.Request) {
 		list := []remoteMachineInfo{}
 		for _, m := range loadRemoteMachines() {
 			caps := []string{}
-			if machineTerminalsSupported(m) && !capabilityDisabled("machine:"+m.ID, "terminal") {
+			if machineTerminalsSupported(m) {
 				caps = append(caps, "terminals")
 			}
-			list = append(list, remoteMachineInfo{projectMachineCapabilities(m), degradedCapabilities.Filter("machine:"+m.ID, caps), machineNodeURL(m)})
+			list = append(list, remoteMachineInfo{m, caps, machineNodeURL(m)})
 		}
 		_, pub, err := loomSSHKey()
 		// Paired nodes remain usable on a main without SSH tooling.

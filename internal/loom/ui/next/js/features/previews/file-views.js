@@ -1,9 +1,8 @@
 import { html, useState, useEffect, useMemo, useRef } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
 import { request, get } from '../../core/api.js';
-import { api } from '../agents/client.js';
-import { resolvePreviewFileLink } from '../agents/panel-helpers.js';
-import { md } from '../chat/md.js';
+import { resolvePreviewFileLink } from './file-links.js';
+import { md } from '../../ui/md.js';
 import { HTMLFrame, PreviewMode } from './documents.js';
 import { renderedMarkdown } from './artifacts.js';
 import { fileQuery, useAgentFiles } from './navigation.js';
@@ -35,7 +34,7 @@ export function TextView({ item, renderer, session, select, onUnavailable, fileU
   const [source, setSource] = useState(false), [data, setData] = useState(null), [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    const read = item.attachmentId ? readAttachment(fileURL(item.path)) : useAgentFiles(item, session) ? api.fileContent(session.id, item.path, '&lines=10000') : get('/api/files/read?' + fileQuery(item, session));
+    const read = item.attachmentId ? readAttachment(fileURL(item.path)) : get('/api/files/read?' + fileQuery(item, session));
     read.then(data => { if (active) setData(data || {}); }).catch(e => {
       if (!active) return;
       const missing = e.code === 'NOT_FOUND' || e.status === 404 || /not found|no such file/i.test(e.message);

@@ -14,7 +14,7 @@ const portableMCPPath = ".loom/mcp.json"
 const portableMCPLimit = 4 << 20
 
 func portableMCPRoot() (*os.Root, error) {
-	_, dir, err := primarySecondBrain()
+	dir, err := skillsPrimaryDir()
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,11 @@ func handleMCPPortable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entries, err := missingPortableMCP()
-	brainResponse(w, map[string]any{"servers": entries}, err)
+	if err != nil {
+		sendJSON(w, 200, map[string]any{"ok": true, "servers": []any{}, "error": err.Error()})
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "servers": entries})
 }
 func handleMCPPortableImport(w http.ResponseWriter, r *http.Request) {
 	if !workspaceMethod(w, r, "POST") {
@@ -201,5 +205,9 @@ func handleMCPPortableImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	names, err := importPortableMCP(req.Names)
-	brainResponse(w, map[string]any{"ok": true, "imported": names}, err)
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "imported": names})
 }

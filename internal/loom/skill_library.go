@@ -72,11 +72,6 @@ func migrateSkillsToFolders() {
 }
 
 func getCapability(id string) (Capability, bool) {
-	for _, c := range listCapabilities() {
-		if c.ID == id {
-			return c, true
-		}
-	}
 	return Capability{}, false
 }
 
@@ -85,15 +80,11 @@ func getCapability(id string) (Capability, bool) {
 func handleSkillSources(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		list := skillSources()
-		skills := listCapabilities()
 		for i := range list {
 			if _, err := os.Stat(list[i].Path); err != nil && !list[i].Builtin {
 				list[i].Error = "directory not found"
-			}
-			for _, c := range skills {
-				if c.Source == list[i].ID {
-					list[i].Count++
-				}
+			} else {
+				list[i].Count = len(readFolderSkills(list[i].Path))
 			}
 		}
 		sendJSON(w, 200, map[string]any{"ok": true, "sources": list, "suggested": suggestedSkillFolders(list)})

@@ -6,11 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -307,17 +305,11 @@ type MCPServerStatus struct {
 }
 
 func (m *MCPManager) Status() ([]MCPServerStatus, error) {
-	out, _, err := m.StatusWithTools()
-	return out, err
-}
-
-func (m *MCPManager) StatusWithTools() ([]MCPServerStatus, []MCPGatewayTool, error) {
 	servers, err := m.config.LoadMCPConfig()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	out := make([]MCPServerStatus, 0, len(servers))
-	var exposed []MCPGatewayTool
 	for _, name := range resources.SortedServerNames(servers) {
 		cfg := servers[name]
 		st := MCPServerStatus{
@@ -332,88 +324,18 @@ func (m *MCPManager) StatusWithTools() ([]MCPServerStatus, []MCPGatewayTool, err
 			st.Connected = s.sess != nil && !s.failed
 			st.Cached = s.cached || s.refreshing && s.tools != nil
 			st.LatencyMS = s.latency
-			definitions, sizes := s.tools, s.schemaBytes
+			definitions := s.tools
 			if s.failed {
 				st.Error = "upstream unavailable"
 			}
 			m.mu.Unlock()
-			for i, t := range definitions {
+			for _, t := range definitions {
 				st.Tools = append(st.Tools, t.Name)
-				if !cfg.ToolDisabled(t.Name) {
-					exposed = append(exposed, MCPGatewayTool{name, t, sizes[i]})
-				}
 			}
 		}
 		out = append(out, st)
 	}
-	return out, exposed, nil
-}
-
-// Legacy blocking API for explicit discovery.
-func (m *MCPManager) Tools() []Tool {
-	servers, err := m.config.LoadMCPConfig()
-	if err != nil {
-		return nil
-	}
-	m.EnsureAll(servers)
-	all, _, _ := m.GatewayTools()
-	var out []Tool
-	for _, item := range all {
-		t := item.Tool
-		desc := t.Description
-		if desc == "" {
-			desc = t.Title
-		}
-		out = append(out, Tool{Type: "function", Function: ToolFunction{Name: MCPExposedName(item.Server, t.Name), Description: "[MCP: " + item.Server + "] " + desc, Parameters: MCPNormalizeSchema(t.InputSchema)}})
-	}
-	return out
-}
-func (m *MCPManager) PromptLine() string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var names []string
-	for name, s := range m.sessions {
-		if s.sess != nil && len(s.tools) > 0 {
-			names = append(names, fmt.Sprintf("%s (%d)", name, len(s.tools)))
-		}
-	}
-	sort.Strings(names)
-	if len(names) == 0 {
-		return ""
-	}
-	return "\n\nMCP servers connected (their tools are prefixed mcp__<server>__<tool>): " + strings.Join(names, ", ") + "."
-}
-
-func (m *MCPManager) Call(name string, args map[string]any) string {
-	all, _, _ := m.GatewayTools()
-	for _, item := range all {
-		if MCPExposedName(item.Server, item.Tool.Name) != name {
-			continue
-		}
-		raw, err := json.Marshal(args)
-		if err != nil {
-			return "[error] invalid MCP arguments"
-		}
-		result, err := m.GatewayCall(context.Background(), item.Server, item.Tool.Name, raw)
-		if err != nil {
-			result, err = m.GatewayCall(context.Background(), item.Server, item.Tool.Name, raw)
-		}
-		if err != nil {
-			return "[MCP error] " + err.Error()
-		}
-		out := FlattenMCPContent(result)
-		if runes := []rune(out); len(runes) > mcpMaxOutput {
-			out = string(runes[:mcpMaxOutput]) + "\n…[truncated]"
-		}
-		if result.IsError {
-			return "[the tool returned an error]\n" + out
-		}
-		if out == "" {
-			return "[ok] (no output)"
-		}
-		return out
-	}
-	return "[error] MCP tool not enabled: " + name
+	return out, nil
 }
 
 func measureSchemas(definitions []*mcp.Tool) []int {

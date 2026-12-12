@@ -196,10 +196,8 @@ func (m *runtimeSessions) notifications(ctx context.Context) *notificationServic
 		return s
 	}
 	s.started = true
-	s.workers.Add(4)
+	s.workers.Add(2)
 	c, unsubscribe := m.events.Subscribe()
-	go func() { defer s.workers.Done(); s.monitorHealth(ctx) }()
-	go func() { defer s.workers.Done(); s.monitorCodemanPush(ctx) }()
 	go func() {
 		defer s.workers.Done()
 		defer func() { unsubscribe() }()
@@ -256,14 +254,7 @@ func (m *runtimeSessions) notifications(ctx context.Context) *notificationServic
 				for _, e := range batch {
 					answerable := true
 					if e.Type == events.TaskWaiting {
-						answerable = false
-						if session, ok := s.manager.get(e.DiscussionID); ok {
-							for _, r := range session.PendingRequests {
-								if r.ID == e.RequestID {
-									answerable = true
-								}
-							}
-						}
+						_, answerable = s.manager.pendingRequestByID(e.DiscussionID, e.RequestID)
 					}
 					if answerable && cfg.Rules.Allows(e, now) {
 						kept = append(kept, e)
@@ -334,29 +325,13 @@ func (s *notificationService) message(c notify.Config, e events.Event, summaryAl
 		summaries = summaryAllowed[0]
 	} else if summaries {
 		in := policy.Input{Subject: "notification.summary", Fallback: policy.Allow}
-		if session, ok := s.manager.get(e.DiscussionID); ok {
-			in = sessionPolicyInput(session, in.Subject, policy.Allow)
-		}
 		summaries = evaluatePolicy(in, false).Decision == policy.Allow
 	}
 	e = notify.Redact(e, summaries)
 	base := strings.TrimRight(c.PublicBaseURL, "/")
-	link := base + "/"
-	if e.DiscussionID != "" {
-		link = base + "/#/chat/" + url.PathEscape(e.DiscussionID)
-	}
-	// A confirmation asked by an agent opens its conversation, where the
-	// request waits; one from an external client opens the inbox.
-	if agent, ok := s.manager.policyAgent(e.DiscussionID); ok {
-		link = base + "/#/inbox"
-		if agent != "" {
-			link = base + "/#/agents/s/" + url.PathEscape(agent)
-		} else if e.RequestID != "" {
-			link += "/" + url.PathEscape(e.RequestID)
-		}
-	}
-	if e.Type == events.ModelNew {
-		link = base + "/#/market"
+	link := base + "/#/machines"
+	if e.MachineID != "" {
+		link = base + "/#/machines/" + url.PathEscape(e.MachineID)
 	}
 	body := e.Status
 	if e.Summary != "" {
@@ -371,31 +346,22 @@ func (s *notificationService) message(c notify.Config, e events.Event, summaryAl
 	}
 	msg.Actions = []notify.Action{{Action: "view", Label: "Open", URL: link}}
 	if e.Type == events.TaskWaiting && e.RequestID != "" {
-		if session, ok := s.manager.get(e.DiscussionID); ok {
-			for _, r := range session.PendingRequests {
-				if r.ID != e.RequestID {
-					continue
-				}
-				labels, answers := requestChoices(r)
-				if len(answers) == 0 {
-					break
-				}
-				tokens, err := s.actionTokens()
-				if err != nil {
-					break
-				}
-				actions := []notify.Action{}
-				for i, a := range answers {
-					token, err := tokens.Issue(session.ID, r.ID, a, time.Now(), time.Duration(c.TokenTTLSeconds)*time.Second)
-					if err != nil {
-						continue
+		if r, ok := s.manager.pendingRequestByID(e.DiscussionID, e.RequestID); ok {
+			labels, answers := requestChoices(r)
+			if len(answers) > 0 {
+				if tokens, err := s.actionTokens(); err == nil {
+					actions := []notify.Action{}
+					for i, a := range answers {
+						token, err := tokens.Issue(e.DiscussionID, r.ID, a, time.Now(), time.Duration(c.TokenTTLSeconds)*time.Second)
+						if err != nil {
+							continue
+						}
+						actions = append(actions, notify.Action{Action: "http", Label: labels[i], URL: base + "/api/notify/answer/" + token, Method: "POST", Clear: true})
 					}
-					actions = append(actions, notify.Action{Action: "http", Label: labels[i], URL: base + "/api/notify/answer/" + token, Method: "POST", Clear: true})
+					if len(actions) > 0 {
+						msg.Actions = actions
+					}
 				}
-				if len(actions) > 0 {
-					msg.Actions = actions
-				}
-				break
 			}
 		}
 	}
@@ -416,9 +382,6 @@ func (s *notificationService) deliver(ctx context.Context, c notify.Config, e ev
 	summaries := c.Rules.IncludeSummaries && e.Summary != "" && !strings.HasPrefix(e.RequestID, "policy:")
 	if summaries {
 		in := policy.Input{Subject: "notification.summary", Fallback: policy.Allow}
-		if session, ok := s.manager.get(e.DiscussionID); ok {
-			in = sessionPolicyInput(session, in.Subject, policy.Allow)
-		}
 		summaries = s.manager.authorizePolicy(ctx, in, false) == nil
 	}
 	m := s.message(c, e, summaries)

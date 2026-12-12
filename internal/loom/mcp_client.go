@@ -59,4 +59,4 @@ func (nativeMCPConfig) SaveCatalog(name, hash string, cfg MCPServerConfig, defin
 }
 func (nativeMCPConfig) ForgetCatalog(name string) { _ = putBytes(catalogBucket, name, nil) }
 
-func MCPPrewarm() { _, _, _ = mcpMgr.GatewayTools() }
+func MCPPrewarm() { _, _ = mcpMgr.Status() }

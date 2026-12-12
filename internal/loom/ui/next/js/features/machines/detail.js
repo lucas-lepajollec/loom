@@ -1,20 +1,15 @@
-import { html, cls, useState, useRef, useEffect, useStore } from '../../core/lib.js';
+import { html, useState, useRef, useEffect } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
 import { get, post } from '../../core/api.js';
-import { app, go, refreshEngineNode, refreshLibrary, refreshStatus, refreshWorkspace } from '../../core/state.js';
+import { go } from '../../core/state.js';
 import { Icon } from '../../ui/icons.js';
 import { OverflowMenu, Switch } from '../../ui/controls.js';
-import { Modal, confirm, prompt, toast } from '../../ui/dialog.js';
+import { confirm, prompt, toast } from '../../ui/dialog.js';
 import { machineFilesRoute } from '../files/location.js';
 import { FolderPicker } from '../../ui/folder.js';
-import { api as codemanAPI } from '../agents/client.js';
-import { ConnectionPanel } from '../agents/connection.js';
-import { canInstall } from '../agents/settings.js';
-import { addressWithPort, MachineMigration, NodeModules, nodeAddress, PairDialog } from '../settings/machines.js';
-import { DirectEngineForm } from '../settings/page.js';
+import { addressWithPort, MachineMigration, NodeModules, nodeAddress, PairDialog } from './pairing.js';
 import {
-  AgentName, home, machineAgents, machineAPI, machineBricks, MachineStatus,
-  MachineTerminalButton, MachineTerminals, MachineVersion, ResourceMeters, useMachineLoom,
+  home, MachineStatus, MachineTerminalButton, MachineTerminals, MachineVersion, ResourceMeters, useMachineLoom,
 } from './cards.js';
 
 export const MachinesBack = () => html`<a class="btn machine-back" href="#/machines"><${Icon} n="left" />${t('settings.machines.machines')}</a>`;
@@ -40,77 +35,19 @@ function FilesRoot({ machine, available, revision }) {
   </div>`;
 }
 
-function Bricks({ machine, roles, revision, onChange, codemanStatus, phone }) {
-  const isLocal = machine.id === 'local';
-  const [busy, setBusy] = useState('');
-  const [direct, setDirect] = useState(false);
-  const [codemanURL, setCodemanURL] = useState('');
-  const pending = useRef(false);
+function FilesSection({ machine, revision }) {
   const target = machine.id;
-  const openCodeman = () => setCodemanURL('http://' + addressWithPort(isLocal ? 'localhost' : machine.host, 3000));
-  const assign = async (role, unlink = false) => {
-    if (pending.current) return;
-    if (role === 'codeman') return openCodeman();
-    pending.current = true;
-    setBusy(role);
-    try {
-      const [path, body] = role === 'engine'
-        ? ['/api/engine/node', isLocal || unlink ? { unlink: true } : { machine: target }]
-        : ['/api/voice/node', { machine: target }];
-      const result = await post(path, body);
-      if (!result.ok) return toast(result.error || t('settings.machines.liaison_impossible'), 'err');
-      if (role === 'engine') {
-        await refreshEngineNode();
-        refreshStatus();
-        refreshLibrary();
-      }
-      onChange();
-    } finally {
-      pending.current = false;
-      setBusy('');
-    }
-  };
-  return html`<${MachineSection} title=${t('settings.machines.bricks')}>
-    ${machineBricks(machine, roles).map(brick => {
-      const actions = [];
-      if (brick.id === 'files' && !brick.reason) actions.push({ href: '#/files/' + encodeURIComponent(machineFilesRoute(target)), label: t('settings.machines.open_files') });
-      if (brick.id === 'codeman' && brick.provided) actions.push({ href: '#/agents', label: t('agents.setup.open_agents') });
-      if (brick.id === 'engine' && brick.provided) {
-        actions.push({ href: '#/engines', label: t('settings.machines.reglages_du_moteur') });
-        if (!isLocal) actions.push({ label: t('settings.machines.ne_plus_l_utiliser'), disabled: !!busy, run: () => assign('engine', true) });
-      }
-      if (brick.id === 'engine' && !brick.provided && !isLocal && machine.host) {
-        actions.push({ label: t('settings.machines.link_server'), run: () => setDirect(true) });
-      }
-      const use = brick.id === 'files' && !brick.provided ? null : brick.provided ? !phone && html`<span class="state"><i class="dot green"></i>${t('settings.machines.machine_used')}</span>`
-        : html`<button class="btn sm" disabled=${!!brick.reason || !!busy} onClick=${() => assign(brick.id)}>
-          ${busy === brick.id ? t('settings.machines.verification') : phone ? t('resources.sem.use') : t('settings.machines.use_machine')}
-        </button>`;
-      return html`<div class="machine-row machine-brick-row" key=${brick.id}>
-        <div class="machine-row-text">
-          <b>${brick.label}</b>
-          <small class=${cls(brick.provided && 'machine-provides')}>${brick.provided
-            ? phone ? t('settings.machines.machine_used') : t('settings.machines.brick_provides')
-            : brick.reason ? t('settings.machines.brick_unavailable') : t('settings.machines.brick_available')}</small>
-          ${brick.reason && html`<small>${brick.reason}</small>`}
-          ${brick.id === 'files' && brick.provided && html`<${FilesRoot} machine=${target} available=${!brick.reason} revision=${revision} />`}
-          ${brick.id === 'codeman' && brick.provided && codemanStatus?.auth !== 'ok' && codemanStatus
-            && html`<small>${t('agents.conn.unreachable')}</small>`}
-        </div>
-        <div class="machine-actions">
-          ${phone ? html`${use}${actions.length > 0 && html`<${OverflowMenu} label=${t('models.row.actions', { name: brick.label })} items=${actions} />`}`
-            : html`${actions.map(action => action.href ? html`<a class="btn sm" href=${action.href}>${action.label}</a>`
-              : html`<button class="btn sm" disabled=${action.disabled} onClick=${action.run}>${action.label}</button>`)}${use}`}
-        </div>
-      </div>`;
-    })}
-  </${MachineSection}>
-  ${direct && html`<${DirectEngineForm} start=${'http://' + addressWithPort(machine.host, 8080)}
-    dialog=${{ title: t('settings.machines.lier_son_serveur_llama_cpp_vllm'), sub: machine.name, onClose: () => setDirect(false) }}
-    onDone=${() => { setDirect(false); onChange(); }} />`}
-  ${codemanURL && html`<${Modal} title=${t('agents.conn.title')} sub=${machine.name} onClose=${() => { setCodemanURL(''); onChange(); }}>
-    <div class="machine-dialog"><${ConnectionPanel} embedded initialUrl=${codemanURL} /></div>
-  </${Modal}>`}`;
+  return html`<${MachineSection} title=${t('files.title')}>
+    <div class="machine-row">
+      <div class="machine-row-text">
+        <b>${t('files.title')}</b>
+        <${FilesRoot} machine=${target} available=${true} revision=${revision} />
+      </div>
+      <div class="machine-actions">
+        <a class="btn sm" href=${'#/files/' + encodeURIComponent(machineFilesRoute(target))}>${t('settings.machines.open_files')}</a>
+      </div>
+    </div>
+  </${MachineSection}>`;
 }
 
 // Les modules du nœud se règlent ici, depuis Loom : jamais sur la machine.
@@ -119,7 +56,6 @@ function NodeModuleSwitches({ machine, modules, onChange }) {
   const [local, setLocal] = useState(null);
   const current = local || modules;
   const rows = [
-    ['voice', t('settings.machines.brick_voice'), t('machines.module.voice_hint')],
     ['terminal', t('machines.module.terminal_files'), t('machines.module.terminal_hint')],
     ['observe', t('machines.module.observe'), t('machines.module.observe_hint')],
   ];
@@ -135,50 +71,6 @@ function NodeModuleSwitches({ machine, modules, onChange }) {
     <div class="machine-row-text"><b>${label}</b><small>${hint}</small></div>
     <${Switch} label=${label} checked=${current.includes(id)} disabled=${!!busy} onChange=${value => toggle(id, value)} />
   </div>`);
-}
-
-function MachineAgents({ machine, clis, onChange }) {
-  const installed = machineAgents(machine, clis);
-  const installable = clis.filter(cli => canInstall(cli) && !installed.some(installedCli => installedCli.id === cli.id));
-  const [busy, setBusy] = useState('');
-  const pending = useRef(false);
-  const install = async cli => {
-    if (pending.current) return;
-    pending.current = true;
-    try {
-      if (!await confirm(t('agents.cfg.cli.install_title', { cli: cli.label }), t('agents.cfg.cli.install_text', { cmd: cli.installCommand }), { ok: t('agents.cfg.cli.install') })) return;
-      setBusy(cli.id);
-      const { roles } = await get('/api/machines/roles');
-      if (roles?.codeman !== machine.id) throw new Error(t('settings.machines.codeman_moved'));
-      const result = await codemanAPI.installCli(cli.id);
-      if (result?.ok === false) throw new Error(result.error || t('voice.failed'));
-      toast(t('agents.cfg.cli.installed', { cli: cli.label }));
-    } catch (error) {
-      toast(error.message, 'err');
-    } finally {
-      pending.current = false;
-      setBusy('');
-      onChange();
-    }
-  };
-  return html`<${MachineSection} title=${t('agents.title')}>
-    ${installed.map(cli => {
-      const next = cli.latestVersion && cli.latestVersion !== cli.version ? cli.latestVersion : '';
-      return html`<div class="machine-row" key=${cli.id}>
-        <${AgentName} cli=${cli} />
-        ${cli.installCommand && (cli.updateAvailable || next) ? html`<div class="machine-actions">
-          <button class="btn sm" disabled=${!!busy} onClick=${() => install(cli)}>${t('settings.page.mettre_a_jour')}${next ? ' · ' + next : ''}</button>
-        </div>` : cli.latestVersion && html`<span class="machine-agents-state ok">${t('settings.machines.agents_uptodate')}</span>`}
-      </div>`;
-    })}
-    ${!installed.length && html`<p class="machine-section-note muted">${t('settings.machines.no_agents')}</p>`}
-    ${installable.length > 0 && html`<details class="machine-install">
-      <summary>${t('settings.machines.install_agents')}</summary>
-      ${installable.map(cli => html`<div class="machine-row" key=${cli.id}><${AgentName} cli=${cli} />
-        <div class="machine-actions"><button class="btn sm" disabled=${!!busy} onClick=${() => install(cli)}>${t('agents.cfg.cli.install')}</button></div>
-      </div>`)}
-    </details>`}
-  </${MachineSection}>`;
 }
 
 function MachineConnection({ machine, node, onChange }) {
@@ -259,7 +151,7 @@ function WorkingFolders({ machine, onChange }) {
   </${MachineSection}>`;
 }
 
-export function MachineDetail({ machine, metric, roles, clis, codemanStatus, terminals, names, test, onTest, onEdit, onChange, revision, phone }) {
+export function MachineDetail({ machine, metric, terminals, names, test, onTest, onEdit, onChange, revision, phone }) {
   const loom = useMachineLoom(machine, metric, revision, true);
   const isLocal = machine.id === 'local';
   const address = isLocal ? location.host : loom.node?.url || machine.host;
@@ -268,7 +160,6 @@ export function MachineDetail({ machine, metric, roles, clis, codemanStatus, ter
     const result = await post('/api/machines/delete', { id: machine.id });
     if (!result.ok) return toast(result.error || t('settings.machines.suppression_impossible'), 'err');
     onChange();
-    refreshWorkspace();
     go('machines');
   };
   const items = isLocal ? [
@@ -301,7 +192,6 @@ export function MachineDetail({ machine, metric, roles, clis, codemanStatus, ter
         <div class="machine-detail-controls">
           ${!phone && version}
           <div class="machine-actions">
-            <a class="btn sm" href=${isLocal ? '#/engines' : '#/engines/install/' + encodeURIComponent(machine.id)}>${t('engines.title')}</a>
             <${MachineTerminalButton} machine=${machine} />
             <${OverflowMenu} label=${t('settings.machines.more_actions')} items=${items} />
           </div>
@@ -311,11 +201,10 @@ export function MachineDetail({ machine, metric, roles, clis, codemanStatus, ter
     ${resources}
     <div class="machine-detail-grid">
       <div class="machine-detail-col">
-        <${Bricks} machine=${machine} roles=${roles} revision=${revision} onChange=${onChange} codemanStatus=${codemanStatus} phone=${phone} />
+        <${FilesSection} machine=${machine} revision=${revision} />
         <${WorkingFolders} machine=${machine} onChange=${onChange} />
       </div>
       <div class="machine-detail-col">
-        <${MachineAgents} machine=${machine} clis=${clis} onChange=${onChange} />
         <${MachineConnection} machine=${machine} node=${loom.node} onChange=${onChange} />
         <${MachineTerminals} machine=${machine} terminals=${terminals} names=${names} />
       </div>

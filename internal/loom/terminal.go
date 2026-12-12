@@ -213,9 +213,6 @@ func openTerminalContext(ctx context.Context, target, dir, command, title string
 	if err := workspaceSessions.authorizePolicy(ctx, policy.Input{Subject: "node.terminal", MachineID: target, Workdir: dir, Command: command, Detail: truncateRunes(detail, 2000), Fallback: policy.Allow}, false); err != nil {
 		return nil, err
 	}
-	if capabilityDisabled("machine:"+target, "terminal") {
-		return nil, errors.New("terminal capability degraded; run Doctor")
-	}
 	terminalOpenMu.Lock()
 	defer terminalOpenMu.Unlock()
 	terminals.Lock()

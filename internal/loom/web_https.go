@@ -407,11 +407,7 @@ func doctorHTTPS(context.Context) doctor.Check {
 	if running || (webBound.host != "" && isLoopbackHost(webBound.host)) {
 		return doctorCheck("ok", "secure_origin_available", "")
 	}
-	installed := voiceEngineInstalled() || voiceSelectedMachine() != "local"
-	if !installed {
-		return doctorCheck("skip", "voice_not_installed", "")
-	}
-	return doctorCheck("warn", "voice_requires_secure_origin", "#/settings/security")
+	return doctorCheck("skip", "https_optional", "")
 }
 
 func drainHTTPSServer(server *http.Server) {

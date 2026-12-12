@@ -10,150 +10,6 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Historical names delegate to the leaf; Loom retains application state.
-
-type Tool = tools.Tool
-
-type ToolFunction = tools.ToolFunction
-
-func memSearchTool() Tool { return tools.MemSearchTool() }
-
-func memReadTool() Tool { return tools.MemReadTool() }
-
-func memAddTool() Tool { return tools.MemAddTool() }
-
-func memEditTool() Tool { return tools.MemEditTool() }
-
-type MemPage = tools.MemPage
-
-type MemHit = tools.MemHit
-
-type MemMode = tools.MemMode
-
-const (
-	MemOff      = tools.MemOff
-	MemOnDemand = tools.MemOnDemand
-	MemAlways   = tools.MemAlways
-)
-
-var errAlreadyApplied = tools.ErrAlreadyApplied
-
-func MemList() []MemPage { return nativeMemory().MemList() }
-
-func MemSearch(query string, limit int) []MemHit { return nativeMemory().MemSearch(query, limit) }
-
-func MemRead(name string, offset, limit int) (string, error) {
-	return nativeMemory().MemRead(name, offset, limit)
-}
-
-func MemAdd(name, content string) error { return nativeMemory().MemAdd(name, content) }
-
-func MemEdit(name, oldText, newText string) error {
-	return nativeMemory().MemEdit(name, oldText, newText)
-}
-
-func MemContent(name string) string { return nativeMemory().MemContent(name) }
-
-func MemSave(name, old, content string) error { return nativeMemory().MemSave(name, old, content) }
-
-func MemDelete(name string) error { return nativeMemory().MemDelete(name) }
-
-func safeMemPath(name string) (string, error) { return nativeMemory().SafePath(name) }
-
-type nativeMemoryStore struct{}
-
-func (nativeMemoryStore) Directory() string                        { return memoryDir() }
-func (nativeMemoryStore) PageText(name string) (string, bool)      { return memPageText(name) }
-func (nativeMemoryStore) ReadPage(name string) ([]byte, error)     { return memReadPage(name) }
-func (nativeMemoryStore) WriteFile(name string, data []byte) error { return writeMemFile(name, data) }
-func (nativeMemoryStore) LockedError() error                       { return errMemLocked }
-func nativeMemory() tools.Memory                                   { return tools.Memory{Store: nativeMemoryStore{}} }
-
-func normalizeCrawlURL(raw string) string { return tools.NormalizeCrawlURL(raw) }
-
-func normalizeLines(raw string) []string { return tools.NormalizeLines(raw) }
-
-type crwlOptions = tools.CrawlOptions
-
-type crwlResult tools.CrawlResult
-
-type searchResult = tools.SearchResult
-
-const autoDismissJS = tools.AutoDismissJS
-const goFetchTimeout = tools.GoFetchTimeout
-
-func runCrwl(target string, opts crwlOptions) (string, error) {
-	return tools.RunCrwl(nativeCrawlSource{}, http.DefaultClient, target, opts)
-}
-
-type nativeCrawlSource struct{}
-
-func (nativeCrawlSource) CrawlURL() string { return crawl4aiURL() }
-func (nativeCrawlSource) CrawlKey() string { return crawl4aiKey() }
-
-func goFetchMarkdown(target string) (string, error) {
-	return tools.GoFetchMarkdown(goHTTPClient, target)
-}
-
-func goSearch(query string, limit int) ([]searchResult, error) {
-	return tools.GoSearch(goHTTPClient, query, limit)
-}
-
-type cacheEntry = tools.Page
-
-type fetchOptions = tools.FetchOptions
-
-func cacheKeyFor(u string, opts fetchOptions) string { return tools.CacheKeyFor(u, opts) }
-
-func webSearchTool() Tool { return tools.WebSearchTool() }
-
-func webOpenTool() Tool { return tools.WebOpenTool(nativeWebSource{}) }
-
-func webReadTool() Tool { return tools.WebReadTool() }
-
-func webGrepTool() Tool { return tools.WebGrepTool() }
-
-func capWebOutput(s string) string { return tools.CapWebOutput(s) }
-
-func toolWebSearch(args map[string]any) string { return tools.ToolWebSearch(nativeWebSource{}, args) }
-
-func toolWebOpen(args map[string]any) string { return tools.ToolWebOpen(nativeWebSource{}, args) }
-
-func toolWebRead(args map[string]any) string { return tools.ToolWebRead(nativeWebSource{}, args) }
-
-func toolWebGrep(args map[string]any) string { return tools.ToolWebGrep(nativeWebSource{}, args) }
-
-type nativeWebSource struct{}
-
-func (nativeWebSource) Engine() string { return webEngine() }
-func (nativeWebSource) Search(query string, limit int) ([]tools.SearchResult, error) {
-	return goSearch(query, limit)
-}
-func (nativeWebSource) Crawl(target string, opts tools.CrawlOptions) (string, error) {
-	if err := publicTarget(target); err != nil {
-		return "", err
-	}
-	return runCrwl(target, opts)
-}
-func (nativeWebSource) SearchPages(query string, limit int) ([]tools.SearchResult, error) {
-	return configuredWebSearch(context.Background(), query, limit)
-}
-func (nativeWebSource) GetPage(url string, opts tools.FetchOptions) (*tools.Page, error) {
-	if err := publicTarget(url); err != nil {
-		return nil, err
-	}
-	return getPage(url, opts)
-}
-func (nativeWebSource) FindCached(url string) *tools.Page { return findCached(url) }
-
-func tailRunes(s string, n int) string { return tools.TailRunes(s, n) }
-
-func mcpExposedName(server, tool string) string { return tools.MCPExposedName(server, tool) }
-
-func mcpArgLabel(args map[string]any) string { return tools.MCPArgLabel(args) }
-
-func isMCPTool(name string) bool { return tools.IsMCPTool(name) }
-
 // Native subprocess setup remains application/platform owned.
 func mcpConnect(ctx context.Context, name string, cfg MCPServerConfig) (*mcpsdk.ClientSession, error) {
 	var cmd *exec.Cmd
@@ -167,15 +23,12 @@ func mcpConnect(ctx context.Context, name string, cfg MCPServerConfig) (*mcpsdk.
 	return tools.ConnectMCP(ctx, name, cfg, Version, cmd, &http.Client{})
 }
 
-// The pool instance is owned by Loom; session/protocol logic has no globals.
 type mcpSession = tools.MCPSession
 type mcpManager struct{ *tools.MCPManager }
 type MCPServerStatus = tools.MCPServerStatus
 
 func (m *mcpManager) ensure(name string, cfg MCPServerConfig) *mcpSession { return m.Ensure(name, cfg) }
 func mcpInvalidate(name string)                                           { mcpMgr.Invalidate(name) }
-func mcpCloseAll()                                                        { mcpMgr.CloseAll(); agentsMCP.CloseAll() }
+func mcpCloseAll()                                                        { mcpMgr.CloseAll() }
 func mcpEnsureAll(servers map[string]MCPServerConfig)                     { mcpMgr.EnsureAll(servers) }
-func mcpTools() []Tool                                                    { return externalMCPHub().discussionTools() }
-func mcpCall(name string, args map[string]any) string                     { return mcpMgr.Call(name, args) }
 func MCPStatus() ([]MCPServerStatus, error)                               { return mcpMgr.Status() }

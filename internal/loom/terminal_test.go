@@ -52,7 +52,7 @@ func TestTerminalApprovalsWaitIndependently(t *testing.T) {
 		t.Fatalf("want six independent requests, got %d", len(pending))
 	}
 	for _, item := range pending {
-		if item.Detail != "local\ntrue" || !strings.HasPrefix(item.TerminalRequest, "test-approval-") || item.InDiscussion {
+		if item.Detail != "local\ntrue" {
 			t.Fatalf("wrong terminal request: %+v", item)
 		}
 		if err := m.answerRequest(item.SessionID, item.RequestID, agent.RequestAnswer{Decision: "deny"}); err != nil {

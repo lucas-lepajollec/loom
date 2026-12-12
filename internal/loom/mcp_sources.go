@@ -119,7 +119,11 @@ func mcpSourcesSnapshot() ([]MCPSourceStatus, []MCPSource, error) {
 	suggested := []MCPSource{}
 	candidates := []MCPSource{}
 	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates, MCPSource{Path: filepath.Join(home, ".claude.json"), Label: "Claude Code"}, MCPSource{Path: filepath.Join(home, ".cursor", "mcp.json"), Label: "Cursor"})
+		candidates = append(candidates,
+			MCPSource{Path: t3SettingsPath(), Label: "T3 Code"},
+			MCPSource{Path: filepath.Join(home, ".claude.json"), Label: "Claude Code"},
+			MCPSource{Path: filepath.Join(home, ".cursor", "mcp.json"), Label: "Cursor"},
+		)
 	}
 	if cwd, err := os.Getwd(); err == nil {
 		candidates = append(candidates, MCPSource{Path: filepath.Join(cwd, ".mcp.json"), Label: "Projet (MCP)"}, MCPSource{Path: filepath.Join(cwd, ".vscode", "mcp.json"), Label: "VS Code"})

@@ -142,24 +142,6 @@ test('saved server language wins on startup; a late read cannot overwrite an exp
   assert.equal(await failed.setLang('fr'), false); assert.equal(failed.getLang(), 'fr');
 });
 
-test('the English parameter catalog is translated into French without changing native IDs or choice values', async () => {
-  const catalog = JSON.parse(fs.readFileSync(new URL('../../engine/llamacpp/params/llamacpp.json', import.meta.url), 'utf8'));
-  const r = runtime();
-  for (const param of catalog.params) {
-    assert.equal(param.label, en['inspector.catalog.' + param.id + '.label'], param.id);
-    assert.equal(param.tip, en['inspector.catalog.' + param.id + '.tip'], param.id);
-  }
-  await r.setLang('fr');
-  for (const param of catalog.params) {
-    assert.equal(r.tSource(param.label), fr['inspector.catalog.' + param.id + '.label'], param.id);
-    assert.equal(r.tSource(param.tip), fr['inspector.catalog.' + param.id + '.tip'], param.id);
-    if (param.placeholder) assert.equal(r.tSource(param.placeholder), fr['inspector.catalog.' + param.id + '.placeholder'] ?? param.placeholder, param.id);
-  }
-  assert.equal(r.tSource('Draft model'), fr['inspector.catalog.spec-type.draft']);
-  assert.equal(r.tSource('q8_0'), 'q8_0');
-  assert.equal(r.tSource('--ctx-size'), '--ctx-size');
-});
-
 test('provider catalogs retain object identity while their labels follow the current language', () => {
   let lang = 'fr';
   const t = key => ({ fr, en })[lang][key];
@@ -195,17 +177,4 @@ test('language-aware component wrappers retain identity and subscribe to live ch
   assert.equal(after.type(after.props), 'Apparence');
   assert.equal(env.make('input', {}).type, 'input');
   await pending;
-});
-
-
-test('usage classifies English absence messages', () => {
-  const usage = fs.readFileSync(new URL('../next/js/features/usage/page.js', import.meta.url), 'utf8');
-  const declaration = usage.match(/^const quiet = .*;$/m)[0];
-  const quiet = vm.runInNewContext(declaration + '\nquiet');
-  assert.equal(quiet('not installed on this machine'), true);
-  assert.equal(quiet('quota reading unavailable for this harness'), true);
-  assert.equal(quiet('native reading unavailable'), true);
-  assert.equal(quiet('reading interrupted'), false);
-  assert.equal(quiet('unrecognized Codex quota format'), false);
-  assert.equal(quiet(''), false);
 });

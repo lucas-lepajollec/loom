@@ -23,11 +23,6 @@ func diagnosticSources(ctx context.Context) ([]diagnostics.Source, diagnostics.R
 	if token, err := readNodeToken(); err == nil {
 		r.Secrets = append(r.Secrets, token)
 	}
-	gatewayMu.Lock()
-	if gatewayToken.home == LoomHome() {
-		r.Secrets = append(r.Secrets, gatewayToken.token)
-	}
-	gatewayMu.Unlock()
 	workspaceSessions.mu.Lock()
 	for _, key := range workspaceSessions.keys {
 		r.Secrets = append(r.Secrets, key)

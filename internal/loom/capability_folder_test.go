@@ -81,14 +81,6 @@ func TestCapabilitiesFolderListsSkillsTasksAndClients(t *testing.T) {
 	if len(clients) != 2 || len(clients[0].(map[string]any)["missing"].([]any)) != 3 {
 		t.Fatalf("clients %v", clients)
 	}
-	// The folder's skills reach the library and the MCP gateway as a read-only source.
-	found := false
-	for _, c := range listCapabilities() {
-		found = found || (c.Source == "folder" && c.ReadOnly)
-	}
-	if !found {
-		t.Fatal("folder skills missing from the library")
-	}
 }
 
 // Linking creates symbolic links, never replaces what is already there, and

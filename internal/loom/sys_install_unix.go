@@ -52,13 +52,6 @@ func cmdInstall(args []string) error {
 	fmt.Printf("  LOOM_HOME  = %s\n", loomHome)
 	fmt.Printf("  services   = %s + %s\n", serviceName(), uiUnitName)
 
-	// 0. Reprise d'une installation 0.7, si c'en est une. AVANT provisionDataDir :
-	//    elle déplace des dossiers entiers, donc la destination ne doit pas
-	//    encore exister. Code temporaire, voir migrate_07.go.
-	if err := migrateFrom07(loomHome); err != nil {
-		return fmt.Errorf("migrating 0.7 installation: %w", err)
-	}
-
 	// 1. Arborescence + configuration de départ.
 	if err := provisionDataDir(); err != nil {
 		return err

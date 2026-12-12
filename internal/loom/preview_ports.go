@@ -5,7 +5,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -13,13 +12,7 @@ import (
 )
 
 func reservedPreviewPorts() map[int]bool {
-	ports := map[int]bool{defaultWebPort: true, 2543: true, webBound.port: true, 2511: true}
-	if u, err := url.Parse(loadCodemanConfig().URL); err == nil {
-		if port, err := strconv.Atoi(u.Port()); err == nil {
-			ports[port] = true
-		}
-	}
-	return ports
+	return map[int]bool{defaultWebPort: true, 2543: true, webBound.port: true, 2511: true}
 }
 
 func readListeningPorts(r io.Reader, excluded, found map[int]bool) {

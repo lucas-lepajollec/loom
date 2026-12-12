@@ -56,7 +56,6 @@ func doctorJobs() []doctor.Job {
 			}
 			return doctorCheck("ok", "vault_unlocked", "")
 		}},
-		{ID: "engine.reachable", Area: "engine", Run: doctorEngine},
 		{ID: "security.password", Area: "security", Run: func(context.Context) doctor.Check {
 			p, _, err := readWebPassword()
 			if err != nil {
@@ -93,7 +92,6 @@ func doctorJobs() []doctor.Job {
 			return doctorTokenAges()
 		}},
 	}
-	jobs = append(jobs, voiceDoctorJobs()...)
 	if !usageVaultAccessStream() {
 		return jobs
 	}
@@ -107,9 +105,6 @@ func doctorJobs() []doctor.Job {
 				return doctorCheck("skip", "machine_unlinked", "#/machines")
 			}
 			info, err := nodeMaintenanceProbe(ctx, n.URL, n.WebKey)
-			if doctorObservationAllowed(ctx) {
-				observeMachineProbe(m, info, err)
-			}
 			if err != nil {
 				return doctorCheck("fail", "machine_unreachable_or_incompatible", "#/machines/"+url.PathEscape(m.ID))
 			}
@@ -200,61 +195,6 @@ func doctorTokenAges() doctor.Check {
 		return doctorCheck("skip", "token_age_unknown", "")
 	}
 	return doctorCheck("ok", "known_token_age_recent", "")
-}
-func doctorEngine(ctx context.Context) doctor.Check {
-	if !usageVaultAccessStream() {
-		return doctorCheck("skip", "vault_locked", "")
-	}
-	n := currentEngineNode()
-	owner := currentEngineCapabilityOwner()
-	outdatedNode := false
-	if n != nil && !n.Direct {
-		info, err := nodeMaintenanceProbe(ctx, n.URL, n.WebKey)
-		if err != nil {
-			if doctorObservationAllowed(ctx) {
-				observeEngineReachability(owner, false)
-			}
-			return doctorCheck("warn", "engine_unreachable", "#/engines")
-		}
-		outdatedNode = info.Version != Version
-	}
-	base, key := llamaBackendURL().String(), backendInferenceKey("")
-	if n != nil {
-		base, key = strings.TrimSuffix(n.V1, "/v1"), n.APIKey
-		if base == "" {
-			base = engineBase()
-		}
-	}
-	code, err := directGET(ctx, base, "/health", key, nil)
-	if err != nil || code != http.StatusOK {
-		// A router without a loaded model is not an outage. GET /models is an
-		// observation, never a request to wake the engine or load a model.
-		code, err = directGET(ctx, base, "/v1/models", key, nil)
-	}
-	if err != nil || code != http.StatusOK {
-		if doctorObservationAllowed(ctx) {
-			observeEngineReachability(owner, false)
-		}
-		return doctorCheck("warn", "engine_unreachable_or_unloaded", "#/engines")
-	}
-	if doctorObservationAllowed(ctx) {
-		observeEngineReachability(owner, true)
-	}
-	var properties struct {
-		BuildInfo string `json:"build_info"`
-	}
-	code, err = directGET(ctx, base, "/props", key, &properties)
-	if err == nil && code == http.StatusOK {
-		observeCapability(owner, "properties", true, "probe_succeeded")
-		installed, _ := prebuiltVersion()
-		if n == nil && resolvedEngineBin() == prebuiltServerBin() && installed != "" && properties.BuildInfo != "" && !strings.Contains(properties.BuildInfo, strings.TrimPrefix(installed, "b")) {
-			return doctorCheck("warn", "engine_outdated", "#/engines")
-		}
-	}
-	if outdatedNode {
-		return doctorCheck("warn", "engine_outdated", "#/engines")
-	}
-	return doctorCheck("ok", "engine_reachable", "")
 }
 func runDoctor(ctx context.Context, id string) (doctor.Report, error) {
 	select {
