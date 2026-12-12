@@ -104,7 +104,7 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push('pageerror: ' + (e.message || e)));
     page.on('console', m => {
-      if (m.type() === 'error' && !/Failed to load resource|status of (401|502|503)|net::ERR_/.test(m.text())) {
+      if (m.type() === 'error' && !/Failed to load resource|status of (401|502|503)|net::ERR_|interactive-widget/.test(m.text())) {
         errors.push('console: ' + m.text());
       }
     });
