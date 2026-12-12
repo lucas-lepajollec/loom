@@ -71,11 +71,6 @@ esac
 	if r := claude.Resets; r == nil || r.Available != 1 || r.Exact || r.Use != "cli" || !r.Stale || r.CheckedAt != 7 {
 		t.Fatalf("claude resets: %+v", claude.Resets)
 	}
-
-	s := addAccountsToSample(quotaSample{}, []quotaAccount{*claude, *codex, *agy})
-	if s.Claude["5h"].Used != 69 || s.Codex["7d"].Used != 40 || len(s.Antigravity) != 2 {
-		t.Fatalf("sample: %+v", s)
-	}
 }
 
 // A service started without the session's PATH still finds a CLI installed

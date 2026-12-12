@@ -1,7 +1,7 @@
 import { html, useEffect, useState } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
 import { post } from '../../core/api.js';
-import { md } from '../chat/md.js';
+import { md } from '../../ui/md.js';
 import { Viewport } from './viewport.js';
 import { renderedMarkdown } from './artifacts.js';
 

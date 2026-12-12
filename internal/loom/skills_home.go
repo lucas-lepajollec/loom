@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/lucas-lepajollec/loom/internal/loom/brain"
 )
 
 const skillsHomeState = "skills_home"
@@ -35,6 +33,19 @@ type skillsHomeStatus struct {
 	Detected    []detectedSkillsHome `json:"detected"`
 }
 
+func isCredentialFileName(name string) bool {
+	low := strings.ToLower(strings.TrimSpace(name))
+	if low == ".env" || strings.HasPrefix(low, ".env.") || low == "id_rsa" || low == "id_ed25519" || low == "id_ecdsa" {
+		return true
+	}
+	for _, ext := range []string{".pem", ".key", ".p12", ".pfx", ".jks", ".kdbx"} {
+		if strings.HasSuffix(low, ext) {
+			return true
+		}
+	}
+	return false
+}
+
 func skillsHomeConfig() skillsHomeSetting {
 	c := skillsHomeSetting{Mode: "loom", Relative: "skills"}
 	_ = getStoreJSON(bkState, skillsHomeState, &c)
@@ -46,7 +57,7 @@ func skillsHomeRelative(relative string) (string, error) {
 		relative = "skills"
 	}
 	if !filepath.IsLocal(relative) || strings.Contains(relative, "\\") {
-		return "", errors.New("use a relative folder inside the primary brain")
+		return "", errors.New("use a relative folder inside the configured files root")
 	}
 	for _, part := range strings.Split(filepath.ToSlash(relative), "/") {
 		if part == ".." {
@@ -55,46 +66,42 @@ func skillsHomeRelative(relative string) (string, error) {
 	}
 	relative = filepath.Clean(relative)
 	if relative == "." || relative == ".loom" || strings.HasPrefix(relative, ".loom"+string(filepath.Separator)) {
-		return "", errors.New("choose a skills folder outside the brain root and .loom")
+		return "", errors.New("choose a skills folder outside the root and .loom")
 	}
 	return relative, nil
 }
 
-func skillsPrimary(storage brainStorage) (brain.Source, error) {
-	if err := brainAvailable(); err != nil {
-		return brain.Source{}, err
+func skillsPrimaryDir() (string, error) {
+	dir := secondBrainDir()
+	if dir == "" {
+		return "", errors.New("no files root folder is configured")
 	}
-	sources, err := storage.LoadSources()
-	if err != nil {
-		return brain.Source{}, err
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return "", errors.New("configured files root folder is unavailable")
 	}
-	for _, s := range sources {
-		if s.Primary && !s.ReadOnly && s.Permission == "write" {
-			return s, nil
-		}
-	}
-	return brain.Source{}, errors.New("no writable primary brain is configured")
+	return dir, nil
 }
 
-func resolveSkillsHome(storage brainStorage) skillsHomeStatus {
+func resolveSkillsHome() skillsHomeStatus {
 	c := skillsHomeConfig()
-	out := skillsHomeStatus{Mode: c.Mode, Relative: filepath.ToSlash(c.Relative), Dir: filepath.Join(filepath.Dir(storage.dir), "skills"), Detected: []detectedSkillsHome{}}
+	out := skillsHomeStatus{Mode: c.Mode, Relative: filepath.ToSlash(c.Relative), Dir: filepath.Join(LoomHome(), "skills"), Detected: []detectedSkillsHome{}}
 	if c.Mode != "brain" {
 		return out
 	}
 	fail := func(err error) skillsHomeStatus { out.Fallback, out.Reason = true, err.Error(); return out }
-	s, err := skillsPrimary(storage)
+	dir, err := skillsPrimaryDir()
 	if err != nil {
 		return fail(err)
 	}
-	out.BrainSource = s.ID
+	out.BrainSource = dir
 	rel, err := skillsHomeRelative(c.Relative)
 	if err != nil {
 		return fail(err)
 	}
-	root, err := os.OpenRoot(s.Path)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return fail(fmt.Errorf("primary brain unavailable: %w", err))
+		return fail(fmt.Errorf("files root unavailable: %w", err))
 	}
 	defer root.Close()
 	folder, err := root.OpenRoot(rel)
@@ -102,11 +109,11 @@ func resolveSkillsHome(storage brainStorage) skillsHomeStatus {
 		return fail(fmt.Errorf("skills folder unavailable: %w", err))
 	}
 	folder.Close()
-	out.Dir = filepath.Join(s.Path, rel)
+	out.Dir = filepath.Join(dir, rel)
 	return out
 }
 
-func loomSkillsDir() string { return resolveSkillsHome(theBrain().storage).Dir }
+func loomSkillsDir() string { return resolveSkillsHome().Dir }
 
 func countSkills(root *os.Root, relative string) int {
 	dir, err := root.Open(relative)
@@ -173,15 +180,15 @@ func detectSkillsHomes(root *os.Root) []detectedSkillsHome {
 	return out
 }
 
-func skillsHomeInfo(storage brainStorage) skillsHomeStatus {
-	out := resolveSkillsHome(storage)
+func skillsHomeInfo() skillsHomeStatus {
+	out := resolveSkillsHome()
 	if root, err := os.OpenRoot(out.Dir); err == nil {
 		out.Count = countSkills(root, ".")
 		root.Close()
 	}
-	if s, err := skillsPrimary(storage); err == nil {
-		out.BrainSource = s.ID
-		if root, err := os.OpenRoot(s.Path); err == nil {
+	if dir, err := skillsPrimaryDir(); err == nil {
+		out.BrainSource = dir
+		if root, err := os.OpenRoot(dir); err == nil {
 			out.Detected = detectSkillsHomes(root)
 			root.Close()
 		}
@@ -226,8 +233,8 @@ func copySkillsHome(previous string, target *os.Root) ([]string, []string, error
 			if err != nil {
 				return err
 			}
-			if brain.IsCredentialFile(entry.Name()) {
-				return errors.New("refusing to copy credential files into the brain")
+			if isCredentialFileName(entry.Name()) {
+				return errors.New("refusing to copy credential files into the skills folder")
 			}
 			if entry.IsDir() {
 				switch entry.Name() {
@@ -270,7 +277,7 @@ func copySkillsHome(previous string, target *os.Root) ([]string, []string, error
 func handleSkillsHome(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodGet {
-		sendJSON(w, 200, skillsHomeInfo(theBrain().storage))
+		sendJSON(w, 200, skillsHomeInfo())
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -283,12 +290,12 @@ func handleSkillsHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Mode != "loom" && req.Mode != "brain" {
-		brainResponse(w, nil, errors.New("mode must be loom or brain"))
+		sendJSON(w, 400, map[string]any{"ok": false, "error": "mode must be loom or brain"})
 		return
 	}
 	relative, err := skillsHomeRelative(req.Relative)
 	if err != nil {
-		brainResponse(w, nil, err)
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
 	req.Relative = relative
@@ -298,76 +305,62 @@ func handleSkillsHome(w http.ResponseWriter, r *http.Request) {
 	defer workspaceMu.Unlock()
 	copied, conflicts := []string{}, []string{}
 	if req.Mode == "brain" {
-		s, err := skillsPrimary(theBrain().storage)
+		dir, err := skillsPrimaryDir()
 		if err != nil {
-			brainResponse(w, nil, err)
+			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		root, err := os.OpenRoot(s.Path)
+		root, err := os.OpenRoot(dir)
 		if err != nil {
-			brainResponse(w, nil, err)
+			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		defer root.Close()
 		migrateSkillsToFolders()
 		previous := loomSkillsDir()
-		if err = skillsHomeOverlap(previous, filepath.Join(s.Path, relative)); err != nil {
-			brainResponse(w, nil, err)
+		if err = skillsHomeOverlap(previous, filepath.Join(dir, relative)); err != nil {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		if err = root.MkdirAll(relative, 0o755); err != nil {
-			brainResponse(w, nil, err)
+			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		target, err := root.OpenRoot(relative)
 		if err != nil {
-			brainResponse(w, nil, err)
+			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		if !sameSkillsHome(previous, filepath.Join(s.Path, relative)) {
+		if !sameSkillsHome(previous, filepath.Join(dir, relative)) {
 			copied, conflicts, err = copySkillsHome(previous, target)
 		}
 		target.Close()
 		if err != nil {
-			brainResponse(w, nil, err)
+			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 	}
-	// Upgrade older name-only manifests while their original links are known.
 	if err = putStoreJSON(bkState, skillsHomeState, req); err != nil {
-		brainResponse(w, nil, err)
+		sendJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
 		return
-	}
-	if e, err := theBrain().get(); err == nil {
-		_ = e.Refresh(r.Context())
 	}
 	sendJSON(w, 200, struct {
 		skillsHomeStatus
 		Copied    []string `json:"copied"`
 		Conflicts []string `json:"conflicts"`
-	}{skillsHomeInfo(theBrain().storage), copied, conflicts})
-}
-
-func (s *brainService) skillsIndexExclusions() []string {
-	home := resolveSkillsHome(s.storage)
-	dir, err := filepath.EvalSymlinks(home.Dir)
-	if err != nil {
-		return nil
-	}
-	return []string{dir}
+	}{skillsHomeInfo(), copied, conflicts})
 }
 
 func openOwnedSkillsRoot() (*os.Root, error) { return openSkillsRoot(true) }
 
 func openSkillsRoot(create bool) (*os.Root, error) {
-	storage := theBrain().storage
-	home := resolveSkillsHome(storage)
+	home := resolveSkillsHome()
 	if home.Mode == "brain" && !home.Fallback {
-		source, err := skillsPrimary(storage)
+		dir, err := skillsPrimaryDir()
 		if err != nil {
 			return nil, err
 		}
-		root, err := os.OpenRoot(source.Path)
+		root, err := os.OpenRoot(dir)
 		if err != nil {
 			return nil, err
 		}

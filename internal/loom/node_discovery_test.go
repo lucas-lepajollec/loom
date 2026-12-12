@@ -61,7 +61,7 @@ func TestNodeDiscoveryLoopbackProbeAndRateLimit(t *testing.T) {
 	if json.Unmarshal(raw, &node) != nil || node.ID != descriptor.ID || node.Name != descriptor.Name || node.Version != Version || node.Port != 2511 || node.Paired || node.Address != "http://127.0.0.1:2511" {
 		t.Fatalf("wrong advertisement: %s", raw)
 	}
-	if strings.Contains(string(raw), token) || strings.Contains(string(raw), readAPIKey()) || strings.Contains(string(raw), "key") || strings.Contains(string(raw), "code") {
+	if strings.Contains(string(raw), token) || (readAPIKey() != "" && strings.Contains(string(raw), readAPIKey())) || strings.Contains(string(raw), "key") || strings.Contains(string(raw), "code") {
 		t.Fatal("discovery leaked secrets")
 	}
 	probe("LOOM?", false)

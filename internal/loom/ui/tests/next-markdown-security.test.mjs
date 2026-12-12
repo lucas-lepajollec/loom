@@ -9,7 +9,7 @@ function render(source) {
   vm.createContext(env);
   vm.runInContext(fs.readFileSync(new URL('../marked.min.js', import.meta.url), 'utf8'), env);
   env.window.marked = env.marked;
-  const module = fs.readFileSync(new URL('../next/js/features/chat/md.js', import.meta.url), 'utf8');
+  const module = fs.readFileSync(new URL('../next/js/ui/md.js', import.meta.url), 'utf8');
   vm.runInContext(module.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nglobalThis.renderMarkdown = md;', env);
   return env.renderMarkdown(source);
 }

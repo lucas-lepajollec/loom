@@ -52,7 +52,6 @@ func runTray(url string) {
 		// Windows seulement : ici l'app EST le propriétaire du moteur. Sous
 		// Linux et macOS c'est systemd ou launchd, et fermer une interface n'a
 		// pas à arrêter un service système.
-		_ = svcStop(false)
 		workspaceSessions.shutdownRuntimes()
 		os.Exit(0)
 	})

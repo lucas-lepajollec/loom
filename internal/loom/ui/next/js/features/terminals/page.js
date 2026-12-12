@@ -17,6 +17,7 @@ import { app, go } from '../../core/state.js';
 import { usePhone } from '../../core/viewport.js';
 import { BackButton } from '../../app/phone-nav.js';
 import { loomApprovals, LoomApproval, refreshLoomApprovals } from '../../app/approvals.js';
+import { notifyTerminalsChanged } from '../../app/side-terminals.js';
 
 const TOUCH_KEYS = [
   { label: 'Ctrl+C', data: '\u0003', danger: true },
@@ -50,6 +51,7 @@ export async function openTerminalWith(spec, onRequest) {
       const r = await post('/api/terminals', body, { waitForApproval: true, timeout: 24 * 60 * 60 * 1000 });
       if (!r.ok) { toast(r.error || t("terminals.page.terminal_impossible"), 'err'); return null; }
       autoOpened = true;
+      notifyTerminalsChanged();
       go('terminals', r.terminal.id);
       return r.terminal;
     } catch (e) { toast(e.message, 'err'); return null; }
@@ -125,18 +127,16 @@ export function TermView({ t: localT, machineName, onExit, phone }) {
 
 const QUICK = () => [['', t('agents.quick.shell')], ['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity'], ['pi', 'Pi'], ['hermes', 'Hermes'], ['opencode', 'OpenCode']];
 
-function NewTerminal({ onClose, preset }) {
+export function NewTerminal({ onClose, preset }) {
   const [machines, setMachines] = useState([]);
   const [v, setV] = useState({ target: 'local', dir: '', command: '', title: '', ...(preset || {}) });
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState(false);
   const [requestId, setRequestId] = useState('');
   const approval = useStore(loomApprovals, s => requestId && s.items.find(item => item.terminal_request_id === requestId));
-  const ws = useStore(app, a => a.workspace);
   const [favs, setFavs] = useState([]);
   useEffect(() => { get('/api/machines').then(r => setMachines(r.machines || [])).catch(() => {}); }, []);
   useEffect(() => { get('/api/machines/folders?machine=' + encodeURIComponent(v.target)).then(r => setFavs(r.folders || [])).catch(() => setFavs([])); }, [v.target]);
-  const projects = ((ws && ws.projects) || []).filter(p => p.directory);
   const remote = v.target !== 'local';
   const m = machines.find(x => x.id === v.target);
   const pending = useRef(false);
@@ -152,8 +152,7 @@ function NewTerminal({ onClose, preset }) {
     <div class="field"><span>${t("terminals.page.dossier")}</span>
       ${remote ? html`<input class="input mono" placeholder=${(m && m.home) || '/home/moi'} value=${v.dir} onInput=${e => setV({ ...v, dir: e.target.value })} />`
         : html`<button class="btn hs-dir" onClick=${() => setPick(true)}><${Icon} n="folder" /><span class="mono trunc">${home(v.dir) || t("terminals.page.dossier_personnel")}</span><span class="muted">${t("terminals.page.changer")}</span></button>`}
-      ${favs.length > 0 && html`<div class="chips">${favs.map(f => html`<button type="button" class=${cls('btn sm', v.dir === f && 'on')} onClick=${() => setV({ ...v, dir: f })}><${Icon} n="folder" />${f.split('/').pop() || f}</button>`)}</div>`}
-      ${!remote && projects.length > 0 && html`<div class="chips">${projects.map(p => html`<button type="button" class=${cls('btn sm', v.dir === p.directory && 'on')} onClick=${() => setV({ ...v, dir: p.directory, title: v.title || p.name })}>${p.name}</button>`)}</div>`}</div>
+      ${favs.length > 0 && html`<div class="chips">${favs.map(f => html`<button type="button" class=${cls('btn sm', v.dir === f && 'on')} onClick=${() => setV({ ...v, dir: f })}><${Icon} n="folder" />${f.split('/').pop() || f}</button>`)}</div>`}</div>
     <div class="field"><span>${t("terminals.page.lancer")}<${Tip} text="${t("terminals.page.rien_un_shell_sinon_la_commande_demarre_dans_le_terminal_par_exem")}" /></span>
       <div class="chips">${QUICK().map(([c, l]) => html`<button type="button" class=${cls('btn sm', v.command === c && 'on')} onClick=${() => setV({ ...v, command: c })}>${l}</button>`)}</div>
       <input class="input mono" placeholder="${t("terminals.page.ou_une_commande_npm_run_dev_htop")}" value=${v.command} onInput=${e => setV({ ...v, command: e.target.value })} /></div>
@@ -190,7 +189,9 @@ export function TerminalsPage({ route }) {
   };
   useEffect(() => {
     load();
-    return () => { read.current++; };
+    const onChange = () => { load(); };
+    window.addEventListener('loom:terminals', onChange);
+    return () => { read.current++; window.removeEventListener('loom:terminals', onChange); };
   }, [route.sub]);
   useEffect(() => {
     const controller = new AbortController();
@@ -207,6 +208,7 @@ export function TerminalsPage({ route }) {
     if (!result.ok && result.status !== 404) return toast(result.error || t('common.error'), 'err');
     const remaining = (list || []).filter(term => term.id !== localT.id);
     setList(remaining);
+    notifyTerminalsChanged();
     // Plus aucun terminal : retour aux machines.
     if (!remaining.length) return go('machines');
     if (localT.id === cur?.id) go('terminals', remaining.at(-1)?.id);
@@ -214,24 +216,19 @@ export function TerminalsPage({ route }) {
   };
   return html`<div class=${cls('view term-page', phone && 'term-page-phone')}>
     <h1 class="sr">${t("terminals.page.terminaux")}</h1>
-    <header class="term-head">
-      ${phone ? html`<${BackButton} />` : html`<a class="btn sm machine-back" href="#/machines"><${Icon} n="left" /><span>${t('settings.machines.machines')}</span></a>`}
-      ${phone ? html`<nav class="terminal-tabs" aria-label=${t('settings.machines.open_terminals')}>
-        ${(list || []).map(term => html`<div class=${cls('terminal-tab', cur?.id === term.id && 'current')} key=${term.id}>
-          <a href=${terminalHref(term.id)} aria-current=${cur?.id === term.id ? 'page' : undefined} title=${term.title + ' · ' + (names.get(term.target) || term.target)}>
-            <i class=${cls('dot', term.running && 'green')}></i><b>${term.title}</b><small>${names.get(term.target) || term.target}</small>
-          </a>
-          <button class="icon-btn" aria-label=${t("terminals.page.fermer_2") + term.title} onClick=${() => close(term)}><${Icon} n="close" /></button>
-        </div>`)}
-      </nav>` : cur && html`<div class="term-current"><b>${cur.title}</b><small>${names.get(cur.target) || cur.target}</small>
-        <button class="icon-btn" aria-label=${t("terminals.page.fermer_2") + cur.title} title=${t("terminals.page.fermer_2") + cur.title} onClick=${() => close(cur)}><${Icon} n="close" /></button></div>`}
+    ${phone && html`<header class="term-head">
+      <${BackButton} />
+      ${cur && html`<div class="term-current"><b class="trunc">${cur.title}</b><small>${names.get(cur.target) || cur.target}</small></div>`}
       <span class="grow"></span>
       <div class="term-head-acts">
-        <button class=${cls(phone ? 'icon-btn' : 'btn sm term-ghost-btn')} aria-label=${t('terminals.page.previews')} title=${t('terminals.page.previews')} onClick=${() => setPreviews(true)}><${Icon} n="globe" />${!phone && html`<span>${t('terminals.page.previews')}</span>`}</button>
-        <button class=${cls(phone ? 'icon-btn phone-new' : 'btn sm primary')} disabled=${!supported} aria-label=${t("terminals.page.nouveau_terminal")} title=${t("terminals.page.nouveau_terminal")} onClick=${() => setDlg(true)}><${Icon} n="plus" />${!phone && html`<span>${t("terminals.page.nouveau_terminal")}</span>`}</button>
+        <button class="icon-btn" aria-label=${t('terminals.page.previews')} title=${t('terminals.page.previews')} onClick=${() => setPreviews(true)}><${Icon} n="globe" /></button>
+        <button class="icon-btn phone-new" disabled=${!supported} aria-label=${t("terminals.page.nouveau_terminal")} title=${t("terminals.page.nouveau_terminal")} onClick=${() => setDlg(true)}><${Icon} n="plus" /></button>
       </div>
-    </header>
+    </header>`}
     <div class="term-stage">
+      ${!phone && cur && html`<div class="term-float-acts">
+        <button type="button" class="btn sm term-ghost-btn" aria-label=${t('terminals.page.previews')} title=${t('terminals.page.previews')} onClick=${() => setPreviews(true)}><${Icon} n="globe" /><span>${t('terminals.page.previews')}</span></button>
+      </div>`}
       ${!supported ? html`<${Empty} icon="info" title="${t("terminals.page.pas_encore_disponible_sur_ce_systeme")}" text="${t("terminals.page.les_terminaux_fonctionnent_sous_linux_et_macos_windows_arrive_plu")}" />`
         : !list ? html`<div class="skeleton term-skeleton"></div>`
         : !list.length ? html`<${Empty} icon="terminal" title="${t("terminals.page.aucun_terminal_ouvert")}" text="${t("terminals.page.un_terminal_reste_ouvert_meme_si_tu_fermes_l_onglet_tu_le_retrouv")}"><button class="btn primary sm" onClick=${() => setDlg(true)}><${Icon} n="plus" />${t("terminals.page.ouvrir_un_terminal")}</button></${Empty}>`

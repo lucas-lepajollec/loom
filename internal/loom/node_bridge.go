@@ -2,14 +2,12 @@ package loom
 
 import (
 	"context"
-
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
-
 	"time"
 )
 
@@ -22,9 +20,6 @@ type nodeBridgeAccess struct {
 
 func nodeModules() []string {
 	modules := []string{"engine"}
-	if nodeVoiceEnabled() {
-		modules = append(modules, "voice")
-	}
 	if nodeTerminalEnabled() {
 		// Files share the terminal's trust: the same account and credential.
 		modules = append(modules, "terminal", "files")
@@ -44,13 +39,7 @@ func nodeMachineAccessForModule(machine, module string) (nodeBridgeAccess, error
 }
 
 func nodeMachineModuleAccess(m RemoteMachine, module string) (nodeBridgeAccess, error) {
-	if capabilityDisabled("machine:"+m.ID, module) {
-		return nodeBridgeAccess{}, errors.New("machine capability degraded; run Doctor")
-	}
-	if !hasNodeModule(m.Modules, module) {
-		if module == "voice" {
-			return nodeBridgeAccess{}, errors.New("node voice module unavailable; update or reconnect this machine")
-		}
+	if module != "" && module != "engine" && !hasNodeModule(m.Modules, module) {
 		if module == "observe" {
 			return nodeBridgeAccess{}, errors.New(nodeObserveDisabled)
 		}
@@ -60,7 +49,7 @@ func nodeMachineModuleAccess(m RemoteMachine, module string) (nodeBridgeAccess, 
 		return nodeBridgeAccess{}, errors.New("node module unavailable")
 	}
 	n := savedMachineNode(m)
-	if n == nil || n.Direct || n.Role != "engine-node" || !validNodeCredential(n.WebKey) {
+	if n == nil || n.Direct || (n.Role != "engine-node" && n.Role != "node") || !validNodeCredential(n.WebKey) {
 		return nodeBridgeAccess{}, errors.New("node machine credential unavailable; reconnect or unlock Loom")
 	}
 	if err := checkNodeHandshake(n.Handshake); err != nil {
@@ -79,7 +68,7 @@ func nodeMachineJSON(ctx context.Context, m RemoteMachine, method, path string, 
 		return err
 	}
 	var request *http.Request
-	if path == nodeDeployPath || strings.HasPrefix(path, "/api/node/folders?") {
+	if strings.HasPrefix(path, "/api/node/folders?") {
 		request, err = nodeControlRequest(ctx, method, access.URL, path, body)
 	} else {
 		var base string
@@ -118,6 +107,40 @@ func nodeMachineJSON(ctx context.Context, m RemoteMachine, method, path string, 
 	}
 	return nil
 }
+
+func nodeMachineRawProxy(w http.ResponseWriter, r *http.Request, n *engineNode, targetPath, rawQuery string) {
+	ctx := r.Context()
+	base, _, err := cleanNodeURL(n.URL)
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	target := base + targetPath
+	if rawQuery != "" {
+		target += "?" + rawQuery
+	}
+	req, err := http.NewRequestWithContext(ctx, r.Method, target, r.Body)
+	if err != nil {
+		sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+n.WebKey)
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		req.Header.Set("Content-Type", ct)
+	}
+	resp, err := nodeControlClient(n).Do(req)
+	if err != nil {
+		sendJSON(w, 502, map[string]any{"ok": false, "error": "node unreachable"})
+		return
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 4<<20))
+}
+
 func refreshNodeMachine(ctx context.Context, m RemoteMachine) (RemoteMachine, error) {
 	var info struct {
 		OK       bool         `json:"ok"`
@@ -135,6 +158,7 @@ func refreshNodeMachine(ctx context.Context, m RemoteMachine) (RemoteMachine, er
 	m.Tools, m.OS, m.Home, m.Hostname, m.CheckedAt = info.Tools, info.OS, info.Home, info.Hostname, time.Now().UnixMilli()
 	return m, nil
 }
+
 func nodeFolders(ctx context.Context, m RemoteMachine, path string) (map[string]any, error) {
 	var result map[string]any
 	err := nodeMachineJSON(ctx, m, http.MethodGet, "/api/node/folders?"+url.Values{"path": {path}}.Encode(), nil, &result)

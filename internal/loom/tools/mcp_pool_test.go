@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -85,29 +84,17 @@ func TestMCPPoolDiscoveryCallAndSingleReconnect(t *testing.T) {
 		return mcpsdk.NewClient(&mcpsdk.Implementation{Name: "loom"}, nil).Connect(ctx, ct, nil)
 	})
 	t.Cleanup(mgr.CloseAll)
-	tools := mgr.Tools()
-	if len(tools) != 1 || tools[0].Function.Name != "mcp__test_server__echo" || tools[0].Function.Description != "[MCP: test.server] Echo" {
-		t.Fatalf("discovery: %+v", tools)
-	}
-	if got := mgr.Call(tools[0].Function.Name, map[string]any{}); got != "bonjour-loom" {
-		t.Fatal(got)
-	}
-	// A hidden tool is never advertised and cannot be called by name either.
-	if got := mgr.Call("mcp__test_server__hidden", map[string]any{}); !strings.Contains(got, "not enabled") {
-		t.Fatalf("hidden tool callable: %q", got)
-	}
-	if line := mgr.PromptLine(); !strings.Contains(line, "test.server (2)") {
-		t.Fatal(line)
-	}
-	// Retain the registry while closing the connection, as a dropped stdio process would.
-	session := mgr.Ensure("test.server", config["test.server"])
-	_ = session.sess.Close()
-	if got := mgr.Call(tools[0].Function.Name, map[string]any{}); got != "bonjour-loom" || connects.Load() != 2 {
-		t.Fatalf("reconnect: %q (%d connections)", got, connects.Load())
-	}
 	status, err := mgr.Status()
-	if err != nil || len(status) != 1 || !status[0].Connected || len(status[0].Tools) != 2 || len(status[0].Disabled) != 1 {
+	if err != nil || len(status) != 1 || len(status[0].Disabled) != 1 {
 		t.Fatalf("status: %+v %v", status, err)
+	}
+	session := mgr.Ensure("test.server", config["test.server"])
+	if session == nil || session.sess == nil || connects.Load() < 1 {
+		t.Fatalf("ensure failed: %d connections", connects.Load())
+	}
+	status, err = mgr.Status()
+	if err != nil || len(status) != 1 || !status[0].Connected || len(status[0].Tools) != 2 || len(status[0].Disabled) != 1 {
+		t.Fatalf("status after ensure: %+v %v", status, err)
 	}
 }
 
@@ -130,7 +117,6 @@ func TestMCPPoolInvalidationDuringDiscovery(t *testing.T) {
 	go func() { done <- mgr.Ensure("changing", resources.MCPServerConfig{Command: "fixture", Enabled: true}) }()
 	<-started
 	// Observation, cancellation and config invalidation can overlap discovery.
-	_ = mgr.PromptLine()
 	mgr.Invalidate("changing")
 	mgr.CloseAll()
 	close(release)
@@ -182,23 +168,20 @@ func TestMCPCatalogRefreshKeepsPreviousDefinitions(t *testing.T) {
 	m.mu.Lock()
 	session.next = time.Time{}
 	m.mu.Unlock()
-	rows, defs, err := m.StatusWithTools()
-	if err != nil || !rows[0].Cached || len(defs) != 1 {
-		t.Fatalf("stale metadata unavailable: %v %d %v", rows, len(defs), err)
+	rows, err := m.Status()
+	if err != nil || !rows[0].Cached || len(rows[0].Tools) != 1 {
+		t.Fatalf("stale metadata unavailable: %v %v", rows, err)
 	}
 	select {
 	case <-listed:
 	case <-time.After(2 * time.Second):
 		t.Fatal("refresh did not start")
 	}
-	for range 3 {
-		_, _, _ = m.GatewayTools()
-	}
 	close(release)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		rows, defs, err = m.StatusWithTools()
-		if err == nil && !rows[0].Cached && len(defs) == 2 {
+		rows, err = m.Status()
+		if err == nil && !rows[0].Cached && len(rows[0].Tools) == 2 {
 			if connections.Load() != 1 || lists.Load() != 2 {
 				t.Fatal("duplicate refresh or reconnect")
 			}

@@ -14,7 +14,7 @@ use the official k2-fsa GitHub releases. CPU is the default. CUDA requires both
 an observed NVIDIA GPU (`nvidia-smi`) and an explicit `cuda:true` request on the
 machine doing the install. Unsupported platforms/builds return an error.
 
-The embedded [catalog](../internal/loom/voice/catalog.json) pins model asset
+The former embedded catalog (`internal/loom/voice/catalog.json`, retired in Loom v2) pinned model asset
 names, URLs, compressed byte sizes and SHA-256 digests. Digests come from
 GitHub's published asset digests, cross-checked against a local download; the
 three older assets without a published digest (English streaming zipformer,

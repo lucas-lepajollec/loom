@@ -210,7 +210,7 @@ func quotaAccountsSnapshot(ctx context.Context, maxAge time.Duration, wait bool)
 	}
 	busy = quotaRunningLocked()
 	quotaStore.Unlock()
-	return mergeCodemanAccounts(list), busy
+	return list, busy
 }
 
 func quotaRunningLocked() bool {

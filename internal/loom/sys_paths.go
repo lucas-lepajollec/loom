@@ -7,24 +7,13 @@ import (
 	"path/filepath"
 )
 
-// « Où sont mes fichiers ? » — la question que personne ne devrait avoir à poser.
-// Un binaire unique qui s'auto-installe au premier lancement rend les
-// emplacements invisibles : on ne sait plus si le .exe qu'on a double-cliqué EST
-// l'application ou seulement un installateur, ni où atterrissent la config, les
-// modèles et les fichiers que l'agent écrit. On centralise donc la réponse ici,
-// et on l'expose à la fois en ligne de commande (`loom where`) et dans l'UI.
-
 type loomPaths struct {
-	Home      string `json:"home"`      // LOOM_HOME : racine des données
-	Database  string `json:"database"`  // loom.db : config, préférences, conversation, clés
-	Exe       string `json:"exe"`       // binaire en cours d'exécution
-	Installed string `json:"installed"` // binaire installé (peut différer de Exe)
-	Workspace string `json:"workspace"` // dossier de travail du mode agent (jetable)
-	Scripts   string `json:"scripts"`   // dossier des scripts de l'agent (protégé)
-	Memory    string `json:"memory"`
-	Presets   string `json:"presets"`
-	Models    string `json:"models"`
-	Backends  string `json:"backends"`
+	Home      string `json:"home"`
+	Database  string `json:"database"`
+	Exe       string `json:"exe"`
+	Installed string `json:"installed"`
+	Files     string `json:"files"`
+	Skills    string `json:"skills"`
 }
 
 func currentPaths() loomPaths {
@@ -37,12 +26,8 @@ func currentPaths() loomPaths {
 		Database:  dbPath(),
 		Exe:       exe,
 		Installed: installedExePath(),
-		Workspace: agentWorkspace(),
-		Scripts:   scriptsDir(),
-		Memory:    memoryDir(),
-		Presets:   presetsDir(),
-		Models:    modelsDir(),
-		Backends:  backendsDir(),
+		Files:     secondBrainDir(),
+		Skills:    loomSkillsDir(),
 	}
 }
 
@@ -54,12 +39,8 @@ func cmdWhere(args []string) error {
 		{"database", p.Database},
 		{"running binary", p.Exe},
 		{"installed binary", p.Installed},
-		{"agent workspace", p.Workspace},
-		{"scripts", p.Scripts},
-		{"memory", p.Memory},
-		{"presets", p.Presets},
-		{"models", p.Models},
-		{"backends", p.Backends},
+		{"files root", p.Files},
+		{"skills", p.Skills},
 	} {
 		fmt.Printf("  %-20s %s\n", row[0], row[1])
 	}
@@ -70,7 +51,6 @@ func cmdWhere(args []string) error {
 	return nil
 }
 
-// handlePaths (GET /api/paths) alimente le bloc « Emplacements » de l'UI.
 func handlePaths(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, currentPaths())
 }

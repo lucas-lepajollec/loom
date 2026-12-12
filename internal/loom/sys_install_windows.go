@@ -23,13 +23,6 @@ func cmdInstall(args []string) error {
 	fmt.Printf("  LOOM_HOME = %s\n", loomHome)
 	fmt.Printf("  service   = %s\n", serviceName())
 
-	// 0. Reprise d'une installation 0.7, si c'en est une. AVANT provisionDataDir :
-	//    elle déplace des dossiers entiers, donc la destination ne doit pas
-	//    encore exister. Code temporaire, voir migrate_07.go.
-	if err := migrateFrom07(loomHome); err != nil {
-		return fmt.Errorf("migrating 0.7 installation: %w", err)
-	}
-
 	// 1. Arborescence + configuration de départ (partagé avec le premier
 	//    lancement de l'app, voir sys_datadir.go).
 	if err := provisionDataDir(); err != nil {
@@ -206,9 +199,6 @@ func cmdUninstall(args []string) error {
 			keepData = true
 		}
 	}
-	// Stop the background server if it's running.
-	_ = svcStop(false)
-
 	// Pull LOOM_HOME\bin off the user PATH (best-effort).
 	dir := binDir()
 	if removed, err := removeFromUserPath(dir); err == nil && removed {

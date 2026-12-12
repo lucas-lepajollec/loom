@@ -15,21 +15,12 @@ export const home = path => String(path || '').replace(/^\/home\/[^/]+/, '~');
 export function machineBricks(machine, roles) {
   const modules = machine.modules || [];
   return [
-    { id: 'engine', label: t('settings.machines.brick_engine') },
-    { id: 'voice', label: t('settings.machines.brick_voice') },
-    { id: 'codeman', label: t('settings.machines.brick_codeman') },
     { id: 'files', label: t('settings.machines.brick_files') },
   ].map(brick => {
     const provided = roles?.[brick.id] === machine.id;
     let reason = '';
-    if (!provided && machine.id !== 'local') {
-      if (brick.id === 'codeman') {
-        if (!machine.host) reason = t('settings.machines.brick_no_address');
-      } else if (!modules.includes(brick.id)) {
-        reason = machine.node_id
-          ? t('settings.machines.brick_no_module')
-          : t('settings.machines.brick_needs_node');
-      }
+    if (!provided && machine.id !== 'local' && !modules.includes(brick.id)) {
+      reason = machine.node_id ? t('settings.machines.brick_no_module') : t('settings.machines.brick_needs_node');
     }
     return { ...brick, provided, reason };
   });

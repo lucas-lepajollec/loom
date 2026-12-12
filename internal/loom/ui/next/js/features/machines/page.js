@@ -8,7 +8,8 @@ import { PhoneHeader } from '../../app/phone-nav.js';
 import { Icon } from '../../ui/icons.js';
 import { Empty } from '../../ui/controls.js';
 import { toast } from '../../ui/dialog.js';
-import { Discovered, PairDialog } from '../settings/machines.js';
+import { Discovered, PairDialog } from './pairing.js';
+import { SSHTopology } from './ssh-view.js';
 import { MachineDialog } from './edit.js';
 import { MachineCard, MachineTerminals } from './cards.js';
 import { MachineDetail, MachinesBack } from './detail.js';
@@ -21,11 +22,9 @@ function useMachines() {
   const [roles, setRoles] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [terminals, setTerminals] = useState(null);
-  const [codeman, setCodeman] = useState(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision(n => n + 1);
-  const provider = roles?.codeman;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,26 +35,10 @@ function useMachines() {
     }).catch(error => { if (!controller.signal.aborted) setError(error.message); });
     get('/api/machines/local', options).then(setLocal).catch(() => {});
     get('/api/machines/roles', options).then(result => {
-      if (['engine', 'voice', 'codeman', 'files'].every(role => typeof result.roles?.[role] === 'string')) setRoles(result.roles);
+      if (result?.roles) setRoles(result.roles);
     }).catch(() => {});
     return () => controller.abort();
   }, [revision]);
-
-  useEffect(() => {
-    if (!provider) {
-      setCodeman(null);
-      return;
-    }
-    const controller = new AbortController();
-    const options = { signal: controller.signal, timeout: 10000 };
-    get('/api/codeman/status', options).then(async status => {
-      const result = status.auth === 'ok' ? await get('/api/codeman/v1/clis', options).catch(() => null) : null;
-      if (controller.signal.aborted) return;
-      const clis = Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : [];
-      setCodeman({ provider, status, clis: clis.filter(cli => typeof cli?.id === 'string' && cli.kind !== 'shell' && cli.id !== 'shell') });
-    }).catch(() => { if (!controller.signal.aborted) setCodeman(null); });
-    return () => controller.abort();
-  }, [provider, revision]);
 
   useEffect(() => visibleRefresh(async alive => {
     await Promise.all([
@@ -68,12 +51,12 @@ function useMachines() {
     ]);
   }, 10000), []);
 
-  return { remote, setRemote, local, roles, metrics, terminals, codeman, error, revision, reload };
+  return { remote, setRemote, local, roles, metrics, terminals, error, revision, reload };
 }
 
 export function MachinesPage({ route }) {
   const phone = usePhone();
-  const { remote, setRemote, local, roles, metrics, terminals, codeman, error, revision, reload } = useMachines();
+  const { remote, setRemote, local, roles, metrics, terminals, error, revision, reload } = useMachines();
   const [pair, setPair] = useState(null);
   const [edit, setEdit] = useState(null);
   const [tests, setTests] = useState({});
@@ -116,7 +99,7 @@ export function MachinesPage({ route }) {
     machine,
     roles,
     metric: metrics ? metrics[machine.id] || null : undefined,
-    clis: codeman?.provider === machine.id ? codeman.clis : [],
+    clis: [],
     test: tests[machine.id],
     revision,
   });
@@ -127,7 +110,6 @@ export function MachinesPage({ route }) {
     <div class=${target ? 'page-in mc-page machine-detail' : 'page-in mc-page'}>
     ${target ? machine ? html`<${MachineDetail} key=${machine.id} ...${observations(machine)} names=${names} phone=${phone}
         terminals=${open.filter(term => term.target === machine.id)}
-        codemanStatus=${codeman?.provider === machine.id ? codeman.status : null}
         onTest=${() => testMachine(machine)} onEdit=${() => setEdit({ machine })} onChange=${reload} />`
       : html`${!phone && html`<${MachinesBack} />`}
         ${remote === null && !error ? html`<div class="skeleton machine-loading"></div>`
@@ -148,6 +130,7 @@ export function MachinesPage({ route }) {
       <b>${t('settings.machines.load_failed')}</b><small>${error}</small></div><button class="btn sm" onClick=${reload}>${t('agents.retry')}</button>
     </div>`}
     ${(phone ? terminals : open.length > 0) && html`<${MachineTerminals} terminals=${open} names=${names} fold=${phone} />`}
+    <${SSHTopology} />
     ${!pair && html`<${Discovered} onPair=${setPair} extra=${html`<button class="btn sm" title=${t('settings.machines.ssh_add_tip')} onClick=${() => setEdit({ machine: null })}>${t('settings.machines.ssh_add_plain')}</button>`} />`}`}
     ${pair && html`<${PairDialog} start=${pair} onClose=${result => {
       setPair(null);

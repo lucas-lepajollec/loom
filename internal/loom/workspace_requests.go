@@ -28,13 +28,6 @@ func (m *runtimeSessions) shutdownRuntimes() {
 	for _, request := range pending {
 		request.cancel()
 	}
-	m.mu.Lock()
-	for _, run := range m.runs {
-		if run.cancel != nil {
-			run.cancel()
-		}
-	}
-	m.mu.Unlock()
 	m.interactionMu.Lock()
 	brokers := m.requests
 	m.requests = map[string]*agent.RequestBroker{}

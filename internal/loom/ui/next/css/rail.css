@@ -24,12 +24,16 @@
 .side-new-row:hover{background:var(--hover);color:var(--text)}
 .side-new-row .ico{width:16px;height:16px}
 /* Sessions plus grandes. */
-.side-wrap .ses-row{min-height:38px;font-size:14px}
+.side-wrap .ses-row{min-height:38px;font-size:14px;cursor:pointer}
 .side-wrap .ses-row .ses-ico .ico{width:16px;height:16px}
+.side-wrap .ses-row>.more .ico{width:14px;height:14px}
 /* L'arbre de Fichiers dans le panneau. */
 .side-slot{flex:1;min-height:0;display:flex;flex-direction:column}
 .side-slot .fl-tree{width:auto;flex:1;padding:0;min-height:0}
-/* Terminaux : le terminal courant à la place des onglets. */
+/* Terminaux : plein écran sans onglets au-dessus, bouton Previews discret. */
 .term-current{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px}
 .term-current small{color:var(--text-3)}
+.term-stage{position:relative}
+.term-float-acts{position:absolute;top:20px;right:24px;z-index:3;display:flex;gap:6px;opacity:.55;transition:opacity var(--fast)}
+.term-float-acts:hover,.term-float-acts:focus-within{opacity:1}
 .view.files>.empty{flex:1;align-self:stretch;justify-content:center}

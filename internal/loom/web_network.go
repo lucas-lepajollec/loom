@@ -16,7 +16,13 @@ import (
 // never opened without a password or a legacy control key.
 // The /v1 model API keeps its own switch (sys_network.go).
 
-const webHostKey = "WEB_HOST"
+const (
+	webHostKey        = "WEB_HOST"
+	hostLocalOnly     = "127.0.0.1"
+	hostAllInterfaces = "0.0.0.0"
+)
+
+var firewallInert bool
 
 // webBound is the address the running interface listens on (set by cmdWeb),
 // to tell the user when a restart is needed.

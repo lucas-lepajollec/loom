@@ -2,7 +2,7 @@
 import { h as preactH, render, Fragment, createContext } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useContext, useReducer } from 'preact/hooks';
 import htm from 'htm';
-import { language, t } from './i18n.js';
+import { language, locale, t } from './i18n.js';
 import { selectedEqual } from './equal.js';
 import { shapePatch } from './shape.js';
 
@@ -85,3 +85,12 @@ export const fmtTok = n => { n = Math.max(0, Math.round(n || 0)); const u = n >=
 export const fmtBytes = b => { if (!b) return '—'; const g = b / 1073741824; return g >= 1 ? g.toFixed(1) + t('common.units.gb') : (b / 1048576).toFixed(0) + t('common.units.mb'); };
 export const fmtSecs = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60; return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(r).padStart(2, '0') + 's' : r + 's'; };
 export const baseName = p => String(p || '').split(/[\\/]/).pop();
+export function ago(ms) {
+  if (!ms) return '';
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  const unit = (n, u) => new Intl.NumberFormat(locale(), { style: 'unit', unit: u, unitDisplay: 'short' }).format(n);
+  if (s < 50) return t('agents.now');
+  if (s < 3600) return unit(Math.round(s / 60), 'minute');
+  if (s < 86400) return unit(Math.round(s / 3600), 'hour');
+  return unit(Math.round(s / 86400), 'day');
+}

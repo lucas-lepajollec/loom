@@ -222,7 +222,7 @@ func handleMachinePairInput(w http.ResponseWriter, r *http.Request, req machineP
 		return
 	}
 	if !validPairLabel(exchange.Node.ID) || !validPairLabel(exchange.Node.Name) || exchange.Node.Role != "engine-node" ||
-		!validNodeCredential(exchange.MachineToken) || !validNodeCredential(exchange.InferenceKey) || !hasEngineModule(exchange.Node.Modules) {
+		!validNodeCredential(exchange.MachineToken) || (exchange.InferenceKey != "" && !validNodeCredential(exchange.InferenceKey)) || !hasEngineModule(exchange.Node.Modules) {
 		sendJSON(w, 502, map[string]any{"ok": false, "error": "invalid node pairing response"})
 		return
 	}

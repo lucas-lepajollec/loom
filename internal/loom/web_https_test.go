@@ -336,28 +336,3 @@ func TestHTTPSInMemoryTLSLifecycleAndFailedPortChange(t *testing.T) {
 		t.Fatal("listener not stopped")
 	}
 }
-func TestHTTPSDoctorWarnsForVoiceWithoutSecureOrigin(t *testing.T) {
-	testHome(t)
-	oldHTTPS, oldBound := webHTTPS, webBound
-	webHTTPS = &httpsListener{}
-	webBound.host = "0.0.0.0"
-	webBound.port = 2510
-	t.Cleanup(func() { webHTTPS = oldHTTPS; webBound = oldBound })
-	if err := putStr(bkState, "voice_machine", "fixture-node"); err != nil {
-		t.Fatal(err)
-	}
-	if c := doctorHTTPS(context.Background()); c.Status != "warn" {
-		t.Fatal(c)
-	}
-	webBound.host = "127.0.0.1"
-	if c := doctorHTTPS(context.Background()); c.Status != "ok" {
-		t.Fatal(c)
-	}
-	webBound.host = "0.0.0.0"
-	if err := putStr(bkState, "voice_machine", "local"); err != nil {
-		t.Fatal(err)
-	}
-	if c := doctorHTTPS(context.Background()); c.Status != "skip" {
-		t.Fatal(c)
-	}
-}

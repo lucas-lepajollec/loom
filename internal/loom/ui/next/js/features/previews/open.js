@@ -4,11 +4,9 @@
 import { html, useState, useEffect } from '../../core/lib.js';
 import { t } from '../../core/i18n.js';
 import { get, post, request } from '../../core/api.js';
-import { api } from '../agents/client.js';
 import { matchRenderer } from './renderers.js';
 import { appPath, previewFileURL, useAgentFiles } from './navigation.js';
 import { previewKey } from './deck.js';
-import { useOrchestrationLive } from '../agents/orchestration.js';
 
 export const itemTitle = item => item.label || (item.kind === 'port' ? ':' + item.port + (item.path && item.path !== '/' ? item.path : '')
   : String(item.path || '').split('/').pop());
@@ -39,7 +37,7 @@ export async function prepareItem(raw, session) {
     // Hors du dossier de la session, le moteur répond 403 ou 404 : le fichier
     // passe alors par les permissions de pièce jointe.
     if (probe.status === 404 || probe.status === 403) {
-      const a = await api.registerPreviewAttachment(session.id, raw.path);
+      throw new Error(t('preview.file_missing'));
       if (typeof a?.attachmentId !== 'string' || !a.attachmentId) throw new Error(t('preview.file_missing'));
       return { item: { ...raw, attachmentId: a.attachmentId }, grant: null };
     }
@@ -72,7 +70,6 @@ export function PreviewBody({ item: raw, session, compact = false, revision = 0,
 // Éléments qu'un agent a montrés avec loom_show, rangés par heure.
 export function useShownItems(sessionId) {
   const [items, setItems] = useState([]);
-  useOrchestrationLive();
   useEffect(() => {
     if (!sessionId) return;
     let revision = 0;

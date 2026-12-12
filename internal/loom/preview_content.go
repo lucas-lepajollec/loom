@@ -96,7 +96,7 @@ func previewPublicURL(raw string) (*url.URL, error) {
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if !strings.Contains(host, ".") || strings.HasSuffix(host, ".local") ||
 		(net.ParseIP(host) != nil && !publicIP(net.ParseIP(host))) {
-		return nil, errPrivateTarget
+		return nil, errors.New("public URL required (private/local network destinations are not allowed)")
 	}
 	u.Fragment = ""
 	return u, nil

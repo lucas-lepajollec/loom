@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currentWindow, dailyUse, H, DAY } from '../next/js/features/agents/quota-math.js';
+import { currentWindow, dailyUse, H, DAY } from '../next/js/features/usage/quota-math.js';
 
 const now = Date.UTC(2026, 10, 19, 15, 0);
 

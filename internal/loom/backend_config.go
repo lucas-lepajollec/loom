@@ -1,12 +1,6 @@
 package loom
 
 import (
-	"bufio"
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
-	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
@@ -57,120 +51,7 @@ func presetWithoutCredentials(content string) string {
 	return strings.Join(public, "\n")
 }
 
-func apiKeyRequired() bool { return getStr(bkState, "api_key_required") == "1" }
-
-// setAPIKeyRequired pose ou retire l'obligation d'une clé Bearer. Allumer
-// sans clé en génère une : llama-server ne doit pas rester ouvert.
-func setAPIKeyRequired(on bool) error {
-	if on {
-		if strings.TrimSpace(readAPIKey()) == "" {
-			if err := writeAPIKey(genAPIKey()); err != nil {
-				return err
-			}
-		}
-		return putStr(bkState, "api_key_required", "1")
-	}
-	if lanExposed() {
-		return fmt.Errorf("the API key remains required while the OpenAI endpoint is exposed on the network")
-	}
-	return putStr(bkState, "api_key_required", "")
-}
-
-func ensureAPIKeyIfRequired() error {
-	if !apiKeyRequired() {
-		return nil
-	}
-	if strings.TrimSpace(readAPIKey()) != "" {
-		return nil
-	}
-	return writeAPIKey(genAPIKey())
-}
-
-// localAuthHeader authenticates to this machine's own llama-server/router,
-// even when this Loom uses a remote engine for its discussions.
-func localAuthHeader(req *http.Request) {
-	if k := backendInferenceKey(""); k != "" {
-		req.Header.Set("Authorization", "Bearer "+k)
-	}
-}
-
-// genAPIKey returns a fresh random OpenAI-style completion key.
-func genAPIKey() string {
-	buf := make([]byte, 24)
-	_, _ = rand.Read(buf)
-	return "sk-loom-" + hex.EncodeToString(buf)
-}
-
-// writeAPIKey enregistre (key != "") ou supprime (key == "") la clé Bearer.
-// Ne redémarre PAS le service : llama-server ne lit --api-key qu'au lancement,
-// c'est à l'appelant de choisir quand appliquer.
-func writeAPIKey(key string) error {
-	if strings.TrimSpace(key) == "" && lanExposed() {
-		return fmt.Errorf("cannot remove the API key while the OpenAI endpoint is exposed on the network")
-	}
-	_ = SetConfigKey("API_KEY", "") // aucune ambiguïté avec une valeur résiduelle
-	if key == "" {
-		return putStr(bkState, "api_key", "")
-	}
-	sealed, err := sealInlineSecret(engineAPIKeyAAD, key)
-	if err != nil {
-		return err
-	}
-	return putStr(bkState, "api_key", sealed)
-}
-
-// maskAPIKey renders a key for display: keep the "sk-loom-" prefix and last 4
-// chars, elide the middle. Empty in → empty out.
-func maskAPIKey(k string) string {
-	if k == "" {
-		return ""
-	}
-	if len(k) <= 12 {
-		return "…"
-	}
-	return k[:8] + "…" + k[len(k)-4:]
-}
-
-// cmdSetAPIKey définit (ou supprime) la clé Bearer de llama-server. Exposé sur
-// internet, le serveur exige alors « Authorization: Bearer <clé> » à chaque
-// appel.
-//
-//	loom set-api-key <clé>     définit la clé
-//	loom set-api-key           génère une clé aléatoire
-//	loom set-api-key ""        supprime la protection
-func cmdSetAPIKey(args []string) error {
-	var key string
-	switch {
-	case len(args) == 0:
-		key = genAPIKey()
-	case args[0] == "" || args[0] == "off" || args[0] == "none":
-		key = ""
-	default:
-		key = strings.TrimSpace(args[0])
-	}
-	if err := writeAPIKey(key); err != nil {
-		return err
-	}
-	if key == "" {
-		fmt.Printf("%s API_KEY removed — open server (no authentication)\n", yellow("[info]"))
-	} else {
-		fmt.Printf("%s API_KEY saved\n", green("[ok]"))
-		if len(args) == 0 {
-			fmt.Printf("%s generated key: %s\n", green("[ok]"), bold(key))
-		}
-	}
-	fmt.Print(dim("[info] restart the service to apply? [Y/n] "))
-	sc := bufio.NewScanner(os.Stdin)
-	if sc.Scan() && strings.HasPrefix(strings.ToLower(strings.TrimSpace(sc.Text())), "n") {
-		fmt.Println(dim("[info] remember to run 'loom restart'"))
-		return nil
-	}
-	return serviceAction("restart")
-}
-
-// ReadConfig renvoie la configuration active de llama-server. Passe par le cache
-// de lecture (store.go) : elle est relue à chaque itération de la boucle
-// d'inférence et après chaque appel d'outil.
+// ReadConfig returns key-value configuration from the config bucket.
 func ReadConfig() map[string]string { return cachedKV(bkConfig) }
 
 // SetConfigKey définit une clé de configuration. Une valeur vide la supprime.

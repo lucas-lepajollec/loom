@@ -266,9 +266,6 @@ func saveRediscoveredNode(m RemoteMachine, old, verified *engineNode) *engineNod
 	if err != nil || !saved {
 		return nil
 	}
-	if activeNext != nil {
-		cacheEngineNodeLocked(activeNext)
-	}
 	return next
 }
 
@@ -384,7 +381,7 @@ func handleMachineNode(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 200, map[string]any{"ok": true, "linked": false})
 		return
 	}
-	sendJSON(w, 200, map[string]any{"ok": true, "linked": true, "url": n.URL, "hostname": n.Hostname, "version": n.Version, "role": n.Role, "modules": degradedCapabilities.Filter("machine:"+m.ID, n.Modules), "handshake": n.Handshake, "degraded": degradedCapabilities.Snapshot("machine:" + m.ID)})
+	sendJSON(w, 200, map[string]any{"ok": true, "linked": true, "url": n.URL, "hostname": n.Hostname, "version": n.Version, "role": n.Role, "modules": n.Modules, "handshake": n.Handshake})
 }
 
 func handleMachineNodeUpdate(w http.ResponseWriter, r *http.Request) {
@@ -424,9 +421,5 @@ func handleMachineNodeUpdate(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	cloned := r.Clone(r.Context())
-	copied := *r.URL
-	cloned.URL = &copied
-	cloned.URL.Path, cloned.URL.RawPath, cloned.URL.RawQuery = path, "", "channel="+updateChannel()
-	proxyEngineNode(w, cloned, n)
+	nodeMachineRawProxy(w, r, n, path, "channel="+updateChannel())
 }

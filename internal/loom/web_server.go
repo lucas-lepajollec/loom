@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/lucas-lepajollec/loom/internal/loom/web"
@@ -15,9 +13,7 @@ import (
 
 const defaultWebPort = 2510
 
-// cmdWeb starts the HTTP server on the given port (default 2510).
-// Loom listens on loopback unless WEB_HOST opens
-// it to the network, which requires a control key (web_network.go).
+// cmdWeb starts the Loom v2 control hub HTTP server on the given port (default 2510).
 func cmdWeb(args []string) error {
 	if err := provisionDataDir(); err != nil {
 		fmt.Printf("%s Loom data: %v\n", yellow("[!]"), err)
@@ -42,18 +38,13 @@ func cmdWeb(args []string) error {
 	}
 	defer ln.Close()
 	webBound.host, webBound.port = host, port
-	// Only once the port is ours: these write to Loom's data.
 	tuneDefaultHTTPTransport()
 	loadRememberedProviderKeys()
-	go engineAutoLoop()
-	go vllmAutoLoop()
+
 	lifecycleCtx, stopLifecycle := context.WithCancel(context.Background())
 	defer stopLifecycle()
-	defer stopSelectedGuidedChild()
-	go startConfiguredEngine(lifecycleCtx)
-	go voiceLifecycle(lifecycleCtx)
-	go codemanQuotaLoop(lifecycleCtx)
-	startAgentEngine(lifecycleCtx)
+	go quotaHistoryLoop(lifecycleCtx)
+
 	mux := newWebMux(lifecycleCtx)
 	handler := web.WithCompression(mux)
 	if err := webHTTPS.start(lifecycleCtx, handler, host); err != nil {
@@ -70,131 +61,82 @@ func cmdWeb(args []string) error {
 		fmt.Printf("%s API protected by a key (Authorization: Bearer …)\n", green("[ok]"))
 	}
 
-	// ReadHeaderTimeout : sans lui, une connexion qui n'envoie jamais sa requête
-	// immobilise une goroutine pour toujours, même sur l'interface locale.
-	// Surtout PAS de WriteTimeout ici : il couperait les flux SSE du chat, qui
-	// restent ouverts aussi longtemps que l'utilisateur regarde la page.
 	srv := &http.Server{Handler: web.WithSecurityHeaders(handler, nil), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	return srv.Serve(ln)
 }
 
-// newWebMux construit le routeur HTTP de l'UI web. Extrait de cmdWeb pour être
-// réutilisé par `loom link`, qui sert ce même mux à travers le tunnel sans
-// repasser par un écouteur TCP local.
-var convLoadOnce sync.Once
-
 func newWebMux(lifecycle ...context.Context) *http.ServeMux {
-	// Charge l'état de conversation persisté (une fois par process : loom web ET
-	// loom link serve appellent newWebMux).
-	convLoadOnce.Do(LoadConversation)
-	annotateLoadedNativeConversation(conv)
-	// Pré-chauffe les serveurs MCP en tâche de fond : sinon le handshake (plusieurs
-	// secondes pour un serveur lancé via npx) est payé par le premier message.
-	MCPPrewarm()
-	// Un téléchargement de modèle coupé net (crash, restart du service) laisse un
-	// .part orphelin non reprenable : on nettoie au démarrage.
-	cleanStalePartFiles()
-	// Idem pour un envoi de fichier coupé en plein transfert : les sessions vivent
-	// en mémoire, aucun .part ne survit utilement à l'arrêt du process.
-	cleanStaleUploadParts()
-	// Idem pour une installation de moteur : elle meurt avec le process. On
-	// recharge son état pour l'annoncer « interrompue » au lieu de n'afficher
-	// plus rien du tout.
-	lcRestoreOnce.Do(lcRestore)
-	// Reprend une migration de chiffrement mémoire interrompue (crash/coupure).
-	// Sans DEK en RAM (démarrage à froid), laisse le journal en place : un
-	// déverrouillage ultérieur la reprendra. Ne perd jamais de données.
-	resumeMemMigration()
-	// La clé de pilotage n'est plus stockée en clair (juste son empreinte) : on
-	// convertit une ancienne valeur en clair une fois pour toutes.
 	migrateWebKeyToHash()
-	// Ce que les agents ont montré reste sous leurs anciens messages.
-	sessionPreviews.persist(filepath.Join(LoomHome(), "session-previews.json"))
+
 	mux := http.NewServeMux()
-	var brainCtx context.Context
+	var lifeCtx context.Context
 	if len(lifecycle) > 0 {
-		brainCtx = lifecycle[0]
+		lifeCtx = lifecycle[0]
 	}
-	if brainCtx != nil {
-		go jarvis.lifecycle(brainCtx)
-	}
-	registerBrainRoutes(mux, brainCtx)
+
 	registerWebAssets(mux)
 	registerWebLogin(mux)
 	registerRetiredIntegrations(mux)
 	api := webAPI(mux)
-	registerCodemanRoutes(mux, api)
-	registerOrchestrationRoutes(mux, api)
+
+	// Core status, prefs, events, diagnostics, updates, startup, HTTPS, network
+	api("/api/ping", handlePing)
+	api("/api/status", handleStatus)
+	api("/api/paths", handlePaths)
+	api("/api/ram", handleRam)
+	api("/api/prefs", handleWebPrefs)
+	api("/api/events", handleDomainEvents)
+	api("/api/https", handleHTTPS)
+	api("/api/network/web", handleWebNetwork)
+	api("/api/startup", handleStartup)
+	api("/api/update", handleUpdateCheck)
+	api("/api/update/apply", handleUpdateApply)
+	api("/api/update/channel", handleUpdateChannel)
+	api("/api/doctor", handleDoctor)
+	api("/api/doctor/run", handleDoctorRun)
+	api("/api/doctor/bundle", handleDoctorBundle)
+
+	// Policy & Notifications
 	api("/api/policy", handlePolicy)
 	api("/api/policy/evaluate", handlePolicyEvaluate)
 	api("/api/policy/audit", handlePolicyAudit)
 	api("/api/policy/pending", handlePolicyPending)
-	api("/api/doctor", handleDoctor)
-	api("/api/doctor/run", handleDoctorRun)
-	api("/api/doctor/bundle", handleDoctorBundle)
-	registerNotifications(mux, api, brainCtx)
-	api("/api/market", handleMarket)
-	api("/api/market/settings", handleMarketSettings)
-	if brainCtx != nil {
-		go watchMarket(brainCtx)
-		go watchHarnessModels(brainCtx)
-	}
-	api("/api/events", handleDomainEvents)
-	registerEngineControlRoutes(api)
-	api("/api/engines/deploy", handleEngineDeploy)
-	api("/api/engines/deploy/target", handleEngineDeployTarget)
-	api("/api/engines/deploy/folders", handleEngineDeployFolders)
-	api("/api/models/harnesses", handleHarnessModels)
-	api("/api/models/harnesses/apply", handleHarnessModelsApply)
-	api("/api/models/harnesses/remove", handleHarnessModelsRemove)
-	api("/api/models/harnesses/sync", handleHarnessModelsSync)
-	mux.HandleFunc("/v1/", serveLinkedEngineInference)
-	registerVoiceRoutes(api, false)
-	registerJarvisRoutes(api)
-	api("/api/https", handleHTTPS)
-	api("/api/ping", handlePing)
-	api("/api/workspace", handleWorkspace)
 	api("/api/workspace/sessions/{id}/requests/{request_id}", handleDiscussionRequest)
-	api("/api/chat/settings", handleChatSettings)
-	api("/api/workspaces", handleWorkspaces)
-	api("/api/usage", handleUsage)
-	api("/api/usage/providers", handleProviderBalances)
-	api("/api/usage/providers/refresh", handleProviderBalanceRefresh)
-	api("/api/usage/price", handleUsagePrice)
-	api("/api/runtime/sessions/tool", handleRuntimeSessionTool)
-	api("/api/internet/search", handleSearchSettings)
-	api("/api/internet/search/test", handleSearchTest)
-	api("/api/startup", handleStartup)
-	api("/api/providers", handleProviders)
-	api("/api/providers/save", handleProviderSave)
-	api("/api/providers/models", handleProviderModels)
-	api("/api/providers/disconnect", handleProviderDisconnect)
-	api("/api/discussion/events", handleDiscussionEvents)
-	api("/api/runtime/sessions", handleRuntimeSessions)
-	api("/api/runtime/sessions/select", handleRuntimeSessionSelect)
-	api("/api/discussions/model-settings", handleDiscussionModelSettings)
-	api("/api/runtime/sessions/local", handleRuntimeSessionLocal)
-	api("/api/runtime/sessions/configure", handleRuntimeSessionConfigure)
-	api("/api/runtime/sessions/preview", handleRuntimeSessionPreview)
-	api("/api/workspace/models/visibility", handleModelChoice)
-	api("/api/runtime/sessions/create", handleRuntimeSessionCreate)
-	api("/api/runtime/sessions/send", handleRuntimeSessionSend)
-	api("/api/runtime/sessions/stop", handleRuntimeSessionStop)
-	api("/api/runtime/sessions/rewind", handleRuntimeSessionRewind)
-	api("/api/runtime/sessions/compact", handleRuntimeSessionCompact)
-	api("/api/runtime/sessions/refresh-context", handleRuntimeSessionRefreshContext)
-	api("/api/runtime/sessions/continue", handleRuntimeSessionContinue)
-	api("/api/runtime/sessions/delete", handleRuntimeSessionDelete)
-	api("/api/capabilities/save", handleCapabilitySave)
-	api("/api/capabilities/delete", handleCapabilityDelete)
-	api("/api/skills/home", handleSkillsHome)
-	api("/api/skills/sources", handleSkillSources)            // sources de skills liées
-	api("/api/capabilities/folder", handleCapabilitiesFolder) // dossier des capacités (skills + tâches)
-	api("/api/capabilities/link", handleCapabilitiesLink)     // lie ses skills aux dossiers des CLI
-	api("/api/capabilities/skill", handleCapabilitySkill)
-	api("/api/capabilities/skill/edit", handleSkillEdit) // créer, modifier, supprimer un skill
-	api("/api/connections/history", handleConnHistory)   // modifications restaurables une semaine
-	api("/api/connections/logo", handleConnLogo)         // logos des connexions
+	registerNotifications(mux, api, lifeCtx)
+	api("/api/push/key", handlePushKey)
+	api("/api/push/subscribe", handlePushSubscribe)
+	api("/api/push/unsubscribe", handlePushUnsubscribe)
+
+	// Unified Sessions (Terminals) & Previews
+	api("/api/terminals", handleTerminals)
+	api("/api/terminals/close", handleTerminalClose)
+	api("/api/terminals/ticket", handleTerminalTicket)
+	mux.HandleFunc("/api/terminals/ws", handleTerminalWS)
+
+	previews := newDevPreviewManager()
+	previewCtx := lifeCtx
+	if previewCtx == nil {
+		previewCtx = context.Background()
+	}
+	if previewCtx.Done() != nil {
+		go func() { <-previewCtx.Done(); previews.shutdown() }()
+	}
+	api("/api/previews", func(w http.ResponseWriter, r *http.Request) { previews.handle(previewCtx, w, r) })
+	api("/api/previews/ports", previews.ports)
+	api("/api/previews/document", handlePreviewDocument)
+	api("/api/previews/reader", handlePreviewReader)
+
+	// Files (Second Brain + Machine explorer)
+	api("/api/files/root", handleFilesRoot)
+	api("/api/files/tree", handleFilesTree)
+	api("/api/files/read", handleFilesRead)
+	api("/api/files/raw", handleFilesRaw)
+	api("/api/files/write", handleFilesWrite)
+	api("/api/files/op", handleFilesOp)
+	api("/api/files/home", handleFilesHome)
+	api("/api/files/list", handleFilesList)
+
+	// Machines & Loom Nodes (lightweight: metrics, terminals, files, exec, SSH, probes, updates)
 	api("/api/machines", handleRemoteMachines)
 	api("/api/machines/pair", handleMachinesPair)
 	api("/api/machines/discover", handleMachinesDiscover)
@@ -209,23 +151,40 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	api("/api/machines/{id}/node/migrate", handleMachineNodeMigrate)
 	api("/api/machines/{id}/node", handleMachineNode)
 	api("/api/machines/{id}/node/update", handleMachineNodeUpdate)
-	api("/api/machines/{id}/node/modules", handleMachineNodeModules) // modules du nœud, réglés depuis Loom
+	api("/api/machines/{id}/node/modules", handleMachineNodeModules)
 	api("/api/machines/{id}/node/update/apply", handleMachineNodeUpdate)
 	api("/api/machines/{id}/node/update/ping", handleMachineNodeUpdate)
-	api("/api/engine/node/update", handleEngineNodeUpdate)
-	api("/api/engine/node/update/apply", handleEngineNodeUpdate)
-	api("/api/engine/node/update/ping", handleEngineNodeUpdate)
-	api("/api/update", handleUpdateCheck)
-	api("/api/update/apply", handleUpdateApply)
-	api("/api/update/channel", handleUpdateChannel)
-	api("/api/agent", handleAgent)
-	api("/api/agent/toggle", handleAgentToggle)
-	api("/api/agent/compact", handleCompactToggle)
-	api("/api/apikey", handleAPIKey)
-	api("/api/internet", handleInternet)
-	api("/api/mcp/gateway", handleMCPGateway)
-	api("/api/mcp/gateway/mode", handleMCPGatewayMode)
-	api("/api/mcp/gateway/token", handleMCPGatewayToken)
+	api("/api/machines/roles", handleMachineRoles)
+	api("/api/machines/ssh", handleMachinesSSH)
+	api("/api/local-ai", handleLocalAI)
+	api("/api/local-ai/config", handleLocalAIConfig)
+	api("/api/agents/inventory", handleAgentsInventory)
+	api("/api/node/info", handleNodeInfo)
+
+	// Quotas (native CLIs + history) & Cloud Providers (vault + balances + agent sync)
+	api("/api/quotas", handleQuotas)
+	api("/api/quotas/accounts", handleQuotaAccounts)
+	api("/api/quotas/reset", handleQuotaReset)
+	api("/api/providers", handleProviders)
+	api("/api/providers/save", handleProviderSave)
+	api("/api/providers/models", handleProviderModels)
+	api("/api/providers/disconnect", handleProviderDisconnect)
+	api("/api/usage/providers", handleProviderBalances)
+	api("/api/usage/providers/refresh", handleProviderBalanceRefresh)
+	api("/api/cloud/sync/targets", handleCloudSyncTargets)
+	api("/api/cloud/sync/apply", handleCloudSyncApply)
+
+	// Connections: Skills & MCP (including T3 Code bidirectional sync)
+	api("/api/skills/home", handleSkillsHome)
+	api("/api/skills/sources", handleSkillSources)
+	api("/api/capabilities/folder", handleCapabilitiesFolder)
+	api("/api/capabilities/link", handleCapabilitiesLink)
+	api("/api/capabilities/skill", handleCapabilitySkill)
+	api("/api/capabilities/skill/edit", handleSkillEdit)
+	api("/api/connections/history", handleConnHistory)
+	api("/api/connections/logo", handleConnLogo)
+	api("/api/mcp/t3", handleMCPT3Status)
+	api("/api/mcp/t3/sync", handleMCPT3Sync)
 	api("/api/mcp/portable", handleMCPPortable)
 	api("/api/mcp/portable/import", handleMCPPortableImport)
 	api("/api/mcp/file", handleMCPFile)
@@ -238,89 +197,6 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	api("/api/mcp/tool", handleMCPTool)
 	api("/api/mcp/test", handleMCPTest)
 	api("/api/mcp/registry/search", handleMCPRegistrySearch)
-	api("/api/memory", handleMemoryMode)
-	api("/api/network/web", handleWebNetwork)
-	api("/api/engine/node", handleEngineNode)
-	previews := newDevPreviewManager()
-	previewCtx := brainCtx
-	if previewCtx == nil {
-		previewCtx = context.Background()
-	}
-	if previewCtx.Done() != nil {
-		go func() { <-previewCtx.Done(); previews.shutdown() }()
-	}
-	api("/api/previews", func(w http.ResponseWriter, r *http.Request) { previews.handle(previewCtx, w, r) })
-	api("/api/previews/ports", previews.ports)
-	api("/api/previews/session", handleSessionPreviews)
-	api("/api/previews/document", handlePreviewDocument)
-	api("/api/previews/reader", handlePreviewReader)
-	api("/api/terminals", handleTerminals)
-	api("/api/terminals/close", handleTerminalClose)
-	api("/api/terminals/ticket", handleTerminalTicket)
-	// One-time ticket from /api/terminals/ticket instead of the key header.
-	mux.HandleFunc("/api/terminals/ws", handleTerminalWS)
-	api("/api/node/info", handleNodeInfo)
-	api("/api/network", handleNetwork) // écoute LAN du moteur + pare-feu (Windows)
-	api("/api/prefs", handleWebPrefs)
-	api("/api/sysprompt", handleSysPrompt)
-	api("/api/sysprompt/model", handleModelSysPrompt) // prompt du modèle/preset (live, sans restart)
-	// Alias rétro-compat : l'ancien portail loom.local (dépôt loom-relay) pilote
-	// encore l'agent via /api/tools* et /api/skills/toggle à travers le tunnel E2E.
-	// On les mappe sur le mode agent unifié le temps que le portail soit mis à jour.
-	api("/api/tools", handleAgent)
-	api("/api/tools/toggle", handleAgentToggle)
-	api("/api/skills", handleAgent)
-	api("/api/skills/toggle", handleAgentToggle)
-	api("/api/mem", handleMem)
-	api("/api/mem/save", handleMemSave)
-	api("/api/mem/delete", handleMemDelete)
-	api("/api/mem/health", handleMemHealth)       // état chiffrement/verrou/pages/snapshots
-	api("/api/mem/encrypt", handleMemEncrypt)     // active le chiffrement (renvoie la clé de récupération)
-	api("/api/mem/decrypt", handleMemDecrypt)     // remet la mémoire en clair
-	api("/api/mem/unlock", handleMemUnlock)       // déverrouille (mot de passe ou clé de récupération)
-	api("/api/mem/addkey", handleMemAddKey)       // ajoute un wrap (ex. clé d'API) au coffre déjà ouvert
-	api("/api/mem/lock", handleMemLock)           // reverrouille (purge la DEK de la RAM)
-	api("/api/mem/snapshots", handleMemSnapshots) // liste + restauration des snapshots locaux
-	api("/api/bench", handleBench)
-	api("/api/bench/last", handleBenchLast)
-	api("/api/bench/tests", handleBenchTests)
-	api("/api/bench/tests/delete", handleBenchTestsDelete)
-	api("/api/bench/queue", handleBenchQueue)
-	api("/api/bench/queue/cancel", handleBenchQueueCancel)
-	api("/api/bench/runs", handleBenchRuns)
-	api("/api/chat", handleChat)                               // flux d'ABONNEMENT (SSE) : rejoue + suit le fil
-	api("/api/chat/send", handleChatSend)                      // envoie un message (lance la génération détachée)
-	api("/api/chat/upload", handleChatUpload)                  // dépose un fichier dans le workspace agent (joint au message suivant)
-	api("/api/chat/file", handleChatFile)                      // télécharge un fichier produit par l'agent (dossier de travail only)
-	api("/api/chat/stop", handleChatStop)                      // interrompt la génération en cours
-	api("/api/chat/reset", handleChatReset)                    // nouvelle conversation (archive la courante dans l'historique)
-	api("/api/chat/history", handleChatHistory)                // liste des conversations archivées
-	api("/api/chat/history/restore", handleChatHistoryRestore) // recharge une conversation archivée
-	api("/api/chat/history/delete", handleChatHistoryDelete)   // supprime définitivement une archive
-	api("/api/chat/history/rename", handleChatHistoryRename)   // renomme une conversation archivée
-	api("/api/chat/history/fav", handleChatHistoryFav)         // épingle/dépingle en favori
-	api("/api/chat/history/clear", handleChatHistoryClear)     // supprime tout sauf les favoris
-	api("/api/chat/history/move", handleChatHistoryMove)       // déplace une conversation vers un projet
-	api("/api/projects", handleProjects)                       // GET liste / POST crée
-	api("/api/projects/rename", handleProjectsRename)
-	api("/api/projects/delete", handleProjectsDelete)
-	api("/api/agent-folders", handleAgentFolders)  // dossier Loom de chaque session Codeman
-	api("/api/files/root", handleFilesRoot)        // dossier du second cerveau
-	api("/api/files/tree", handleFilesTree)        // arborescence
-	api("/api/files/read", handleFilesRead)        // texte d'une note
-	api("/api/files/raw", handleFilesRaw)          // octets (images des notes)
-	api("/api/files/write", handleFilesWrite)      // enregistre une note
-	api("/api/files/op", handleFilesOp)            // dossier, renommer, corbeille
-	api("/api/files/home", handleFilesHome)        // dossier de départ de l’explorateur
-	api("/api/files/list", handleFilesList)        // un dossier (parcours de toute la machine)
-	api("/api/machines/roles", handleMachineRoles) // quelle machine fournit chaque brique
-	api("/api/chat/compact", handleChatCompact)    // compaction manuelle du contexte
-	api("/api/chat/state", handleChatState)        // instantané léger {seq, generating, ctx_used}
-	api("/api/chat/export", handleChatExport)      // téléchargement du fil (?format=md|json)
-	// Notifications Web Push : le serveur pousse une notif à la fin d'un tour
-	// utilisateur (push.go), même app fermée / iPhone verrouillé.
-	api("/api/push/key", handlePushKey)                 // clé publique VAPID (pour s'abonner)
-	api("/api/push/subscribe", handlePushSubscribe)     // enregistre un abonnement
-	api("/api/push/unsubscribe", handlePushUnsubscribe) // retire un abonnement
+
 	return mux
 }
