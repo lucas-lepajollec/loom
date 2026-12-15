@@ -185,6 +185,8 @@ func newWebMux(lifecycle ...context.Context) *http.ServeMux {
 	api("/api/connections/logo", handleConnLogo)
 	api("/api/mcp/t3", handleMCPT3Status)
 	api("/api/mcp/t3/sync", handleMCPT3Sync)
+	api("/api/mcp/server", handleMCPServerSettings)
+	registerLoomMCPServer(mux)
 	api("/api/mcp/portable", handleMCPPortable)
 	api("/api/mcp/portable/import", handleMCPPortableImport)
 	api("/api/mcp/file", handleMCPFile)

@@ -170,11 +170,7 @@ func handleNodeAgents(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, map[string]any{"ok": true, "snapshot": snap})
 }
 
-// Hub endpoint: GET /api/agents/inventory
-func handleAgentsInventory(w http.ResponseWriter, r *http.Request) {
-	if !workspaceMethod(w, r, http.MethodGet) {
-		return
-	}
+func collectAgentsInventory(ctx context.Context) []agentsMachineSnapshot {
 	machines := loadRemoteMachines()
 	results := make([]agentsMachineSnapshot, 1+len(machines))
 	var wg sync.WaitGroup
@@ -182,7 +178,7 @@ func handleAgentsInventory(w http.ResponseWriter, r *http.Request) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		results[0] = probeLocalAgents(r.Context())
+		results[0] = probeLocalAgents(ctx)
 	}()
 
 	for i, m := range machines {
@@ -201,7 +197,7 @@ func handleAgentsInventory(w http.ResponseWriter, r *http.Request) {
 				OK       bool                  `json:"ok"`
 				Snapshot agentsMachineSnapshot `json:"snapshot"`
 			}
-			cctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			err := nodeMachineJSON(cctx, rm, http.MethodGet, "/api/node/agents", nil, &resp)
 			cancel()
 			if err != nil {
@@ -219,6 +215,13 @@ func handleAgentsInventory(w http.ResponseWriter, r *http.Request) {
 		}(i, m)
 	}
 	wg.Wait()
+	return results
+}
 
-	sendJSON(w, 200, map[string]any{"ok": true, "machines": results})
+// Hub endpoint: GET /api/agents/inventory
+func handleAgentsInventory(w http.ResponseWriter, r *http.Request) {
+	if !workspaceMethod(w, r, http.MethodGet) {
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "machines": collectAgentsInventory(r.Context())})
 }

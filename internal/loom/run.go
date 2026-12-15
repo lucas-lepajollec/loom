@@ -56,6 +56,8 @@ func Main() {
 		mustExit(cmdPassword(args))
 	case "set-web-key":
 		mustExit(cmdSetWebKey(args))
+	case "mcp":
+		mustExit(cmdMCP(args))
 	case "update":
 		mustExit(cmdUpdate(args))
 	case "where":
@@ -88,6 +90,7 @@ Interface (loom-ui):
   ui [start|stop|restart|status]  manage the interface service
   password [--stdin]            set/reset the access password; revokes browser sessions
   set-web-key [key]             protect the control API; omitted = generate, "" = remove
+  mcp token|revoke|status       manage the Loom MCP server (/mcp/loom) bearer token
 
 Machine node (Linux / macOS):
   node init|serve|pair|listen|install|update

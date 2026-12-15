@@ -14,6 +14,7 @@ import { Seg, Empty } from '../../ui/controls.js';
 import { FolderPicker } from '../../ui/folder.js';
 import { md } from '../../ui/md.js';
 import { T3MCPSyncCard } from './t3-sync.js';
+import { LoomMCPServerCard } from './loom-mcp.js';
 import { skillCards, matches } from './cards.js';
 import { MCPBudget, MCPServerDialog, MCPServerDrawer, exposureBadge, serverStatus, transportBadge, useMCPServers } from './mcp-servers.js';
 import { ConnTile, LogoField, RecentChanges, SkillEditor, NewSkillDialog, deleteSkill } from './manage.js';
@@ -187,6 +188,7 @@ export function ConnectionsPage() {
         <h2 class="cx-group-h">MCP</h2>
         <button type="button" class="btn sm cx-mcp-add" aria-haspopup="dialog" onClick=${() => setMCPDialog({})}><${Icon} n="plus" />${t('connections.mcp.add')}</button>
       </div>
+      <${LoomMCPServerCard} />
       <${T3MCPSyncCard} onSynced=${reloadMCP} />
       ${mcpError && html`<p class="cx-note msg-err" role="status">${mcpError}</p>`}
       <div class="cx-grid">
