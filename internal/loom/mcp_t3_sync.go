@@ -286,70 +286,76 @@ func syncT3MCP(direction string, names []string) (map[string]any, int, error) {
 		return nil, 400, errors.New("direction must be import, export, or both")
 	}
 
-	mcpConfigMu.Lock()
-	defer mcpConfigMu.Unlock()
-
-	t3Servers, top, path, err := readT3MCPConfig()
-	if err != nil {
-		return nil, 404, errors.New("T3 Code settings.json not found")
-	}
-	loomServers, err := loadMCPConfigForWriteLocked()
-	if err != nil {
-		return nil, 500, err
-	}
-
-	filter := map[string]bool{}
-	for _, n := range names {
-		filter[n] = true
-	}
-	want := func(name string) bool {
-		return len(filter) == 0 || filter[name]
-	}
-
 	imported, exported := []string{}, []string{}
-	if direction == "import" || direction == "both" {
-		changed := false
-		for name, cfg := range t3Servers {
-			// Never import Loom's own MCP server into Loom's registry.
-			if strings.EqualFold(name, "loom") || !want(name) {
-				continue
-			}
-			if direction == "both" {
-				if _, exists := loomServers[name]; exists {
-					continue
-				}
-			}
-			loomServers[name] = cfg
-			imported = append(imported, name)
-			changed = true
-		}
-		if changed {
-			if err := saveMCPConfigLocked(loomServers); err != nil {
-				return nil, 500, err
-			}
-		}
-	}
+	statusCode, syncErr := func() (int, error) {
+		mcpConfigMu.Lock()
+		defer mcpConfigMu.Unlock()
 
-	if direction == "export" || direction == "both" {
-		changed := false
-		for name, cfg := range loomServers {
-			if strings.EqualFold(name, "loom") || !want(name) {
-				continue
-			}
-			if direction == "both" {
-				if _, exists := t3Servers[name]; exists {
+		t3Servers, top, path, err := readT3MCPConfig()
+		if err != nil {
+			return 404, errors.New("T3 Code settings.json not found")
+		}
+		loomServers, err := loadMCPConfigForWriteLocked()
+		if err != nil {
+			return 500, err
+		}
+
+		filter := map[string]bool{}
+		for _, n := range names {
+			filter[n] = true
+		}
+		want := func(name string) bool {
+			return len(filter) == 0 || filter[name]
+		}
+
+		if direction == "import" || direction == "both" {
+			changed := false
+			for name, cfg := range t3Servers {
+				// Never import Loom's own MCP server into Loom's registry.
+				if strings.EqualFold(name, "loom") || !want(name) {
 					continue
 				}
+				if direction == "both" {
+					if _, exists := loomServers[name]; exists {
+						continue
+					}
+				}
+				loomServers[name] = cfg
+				imported = append(imported, name)
+				changed = true
 			}
-			t3Servers[name] = cfg
-			exported = append(exported, name)
-			changed = true
-		}
-		if changed {
-			if err := writeT3MCPConfig(top, t3Servers, path); err != nil {
-				return nil, 500, err
+			if changed {
+				if err := saveMCPConfigLocked(loomServers); err != nil {
+					return 500, err
+				}
 			}
 		}
+
+		if direction == "export" || direction == "both" {
+			changed := false
+			for name, cfg := range loomServers {
+				if strings.EqualFold(name, "loom") || !want(name) {
+					continue
+				}
+				if direction == "both" {
+					if _, exists := t3Servers[name]; exists {
+						continue
+					}
+				}
+				t3Servers[name] = cfg
+				exported = append(exported, name)
+				changed = true
+			}
+			if changed {
+				if err := writeT3MCPConfig(top, t3Servers, path); err != nil {
+					return 500, err
+				}
+			}
+		}
+		return 200, nil
+	}()
+	if syncErr != nil {
+		return nil, statusCode, syncErr
 	}
 
 	sort.Strings(imported)
