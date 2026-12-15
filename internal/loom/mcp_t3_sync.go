@@ -236,10 +236,14 @@ func t3SyncSnapshot() map[string]any {
 	loomServers, _ := LoadMCPConfig()
 	namesMap := map[string]bool{}
 	for n := range loomServers {
-		namesMap[n] = true
+		if !strings.EqualFold(n, "loom") {
+			namesMap[n] = true
+		}
 	}
 	for n := range t3Servers {
-		namesMap[n] = true
+		if !strings.EqualFold(n, "loom") {
+			namesMap[n] = true
+		}
 	}
 	names := sortedKeys(namesMap)
 	items := make([]t3MCPSyncItem, 0, len(names))
@@ -277,6 +281,85 @@ func handleMCPT3Status(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, t3SyncSnapshot())
 }
 
+func syncT3MCP(direction string, names []string) (map[string]any, int, error) {
+	if direction != "import" && direction != "export" && direction != "both" {
+		return nil, 400, errors.New("direction must be import, export, or both")
+	}
+
+	mcpConfigMu.Lock()
+	defer mcpConfigMu.Unlock()
+
+	t3Servers, top, path, err := readT3MCPConfig()
+	if err != nil {
+		return nil, 404, errors.New("T3 Code settings.json not found")
+	}
+	loomServers, err := loadMCPConfigForWriteLocked()
+	if err != nil {
+		return nil, 500, err
+	}
+
+	filter := map[string]bool{}
+	for _, n := range names {
+		filter[n] = true
+	}
+	want := func(name string) bool {
+		return len(filter) == 0 || filter[name]
+	}
+
+	imported, exported := []string{}, []string{}
+	if direction == "import" || direction == "both" {
+		changed := false
+		for name, cfg := range t3Servers {
+			// Never import Loom's own MCP server into Loom's registry.
+			if strings.EqualFold(name, "loom") || !want(name) {
+				continue
+			}
+			if direction == "both" {
+				if _, exists := loomServers[name]; exists {
+					continue
+				}
+			}
+			loomServers[name] = cfg
+			imported = append(imported, name)
+			changed = true
+		}
+		if changed {
+			if err := saveMCPConfigLocked(loomServers); err != nil {
+				return nil, 500, err
+			}
+		}
+	}
+
+	if direction == "export" || direction == "both" {
+		changed := false
+		for name, cfg := range loomServers {
+			if strings.EqualFold(name, "loom") || !want(name) {
+				continue
+			}
+			if direction == "both" {
+				if _, exists := t3Servers[name]; exists {
+					continue
+				}
+			}
+			t3Servers[name] = cfg
+			exported = append(exported, name)
+			changed = true
+		}
+		if changed {
+			if err := writeT3MCPConfig(top, t3Servers, path); err != nil {
+				return nil, 500, err
+			}
+		}
+	}
+
+	sort.Strings(imported)
+	sort.Strings(exported)
+	snap := t3SyncSnapshot()
+	snap["imported"] = imported
+	snap["exported"] = exported
+	return snap, 200, nil
+}
+
 // POST /api/mcp/t3/sync  { direction: "import" | "export" | "both", names?: []string }
 func handleMCPT3Sync(w http.ResponseWriter, r *http.Request) {
 	if !workspaceMethod(w, r, http.MethodPost) {
@@ -289,84 +372,10 @@ func handleMCPT3Sync(w http.ResponseWriter, r *http.Request) {
 	if !workspaceDecode(w, r, &req) {
 		return
 	}
-	if req.Direction != "import" && req.Direction != "export" && req.Direction != "both" {
-		sendJSON(w, 400, map[string]any{"ok": false, "error": "direction must be import, export, or both"})
-		return
-	}
-
-	mcpConfigMu.Lock()
-	defer mcpConfigMu.Unlock()
-
-	t3Servers, top, path, err := readT3MCPConfig()
+	snap, code, err := syncT3MCP(req.Direction, req.Names)
 	if err != nil {
-		sendJSON(w, 404, map[string]any{"ok": false, "error": "T3 Code settings.json not found"})
+		sendJSON(w, code, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	loomServers, err := loadMCPConfigForWriteLocked()
-	if err != nil {
-		sendJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-
-	filter := map[string]bool{}
-	for _, n := range req.Names {
-		filter[n] = true
-	}
-	want := func(name string) bool {
-		return len(filter) == 0 || filter[name]
-	}
-
-	imported, exported := []string{}, []string{}
-	if req.Direction == "import" || req.Direction == "both" {
-		changed := false
-		for name, cfg := range t3Servers {
-			if !want(name) {
-				continue
-			}
-			if req.Direction == "both" {
-				if _, exists := loomServers[name]; exists {
-					continue
-				}
-			}
-			loomServers[name] = cfg
-			imported = append(imported, name)
-			changed = true
-		}
-		if changed {
-			if err := saveMCPConfigLocked(loomServers); err != nil {
-				sendJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
-				return
-			}
-		}
-	}
-
-	if req.Direction == "export" || req.Direction == "both" {
-		changed := false
-		for name, cfg := range loomServers {
-			if !want(name) {
-				continue
-			}
-			if req.Direction == "both" {
-				if _, exists := t3Servers[name]; exists {
-					continue
-				}
-			}
-			t3Servers[name] = cfg
-			exported = append(exported, name)
-			changed = true
-		}
-		if changed {
-			if err := writeT3MCPConfig(top, t3Servers, path); err != nil {
-				sendJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
-				return
-			}
-		}
-	}
-
-	sort.Strings(imported)
-	sort.Strings(exported)
-	snap := t3SyncSnapshot()
-	snap["imported"] = imported
-	snap["exported"] = exported
 	sendJSON(w, 200, snap)
 }

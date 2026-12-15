@@ -193,11 +193,7 @@ func handleNodeSSH(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, map[string]any{"ok": true, "report": probeLocalSSH()})
 }
 
-// Hub endpoint: GET /api/machines/ssh (builds cross-machine SSH topology)
-func handleMachinesSSH(w http.ResponseWriter, r *http.Request) {
-	if !workspaceMethod(w, r, http.MethodGet) {
-		return
-	}
+func collectSSHReports(ctx context.Context) []sshMachineReport {
 	machines := loadRemoteMachines()
 	reports := make([]sshMachineReport, 1+len(machines))
 	var wg sync.WaitGroup
@@ -226,7 +222,7 @@ func handleMachinesSSH(w http.ResponseWriter, r *http.Request) {
 				OK     bool             `json:"ok"`
 				Report sshMachineReport `json:"report"`
 			}
-			cctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+			cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 			err := nodeMachineJSON(cctx, rm, http.MethodGet, "/api/node/ssh", nil, &resp)
 			cancel()
 			if err != nil {
@@ -292,5 +288,13 @@ func handleMachinesSSH(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	sendJSON(w, 200, map[string]any{"ok": true, "machines": reports})
+	return reports
+}
+
+// Hub endpoint: GET /api/machines/ssh (builds cross-machine SSH topology)
+func handleMachinesSSH(w http.ResponseWriter, r *http.Request) {
+	if !workspaceMethod(w, r, http.MethodGet) {
+		return
+	}
+	sendJSON(w, 200, map[string]any{"ok": true, "machines": collectSSHReports(r.Context())})
 }

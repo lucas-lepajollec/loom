@@ -385,11 +385,7 @@ func handleNodeLocalAI(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, map[string]any{"ok": true, "snapshot": snap})
 }
 
-// Hub endpoint: GET /api/local-ai (aggregates local + all paired Loom Nodes)
-func handleLocalAI(w http.ResponseWriter, r *http.Request) {
-	if !workspaceMethod(w, r, http.MethodGet) {
-		return
-	}
+func collectLocalAISnapshots(ctx context.Context) ([]localAIMachineSnapshot, localAIObserverConfig) {
 	cfg := loadLocalAIObserverConfig()
 	machines := loadRemoteMachines()
 
@@ -399,7 +395,7 @@ func handleLocalAI(w http.ResponseWriter, r *http.Request) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		s := probeLocalAIMachine(r.Context(), cfg.ModelDirs)
+		s := probeLocalAIMachine(ctx, cfg.ModelDirs)
 		if u := cfg.UnslothURL["local"]; u != "" && s.Unsloth != nil {
 			s.Unsloth.URL = u
 		}
@@ -424,7 +420,7 @@ func handleLocalAI(w http.ResponseWriter, r *http.Request) {
 				OK       bool                   `json:"ok"`
 				Snapshot localAIMachineSnapshot `json:"snapshot"`
 			}
-			cctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			err := nodeMachineJSON(cctx, rm, http.MethodGet, "/api/node/local-ai", nil, &resp)
 			cancel()
 			if err != nil {
@@ -447,7 +443,15 @@ func handleLocalAI(w http.ResponseWriter, r *http.Request) {
 		}(i, m)
 	}
 	wg.Wait()
+	return results, cfg
+}
 
+// Hub endpoint: GET /api/local-ai (aggregates local + all paired Loom Nodes)
+func handleLocalAI(w http.ResponseWriter, r *http.Request) {
+	if !workspaceMethod(w, r, http.MethodGet) {
+		return
+	}
+	results, cfg := collectLocalAISnapshots(r.Context())
 	sendJSON(w, 200, map[string]any{
 		"ok":       true,
 		"machines": results,
