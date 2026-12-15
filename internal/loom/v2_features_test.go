@@ -201,6 +201,11 @@ func TestV2T3MCPSyncPreservesOtherSettings(t *testing.T) {
 	if len(mcps) != 2 {
 		t.Fatalf("expected 2 servers in T3 settings, got %d", len(mcps))
 	}
+	// Regression: syncT3MCP must not deadlock when calling t3SyncSnapshot after unlocking mcpConfigMu.
+	snap, code, err := syncT3MCP("import", nil)
+	if err != nil || code != 200 || snap["detected"] != true {
+		t.Fatalf("syncT3MCP import failed: code=%d err=%v snap=%+v", code, err, snap)
+	}
 }
 
 func TestV2LocalModelScanGrouping(t *testing.T) {
